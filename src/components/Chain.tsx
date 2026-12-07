@@ -167,7 +167,7 @@ export function Graduate({ coin, changed }: { coin: Coin; changed: () => void })
   return (
     <section className="panel stack" aria-labelledby="grad-title">
       <h2 id="grad-title" className="h2">Ready to graduate.</h2>
-      <p className="lead">The curve has raised what it set out to. Its SOL and the rest of the coins now move into a DAMM v2 pool, and all of that liquidity is locked for good. {keeper} Anyone can: it costs about 0.03 SOL for the accounts the pool needs, and gives the one who does it nothing.</p>
+      <p className="lead">The curve has raised what it set out to. Its SOL and the rest of the coins now move into a DAMM v2 pool, less the platform's part of the raise where this site states one and the 0.2% Meteora's program keeps, and all of the pool's liquidity is locked for good. {keeper} Anyone can: it costs about 0.03 SOL for the accounts the pool needs, and gives the one who does it nothing.</p>
       <div className="row">{wallet?.signs ? <button type="button" className="btn btn-primary" disabled={send.busy} onClick={go}>{send.busy ? STAGE_WORDS[send.stage] : 'Graduate it now'}</button> : <button type="button" className="btn btn-primary" onClick={openSheet}>Connect a wallet to graduate it</button>}</div>
       <SendLine send={send} />{note && <p role="status"><strong>{note}</strong></p>}
     </section>

@@ -1,7 +1,7 @@
 {
   "name": "thus-launchpad",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "THUS: a launchpad where every rule is a Lean theorem, and a launch Lean has checked becomes a coin on Solana. Stated. Proven. Thus, launched.",
   "type": "module",
   "engines": {
@@ -20,6 +20,8 @@
     "lean:shields": "node scripts/shield-menu.mjs",
     "chain:fixture": "node scripts/chain-fixture.mjs",
     "test:chain": "node --test \"tests/chain-*.test.mjs\"",
+    "fuzz": "node scripts/fuzz.mjs",
+    "nightly": "node scripts/nightly.mjs",
     "chain:doctor": "node scripts/chain-doctor.mjs",
     "rehearse": "node scripts/rehearse.mjs",
     "fees:claim": "node scripts/claim-fees.mjs",

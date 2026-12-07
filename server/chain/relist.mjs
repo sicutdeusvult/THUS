@@ -26,7 +26,7 @@ import { PublicKey } from '@solana/web3.js';
 import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
 import { compareConfig, DBC_PROGRAM, QUOTE_MINT } from './params.mjs';
-import { MAX_IMAGE } from './meta.mjs';
+import { MAX_IMAGE, certificateHash } from './meta.mjs';
 
 const METAPLEX = new PublicKey('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s');
 const b58 = v => (v && typeof v.toBase58 === 'function' ? v.toBase58() : String(v || ''));
@@ -197,13 +197,16 @@ export function openRelist({ scan, cfg, menu, store, media, checkLaunch, checkWi
     const page = String(j.external_url || '').match(/\/coin\/([a-z0-9-]{3,40})$/)?.[1]; let id = page && page.startsWith(`${result.launch.ticker.toLowerCase()}-`) && !store.get(page) ? page : '';
     for (let n = 0; !id; n++) { const candidate = steadyId(result.launch.ticker, mint, n); if (!store.get(candidate)) id = candidate; }
     const missing = [...(meta.lost ? ['its metadata file'] : []), ...(meta.json && j.image && !image ? ['its picture'] : [])];
+    /* the SHA-256 its metadata file carries for its certificate, set next to the certificate the kernel program writes from its numbers
+       today. Nothing is fetched from where the file says a copy is: what this site serves is what its own kernel wrote. */
+    const pinnedCert = pinOf(j, result.certificate);
     const coin = store.add({
       id, name: result.launch.name, ticker: result.launch.ticker, description: clean(j.description, 500), creator, createdAt: made.at || new Date().toISOString(), mode: cfg.mode,
       launch: result.launch, wallets: [creator], plan, preview: result.preview, certificate: result.certificate,
       kernel: { backend: result.backend, name: result.kernel.name, version: result.kernel.version, lean: result.kernel.lean, sha256: result.kernelSha256 || null }, lean,
       image, links: { website: linkOf(j.website), x: linkOf(j.twitter), telegram: linkOf(j.telegram) },
       chain: { cluster: cfg.mode, program: DBC_PROGRAM, quote: QUOTE_MINT, mint, pool, config, newConfig: false, via: 'chain', uri: record.uri, imageUri: typeof j.image === 'string' ? j.image.slice(0, 300) : '', feeWallet: cfg.feeWallet,
-        signature: made.signature, slot: made.slot, activationPoint, slotClock: plan.slotClock, threshold: onChain.migrationQuoteThreshold.toString(), verified, rows },
+        signature: made.signature, slot: made.slot, activationPoint, slotClock: plan.slotClock, threshold: onChain.migrationQuoteThreshold.toString(), verified, rows, ...(pinnedCert ? { certificate: pinnedCert } : {}) },
       readBack: { at: new Date().toISOString(), missing },
     });
     log(`[thus] ${coin.ticker} (${mint}) was read back from the chain and is listed${verified ? '' : `; its pool is NOT what the plan says: ${rows.filter(r => !r.ok).map(r => r.id).join(', ')}`}${missing.length ? `; ${missing.join(' and ')} could not be read` : ''}`);
@@ -231,6 +234,13 @@ export function openRelist({ scan, cfg, menu, store, media, checkLaunch, checkWi
     if (troubles.length) throw fail(`${troubles.length} of the searches did not get an answer (${troubles[0].slice(0, 140)})`, 503);
   }
 
+  /** What a metadata file says of the coin's certificate: { sha256, uri, held } or null when it names no SHA-256 (a coin from before
+   *  version 0.4, or a file THUS did not write). `held` is whether `certificate`, the text this site serves, is the text that was pinned. */
+  function pinOf(j, certificate) {
+    const hash = String(j?.extensions?.thus?.certificateSha256 || ''); if (!/^[0-9a-f]{64}$/.test(hash)) return null; const uri = String(j?.extensions?.thus?.certificateUri || '').slice(0, 300);
+    return { sha256: hash, uri: /^(ipfs:\/\/[A-Za-z0-9]{40,100}|https:\/\/[^\s"'<>]+)$/.test(uri) ? uri : '', held: certificateHash(certificate) === hash };
+  }
+
   /** Coins that were read back without their words or their picture: asked for again at every reading, and filled in once they can be read. */
   async function mend() {
     for (const coin of store.all()) {
@@ -240,6 +250,7 @@ export function openRelist({ scan, cfg, menu, store, media, checkLaunch, checkWi
         const image = coin.image || await pictureOf(j.image); const missing = j.image && !image ? ['its picture'] : [];
         if (missing.length === coin.readBack.missing.length && coin.readBack.missing.every(m => missing.includes(m))) continue;
         store.mend(coin.id, { description: coin.description || clean(j.description, 500), image, links: { website: coin.links?.website || linkOf(j.website), x: coin.links?.x || linkOf(j.twitter), telegram: coin.links?.telegram || linkOf(j.telegram) }, missing });
+        const pin = coin.chain.certificate ? null : pinOf(j, coin.certificate); if (pin) store.updateChain(coin.id, { certificate: pin });
         report.mended++; log(`[thus] ${coin.ticker} (${coin.chain.mint}): ${missing.length ? 'its words could be read again' : 'its words and its picture could be read again'}`);
       } catch { /* asked again at the next reading */ }
     }

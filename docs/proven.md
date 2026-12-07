@@ -29,7 +29,7 @@ The kernel program is compiled from those same definitions, so the numbers a lau
 
 Proofs are about the model. These things are outside it, and it is better to say so:
 
-- **The chain itself.** That Meteora's pool program charges the schedule it is given is that program's to keep. THUS tests against Meteora's own builds of it, to the lamport, and a test is not a proof.
+- **The chain itself.** That Meteora's pool program charges the schedule it is given is that program's to keep. THUS tests against Meteora's own builds of it, to the lamport, and a test is not a proof. [What is tested](/docs/tested) says how, how often and against which build.
 - **Programs not yet deployed.** The Guard and the Vault are proven as models. A program that implements them has to be held to the model before the proof says anything about it.
 - **Prices.** No theorem says a coin will be worth anything.
 

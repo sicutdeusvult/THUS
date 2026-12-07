@@ -16,6 +16,12 @@ It decides "stated well" with the `Decidable` instance of `Launch.Valid`, the sa
 
 The server runs it once for every check. A launch page shows which version answered and which Lean built it.
 
+It also writes the launch's certificate. Since version 0.4 the SHA-256 of that text goes into the coin's metadata at launch, so a certificate's wording is part of what was pinned. A later kernel program that words a certificate differently must still be able to write the old form for old coins: a coin read back from the chain is given the certificate today's kernel writes from its numbers, and its page says when that is not the text that was pinned.
+
+## The model program
+
+`thus-model` is its sibling, compiled from `lean/Model.lean`, and it serves the tests only. It reads lines that say what a trade was (which tax and Shield, how long after the launch, how much) and answers what the same Lean definitions say it pays: the fee, each part of it, the creator's and the platform's side. The random tests hand it every trade they make on Meteora's own program and compare, to the lamport. The server never runs it. [What is tested](/docs/tested) says what it adds to the library and why.
+
 ## The mirror
 
 The same arithmetic written again in JavaScript. It exists so that the launch page can show numbers while you type, and so that a machine without the kernel program can still run the site.

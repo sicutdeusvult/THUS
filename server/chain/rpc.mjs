@@ -15,6 +15,21 @@ export const GENESIS = { mainnet: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 export const clusterOfGenesis = hash => Object.entries(GENESIS).find(([, h]) => h === hash)?.[0] || 'unknown';
 
 const hostOf = u => { try { return new URL(u).host; } catch { return 'rpc'; } };
+/** `text` with nothing of an endpoint's address in it but its host: the whole address becomes "the endpoint", and what is left of
+ *  its key anywhere else (a query, a long step of its path, a password) becomes "(hidden)". For a message that leaves the machine. */
+export function withoutEndpoint(text, url) {
+  let s = String(text ?? ''); const whole = new Set(); const parts = new Set(); const u0 = String(url || '').trim(); if (u0.length >= 8) whole.add(u0);
+  try {
+    const u = new URL(u0); whole.add(u.href); if (u.search.length > 4) parts.add(u.search); if (u.search.length > 5) parts.add(u.search.slice(1));
+    for (const v of u.searchParams.values()) if (v.length >= 8) parts.add(v);
+    for (const step of u.pathname.split('/')) if (step.length >= 12) parts.add(step);
+    if (u.password.length >= 4) parts.add(u.password); if (u.username.length >= 8) parts.add(u.username);
+  } catch { /* not an address: only the text as it was given is taken out */ }
+  const longestFirst = set => [...set].sort((a, b) => b.length - a.length);
+  for (const p of longestFirst(whole)) s = s.split(p).join('the endpoint');
+  for (const p of longestFirst(parts)) s = s.split(p).join('(hidden)');
+  return s;
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** The longest a call waits for a resting endpoint to wake, in milliseconds. A longer rest is not waited out: the call is refused. */
 const WAIT_AT_MOST = 2000;

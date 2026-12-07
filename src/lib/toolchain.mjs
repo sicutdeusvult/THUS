@@ -29,8 +29,10 @@ export const certificateFile = ticker => (/^[A-Z0-9]{2,10}$/.test(String(ticker 
 /** The two lines that check one coin's certificate with a THUS Lean and nothing else: save the file from this site, hand it to `thus check`.
  *  elan fetches the toolchain the first time it is named. Null unless the toolchain is a THUS Lean, the site's address is a plain origin and
  *  the coin's id is plain: then the old way is shown instead, next to the sources. */
-export function checkLines({ toolchain, origin, id, ticker }) {
+export function checkLines({ toolchain, origin, id, ticker, sha256 = '' }) {
   const t = toolchainOf(toolchain); const file = certificateFile(ticker);
   if (!t?.official || !/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(String(origin ?? '')) || !/^[A-Za-z0-9-]{3,44}$/.test(String(id ?? ''))) return null;
-  return { file, save: `curl -fsSL ${origin}/api/coins/${id}/certificate.lean -o ${file}`, check: `elan run --install ${t.name} thus check ${file}` };
+  /* `same` is there when the coin's metadata carries the certificate's SHA-256: it says whether the file that was saved is that text */
+  const same = /^[0-9a-f]{64}$/.test(String(sha256)) ? `echo "${sha256}  ${file}" | sha256sum -c` : '';
+  return { file, save: `curl -fsSL ${origin}/api/coins/${id}/certificate.lean -o ${file}`, ...(same ? { same } : {}), check: `elan run --install ${t.name} thus check ${file}` };
 }

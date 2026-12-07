@@ -5,4 +5,4 @@ export function officialOf(name: string | null | undefined): { version: string; 
 export function leanLabel(version: string | null | undefined): string
 export function leanName(checked: { lean: string } | null | undefined): string
 export function certificateFile(ticker: string | null | undefined): string
-export function checkLines(of: { toolchain: string | null | undefined; origin: string; id: string; ticker: string }): { file: string; save: string; check: string } | null
+export function checkLines(of: { toolchain: string | null | undefined; origin: string; id: string; ticker: string; sha256?: string }): { file: string; save: string; same?: string; check: string } | null

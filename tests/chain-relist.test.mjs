@@ -9,6 +9,7 @@ import path from 'node:path';
 import BN from 'bn.js';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { NATIVE_MINT } from '@solana/spl-token';
+import { createHash } from 'node:crypto';
 import { skip, world } from './helpers/chain.mjs';
 import { configParams } from '../server/chain/params.mjs';
 import { steadyId, tokenRecord, recordAddress } from '../server/chain/relist.mjs';
@@ -18,7 +19,9 @@ const refused = async (run, status, words) => { let err = null; try { await run(
 const emptyDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thus-relist-'));
 /** What must be the same in a coin that was read back as in the coin the launch listed. */
 const core = c => ({ name: c.name, ticker: c.ticker, creator: c.creator, mode: c.mode, launch: c.launch, wallets: c.wallets, plan: c.plan, preview: c.preview, certificate: c.certificate, kernel: c.kernel,
-  chain: { ...c.chain, newConfig: undefined, via: undefined, imageUri: undefined } });
+  chain: { ...c.chain, newConfig: undefined, via: undefined, imageUri: undefined, certificate: undefined } });
+/** The SHA-256 of a coin's certificate, as its metadata file should carry it. */
+const shaOf = text => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
 
 test('a list that was lost is read back from the chain: the configs by the fee wallet, every pool made from them, each checked against the plan', opts, async () => {
   const a = await world(); const other = a.wallet(50);
@@ -89,6 +92,20 @@ test('when the pictures and metadata files are still on the disk, a coin comes b
   assert.equal(now.image, one.coin.image); assert.match(now.image, /^\/media\/[0-9a-f]{64}\.png$/); assert.equal(now.chain.imageUri, one.coin.chain.imageUri); assert.equal(now.chain.uri, one.coin.chain.uri);
   assert.deepEqual(now.readBack.missing, []); assert.deepEqual(core(now), core(one.coin));
   assert.equal(now.certificate, one.coin.certificate, 'the certificate is the one the launch had, word for word');
+  /* and it is the one whose SHA-256 the metadata file carries: the launch pinned it, the reading finds it pinned */
+  assert.deepEqual(one.coin.chain.certificate, { sha256: shaOf(one.coin.certificate), uri: `https://thus.example/api/certificates/${shaOf(one.coin.certificate)}.lean`, held: true }); assert.deepEqual(now.chain.certificate, one.coin.chain.certificate);
+  const file = JSON.parse(a.chain.media.readMetadata(one.coin.chain.uri.match(/([0-9a-f]{40})\.json$/)[1]).toString('utf8'));
+  assert.deepEqual(file.extensions.thus, { standard: 'thus-launch-v1', certificate: `https://thus.example/api/coins/${one.coin.id}/certificate.lean`, certificateSha256: shaOf(one.coin.certificate), certificateUri: one.coin.chain.certificate.uri, toolchain: file.extensions.thus.toolchain });
+  assert.match(file.extensions.thus.toolchain, /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+:v\d/); assert.equal(a.chain.media.readCertificate(shaOf(one.coin.certificate)).toString('utf8'), one.coin.certificate);
+
+  /* a coin from before version 0.4: its metadata file names no SHA-256, and the coin read back says nothing of a pin */
+  const two = await a.launch({ name: 'Old Coin', ticker: 'OLDC', tax: 200 }); const metaId = two.coin.chain.uri.match(/([0-9a-f]{40})\.json$/)[1];
+  const rewrite = change => { const dir2 = emptyDir(); for (const sub of ['meta', 'media']) fs.cpSync(path.join(a.dir, sub), path.join(dir2, sub), { recursive: true }); const f = path.join(dir2, 'meta', `${metaId}.json`); const j = JSON.parse(fs.readFileSync(f, 'utf8')); change(j.extensions.thus); fs.writeFileSync(f, JSON.stringify(j)); return dir2; };
+  const old = await world({ B: a.B, fee: a.fee, dir: rewrite(t => { delete t.certificateSha256; delete t.certificateUri; delete t.toolchain; }) }); await old.chain.relist.run();
+  assert.equal(old.store.find(two.coin.chain.mint).chain.certificate, undefined); assert.equal(old.store.find(two.coin.chain.mint).chain.verified, true);
+  /* a metadata file that names another certificate than the one written from the coin's numbers: said, not hidden */
+  const other = await world({ B: a.B, fee: a.fee, dir: rewrite(t => { t.certificateSha256 = 'ab'.repeat(32); t.certificateUri = 'javascript:alert(1)'; }) }); await other.chain.relist.run();
+  assert.deepEqual(other.store.find(two.coin.chain.mint).chain.certificate, { sha256: 'ab'.repeat(32), uri: '', held: false });
 });
 
 test('with the files pinned to IPFS, nothing but the list was on the disk: all of a coin is read back, its picture too', opts, async () => {
@@ -119,6 +136,10 @@ test('with the files pinned to IPFS, nothing but the list was on the disk: all o
   gatewayUp = true; const r3 = await c.chain.relist.run(); assert.equal(r3.problem, null); assert.equal(r3.mended, 1); assert.deepEqual(r3.listed, []);
   const full = c.store.find(one.coin.chain.mint); assert.equal(full.id, bare.id); assert.equal(full.description, 'Pinned, not kept.'); assert.deepEqual(full.links, one.coin.links); assert.equal(full.image, one.coin.image); assert.deepEqual(full.readBack.missing, []);
   assert.deepEqual(core(full), core(one.coin)); assert.equal((await c.chain.relist.run()).mended, 0, 'and there is nothing left to fill in');
+  /* the certificate was pinned too, under its own content id, and the pin is read back with the rest: at once where the gateways answered, with the words where they did not */
+  assert.match(one.coin.chain.certificate.uri, /^ipfs:\/\/bafy[0-9a-f]{64}$/); assert.equal(pinned.get(one.coin.chain.certificate.uri.slice(7)).toString('utf8'), one.coin.certificate); assert.equal(one.coin.chain.certificate.held, true);
+  assert.deepEqual(now.chain.certificate, one.coin.chain.certificate); assert.deepEqual(full.chain.certificate, one.coin.chain.certificate);
+  assert.ok(!asked.includes(`https://gateway.pinata.cloud/ipfs/${one.coin.chain.certificate.uri.slice(7)}`), 'the copy of the certificate is never fetched back: the site serves what its own kernel writes');
   assert.ok(c.logs.some(l => /HERON \(.+\): its words and its picture could be read again/.test(l)));
 });
 

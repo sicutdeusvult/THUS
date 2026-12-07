@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { chainConfig, isWalletAddress } from '../server/chain/engine.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, sendAndConfirm, signedBytes, forWallet, withBudget, legacySize, customError, WALLET_MAY_ADD, PACKET } from '../server/chain/tx.mjs';
-import { makeRpc, rpcUrls, rpcDown, clusterOfGenesis, GENESIS } from '../server/chain/rpc.mjs';
+import { makeRpc, rpcUrls, rpcDown, clusterOfGenesis, withoutEndpoint, GENESIS } from '../server/chain/rpc.mjs';
 import { openMedia, imageType, MAX_IMAGE, MEDIA_MAX, DISK_MARGIN } from '../server/chain/meta.mjs';
 import { configKey } from '../server/chain/params.mjs';
 import { poolPart, raiseFee } from '../src/lib/mirror.mjs';
@@ -162,6 +162,13 @@ test('a transaction is sent, sent again until it lands, and given up on only whe
 test('RPC endpoints: the next one answers when the first cannot, and a key never shows in an error', async () => {
   assert.deepEqual(rpcUrls({ SOLANA_RPC_URL: ' https://a.example/?api-key=K ', SOLANA_RPC_URLS: 'https://b.example, ftp://nope, https://a.example/?api-key=K\nhttps://c.example' }), ['https://a.example/?api-key=K', 'https://b.example', 'https://c.example']); assert.deepEqual(rpcUrls({}), []);
   assert.throws(() => makeRpc({ urls: [] }), /SOLANA_RPC_URL is not set/);
+  // a message that leaves the machine carries nothing of the endpoint but its host
+  const keyed = 'https://mainnet.rpc.example/?api-key=0123456789abcdef'; const inPath = 'https://node.rpc.example/v2/AbCdEfGhIjKlMnOp/';
+  assert.equal(withoutEndpoint(`fetch to ${keyed} failed, then ${keyed} again`, keyed), 'fetch to the endpoint failed, then the endpoint again');
+  assert.equal(withoutEndpoint('GET /?api-key=0123456789abcdef refused, key 0123456789abcdef', keyed), 'GET /(hidden) refused, key (hidden)');
+  assert.equal(withoutEndpoint('POST node.rpc.example/v2/AbCdEfGhIjKlMnOp/ answered 403', inPath), 'POST node.rpc.example/v2/(hidden)/ answered 403');
+  assert.equal(withoutEndpoint('https://u:hunter22@x.example/ said no: hunter22', 'https://u:hunter22@x.example/'), 'the endpoint said no: (hidden)');
+  assert.equal(withoutEndpoint('the cluster could not be read: fetch failed', keyed), 'the cluster could not be read: fetch failed'); assert.equal(withoutEndpoint('nothing to hide', ''), 'nothing to hide'); assert.equal(withoutEndpoint(undefined, keyed), '');
   assert.equal(clusterOfGenesis(GENESIS.mainnet), 'mainnet'); assert.equal(clusterOfGenesis(GENESIS.devnet), 'devnet'); assert.equal(clusterOfGenesis('something else'), 'unknown');
   const body = init => JSON.parse(String(init.body)); const seen = [];
   const answer = (init, result) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body(init).id, result }), { status: 200, headers: { 'content-type': 'application/json' } });

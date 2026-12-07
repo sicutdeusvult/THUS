@@ -11,6 +11,7 @@ import { Dots } from '../components/Dots'
 import { FeeChart } from '../components/FeeChart'
 import { LeanCode } from '../components/LeanCode'
 import { PromiseList, promisesFor } from '../components/Promises'
+import { Pinned } from '../components/Pinned'
 
 /** The live part of a coin on chain: its pool, a trade, who is paid, its graduation. Asked again every few seconds while the page is in front. */
 function OnChain({ coin, onPhase }: { coin: CoinT; onPhase: (p: Phase) => void }) {
@@ -60,7 +61,7 @@ export function Coin() {
   /* the lines that check the certificate with THUS Lean alone are printed only when the Lean that checked the files carries these very files
      built in: the server's manifest says so, and names the toolchain. Otherwise the certificate is checked next to the sources, as before. */
   const by = proofs.data?.checked; const lean = toolchainOf(by?.toolchain)
-  const how = by?.library?.inToolchain ? checkLines({ toolchain: by.toolchain, origin: window.location.origin, id: c.id, ticker: c.ticker }) : null
+  const how = by?.library?.inToolchain ? checkLines({ toolchain: by.toolchain, origin: window.location.origin, id: c.id, ticker: c.ticker, sha256: c.chain?.certificate?.held ? c.chain.certificate.sha256 : '' }) : null
   return (
     <>
       <header className="stack">
@@ -136,6 +137,7 @@ export function Coin() {
             on ? ['Locked liquidity after graduation', `${p.creatorLockedLp}% the creator's, ${p.platformLockedLp}% the platform's`] : null,
             on ? ["The graduated pool's fee", pct(p.graduatedFee)] : null,
             on ? ["The platform's part of the raise", `${p.raiseFee}%`] : null,
+            on ? ["Meteora's part of what graduates", '0.2% of the SOL and of the coins'] : null,
             on ? null : l.guard ? [`Guard: the most one wallet may hold (${pct(l.guard)})`, `${wholeCoins(p.guardCap)} coins`] : ['Guard', 'none'],
             ['Supply', config.menu.supply.toLocaleString('en-US')],
           ]} />
@@ -152,11 +154,12 @@ export function Coin() {
         <h2 id="cert-title" className="h2">The certificate</h2>
         {how && lean ? (
           <>
-            <p className="lead">A Lean file: this one launch as it was stated, and the proof that every promise holds for it. Two lines in a terminal check it on your own machine.</p>
-            <Command lines={[how.save, how.check]} label={`The lines that check the certificate of ${c.ticker}`} />
-            <p className="muted small" style={{ maxWidth: '78ch' }}>The first line saves the certificate. The second hands it to <a href={lean.page} target="_blank" rel="noreferrer">THUS Lean</a>, which has the theorems of the <Link to="/proofs">proofs page</Link> built in. <a href="https://lean-lang.org/install/manual" target="_blank" rel="noreferrer">elan</a>, Lean's version manager, fetches it the first time: about 600 MB, for Linux on x86-64, which on Windows is WSL. The last line it prints starts with <code className="inline">ok:</code> only when Lean's kernel accepts every proof in the file on Lean's own three axioms. <Link to="/docs/verify">What that does and does not check, and the same with the official Lean</Link></p>
+            <p className="lead">A Lean file: this one launch as it was stated, and the proof that every promise holds for it. {how.same ? 'Three' : 'Two'} lines in a terminal check it on your own machine.</p>
+            <Command lines={how.same ? [how.save, how.same, how.check] : [how.save, how.check]} label={`The lines that check the certificate of ${c.ticker}`} />
+            <p className="muted small" style={{ maxWidth: '78ch' }}>The first line saves the certificate. {how.same ? 'The second says OK when it is the text whose SHA-256 the coin\'s metadata carries. The last' : 'The second'} hands it to <a href={lean.page} target="_blank" rel="noreferrer">THUS Lean</a>, which has the theorems of the <Link to="/proofs">proofs page</Link> built in. <a href="https://lean-lang.org/install/manual" target="_blank" rel="noreferrer">elan</a>, Lean's version manager, fetches it the first time: about 600 MB, for Linux on x86-64, which on Windows is WSL. The last line it prints starts with <code className="inline">ok:</code> only when Lean's kernel accepts every proof in the file on Lean's own three axioms. <Link to="/docs/verify">What that does and does not check, and the same with the official Lean</Link></p>
           </>
         ) : <p className="lead">A Lean file. Put it next to the THUS sources and run <code className="inline">lake env lean {c.ticker}.lean</code>: Lean's kernel checks this one launch and prints the axioms it rests on.</p>}
+        <Pinned coin={c} />
         <LeanCode code={c.certificate} title={how?.file ?? `${c.ticker}.lean`} label="The certificate of this launch" />
       </section>
     </>

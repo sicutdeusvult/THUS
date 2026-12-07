@@ -33,6 +33,11 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` when it st
 | `THUS_LEAN_CHECK` | `1` also hands every certificate to Lean itself before a launch. Needs Lean on the server |
 | `THUS_DATA_DIR` | Where the coins, the pool configs and the pictures are kept. On a host, a disk that survives a deploy: without it they are kept in a folder inside the code, which a deploy replaces |
 | `THUS_READ_BACK` | `0` stops the server from reading its list back from the chain when it starts and every six hours |
+| `THUS_WATCH` | `0` stops the server from watching which builds of Meteora's programs the chain holds. On if unset |
+| `THUS_WATCH_MINUTES` | How often the watch reads the 45 bytes that say when a program was last deployed. 5 if unset |
+| `THUS_WATCH_NOTICE` | When every page says "Untested build on chain": `changes` (after a new deployment the watch saw, the default), `always` or `never`. The proofs page says it either way |
+| `THUS_HOLD_UNTESTED` | `1` refuses new launches while the curve or the pool program is a build the tests have not run against, and every page says why. Unset, launches go on |
+| `THUS_NIGHTLY_TOKEN` | A long random text the nightly tests' job shares with this server, so that it can hand in its record. A secret. Unset, the site shows no nightly tests |
 
 The curve is stated in SOL, not in dollars: THUS reads no price. 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
 
@@ -135,6 +140,8 @@ A service made by hand needs both halves: the disk, mounted at `/data`, and `THU
 
 The kernel program for Linux is in the package. On chain the server does not start without it, and it never lets the mirror answer for a launch.
 
+For the nightly tests, add `THUS_NIGHTLY_TOKEN` under Environment, a secret like the other two, and give the same text to the job on GitHub. [What is tested](/docs/tested) has the three things the job needs and how to make the token.
+
 ## Running it
 
 **The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files). Back it up.
@@ -164,6 +171,6 @@ The script reads each transaction before it signs, and signs only when the fee w
 
 Tested, on Meteora's own builds of its programs running in a local chain: the whole road of a coin through this code, from the launch to the claims on its graduated pool, in the tests and in a browser with a wallet that signs.
 
-Not tested from where this was built: a real cluster. No transaction of this build has been sent to devnet or to mainnet yet, and no wallet app has signed one. Whether the program on a cluster is the same build as the one in the tests is not something this package can know. That is what the doctor's dry launch and the devnet rehearsal are for, and it is why they come before mainnet.
+Not tested from where this was built: a real cluster. No transaction of this build has been sent to devnet or to mainnet from there, and no wallet app has signed one. Whether the program on a cluster is the same build as the one in the tests is not something a package can know. The server finds it out when it runs: it reads the programs off the chain and says whether the tests have run against them, and the nightly tests run against whatever mainnet holds ([What is tested](/docs/tested)). The part of that which reads mainnet has itself only been tried against a local chain standing in for it: the first night on GitHub is its first run against the real one.
 
 Phantom's guidance to developers also names two things this build does not do yet: the newer v1 transaction format, and an explicit limit on the account data a transaction loads. Both need a real cluster to try.

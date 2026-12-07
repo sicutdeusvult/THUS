@@ -16,6 +16,13 @@ export function promisesFor(all: Promise_[], l?: Pick<LaunchSpec, 'shield' | 'gu
   })
 }
 
+/** What a promise's own words leave out, said under it until the Lean statement says it itself. One so far: the Lean file divides a
+ *  raise in two, the platform's part and the pool's, and Meteora's program takes a part of its own out of the pool's before it locks
+ *  the rest. The random tests hold that number to the chain (lean/Model.lean, `meteoraPart`). */
+const NOTES: Record<string, string> = {
+  raise_fee_is_capped: "Not said by this promise: of the pool's part, Meteora's program keeps 0.2% for itself, and the same share of the coins that graduate with it. The rest is what the pool locks. That number is tested against the chain, not proven.",
+}
+
 interface Props { promises: Promise_[]; on?: 'paper' | 'ground'; filled?: number; statements?: boolean }
 
 /** Whether promise `i` is shown as proven: its own state, held back until the count on the page has reached it. */
@@ -32,6 +39,7 @@ export function PromiseList({ promises, on = 'paper', filled, statements = true 
             <span className={`dot${done && filled !== undefined ? ' pop-html' : ''}`} data-on={done} aria-hidden="true" />
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="rule-words"><Words text={p.words} /></div>
+              {NOTES[p.id] && <p className="small muted" style={{ margin: '4px 0 0' }}>{NOTES[p.id]}</p>}
               <div className="rule-meta"><span>{p.module}</span><span className="mono">{p.id}</span><span className={done ? 'sr-only' : undefined}>{done ? 'proven' : p.proven ? 'waiting for the check' : 'not proven'}</span></div>
               {statements && <details className="more"><summary>The statement in Lean</summary><LeanCode code={`${p.id} :\n  ${p.statement.replace(/\n/g, '\n  ')}`} label={`Lean statement of ${p.id}`} /></details>}
             </div>

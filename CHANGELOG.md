@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+What is tested, said and shown: random tests every night against the programs mainnet holds, a watch on those programs, and a certificate pinned by its hash.
+
+- **Random tests against Meteora's own programs.** `npm run fuzz` launches coins with random numbers off the menu and trades them at random on a local chain that runs Meteora's builds: from one lamport up, in the creation block, around every minute of a Shield, through graduation and in the graduated pool. Every number of every trade is compared three ways: what the program did (its own event and its pool's counters), what the Lean model says, and what Meteora's SDK quoted. A difference of one lamport ends the run with the trade that shows it. Four minutes of it compared 358,826 numbers on 19,221 trades and found no difference.
+- **The Lean model as a program.** `thus-model` is compiled from `lean/Model.lean`, which imports the theorems' own library and nothing else. It is handed what a trade was and answers what it pays. `npm run lean:build` builds it next to the kernel program and the manifest names it. The kernel program is byte for byte the one of 0.3.0.
+- **A night of tests, and its record.** `npm run nightly -- --rpc <endpoint>` reads the three programs off mainnet as they are that night, runs the fixed chain tests and ten minutes of random trades against them, and writes a record. `.github/workflows/nightly.yml` runs it every night and hands the record to the site (`POST /api/nightly`, with a token the two share). The proofs page shows it under "What runs on chain". The tests are started without the endpoint and without the token, and the record names neither.
+- **A watch on the programs.** The server reads which build of Meteora's two programs and of Metaplex's the chain holds: a program in full once, and 45 bytes every five minutes after that. A build is tested when it is one this release pins or the one a clean night ran against, and the proofs page says which each program is. When the watch sees the curve or the pool program deployed anew, every page says "Untested build on chain" until a clean night has run against the new build, and with `THUS_HOLD_UNTESTED=1` new launches wait. `GET /api/programs`, and `npm run chain:doctor` prints the builds too.
+- **A certificate is pinned by its hash.** A launch writes the SHA-256 of its certificate into the coin's metadata file, with where a copy is kept by that number and the Lean it is checked with. The record on chain names that file by its content and cannot be changed. The coin's page shows the number, works the certificate's own out in the visitor's browser, and prints a third line for the terminal: `sha256sum -c`. Coins from before 0.4 have no such number and their page says so.
+- **Found by the random tests: Meteora keeps 0.2% of what graduates.** `Thus/Graduation.lean` divides a raise in two, the platform's part and the pool's. Meteora's program takes 20 of every 10,000 of the pool's part, and of the coins that graduate with it, before it locks the rest. The theorems hold as stated. The sentence under the promise, the coin's facts, the graduation panel and the docs now say what the pool really gets, and the model program carries the number so every night holds it. The Lean library itself is unchanged: it is the one THUS Lean 4.36.0-thus.1 carries.
+- `npm run chain:fixture -- --chain <endpoint>` reads the programs off a cluster into a folder of their own, and `THUS_SVM_FIXTURES` points the chain tests at it.
+- New settings: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN`. None is needed for the site to run as before.
+- Not tried from where this was built: reading mainnet. The path was run against a local chain standing in for a cluster. The first night on GitHub is its first run against the real one.
+- **Tests.** 102.
+
 ## 0.3.0
 
 THUS runs on THUS Lean: the Lean that checks the proofs carries them built in, so one coin's certificate is checked with that Lean alone.

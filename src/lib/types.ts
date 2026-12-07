@@ -31,8 +31,30 @@ export type Mode = 'preview' | 'mainnet' | 'devnet'
 export interface ChainInfo {
   cluster: 'mainnet' | 'devnet'; ready: boolean; problem: string | null; program: string; quote: 'SOL'; feeWallet: string; publicUrl: string
   openCap: number; gradCap: number; raiseFee: number; creatorSideBps: number; cashback: boolean; pinned: boolean; leanCheck: boolean
+  /** Whether the builds of Meteora's programs on chain are ones THUS's tests have run against, in short (the whole of it: Programs). */
+  watch?: WatchNotice
   explorer: { tx: string; account: string; token: string; suffix: string }
 }
+/** tested: the tests ran against the builds on chain. untested: against some other build. unread: the chain has not answered yet. off: the server does not look.
+ *  `programs` are the ones every page is to name as untested: after a new deployment the watch saw, or always, as the server is set up. */
+export interface WatchNotice { state: 'tested' | 'untested' | 'unread' | 'off'; hold: boolean; programs: { id: string; name: string; slot: number | null; deployedAt: string | null }[] }
+/** One program a coin lives in, as the chain holds it now. `exec` is the SHA-256 of its code without the zeros after it. */
+export interface ProgramRow {
+  id: 'curve' | 'pool' | 'metadata'; program: string; name: string; does: string; problem: string | null; state: 'tested' | 'untested' | 'unread'
+  tested?: { by: 'release'; source: string } | { by: 'nightly'; at: string | null; run: string | null } | null; changed?: boolean
+  loader?: 'upgradeable' | 'final'; programData?: string | null; slot?: number | null; deployedAt?: string | null; upgradeable?: boolean; authority?: string | null; exec?: string; bytes?: number; seenAt?: string | null
+}
+export interface Programs {
+  enabled: boolean; state: WatchNotice['state']; hold: boolean; checkedAt: string | null; everyMinutes: number; programs: ProgramRow[]
+  changes: { program: string; from: string; to: string; slot: number | null; deployedAt: string | null; seenAt: string }[]; pinned: { repo: string; commit: string; path: string }
+}
+/** What one night of random tests reported for one set of builds (the ones mainnet held that night, or the ones the release pins). */
+export interface NightSet {
+  from: 'mainnet' | 'release'; builds: { program: string; exec: string; bytes: number; slot: number | null }[]; problem: string | null; tests: { pass: number; fail: number; skip: number } | null
+  launches: number; trades: number; graduations: number; refused: number; compared: number; differences: number; first: Record<string, unknown> | null
+}
+export interface NightRecord { v: 1; at: string; thus: string; seed: string; seconds: number; sets: NightSet[]; lean: string; model: { sha256: string }; sdk: string; litesvm: string; run: string | null }
+export interface Nightly { enabled: boolean; latest: NightRecord | null; nights: { at: string; trades: number; compared: number; differences: number; clean: boolean; run: string | null }[] }
 export interface Config {
   name: string; mode: Mode; menu: Menu; creatorSideBps: number; kernel: KernelStatus; leanCheck: boolean
   proofs: { checked: Checked | null; problem: string | null; counts: ProofCounts }
@@ -47,6 +69,9 @@ export interface ChainRow { id: string; words: string; want: string; got: string
 export interface CoinChain {
   cluster: 'mainnet' | 'devnet'; program: string; quote: string; mint: string; pool: string; config: string; newConfig: boolean; uri: string; imageUri: string; feeWallet: string
   signature: string; slot: number; activationPoint: number; slotClock: boolean; threshold: string; verified: boolean; rows: ChainRow[]
+  /** The SHA-256 of the certificate as the coin's metadata file carries it, where a copy is kept by that number, and whether the
+   *  certificate this site serves is that text. Coins launched before version 0.4 have none. */
+  certificate?: { sha256: string; uri: string; held: boolean }
   dammPool?: string; graduatedAt?: string; graduationSignature?: string
 }
 export interface Coin {

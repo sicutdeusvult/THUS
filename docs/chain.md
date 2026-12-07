@@ -14,6 +14,20 @@ One transaction. The creator's wallet is the only wallet that signs it and pays 
 
 The path is the one launchpads on Meteora use. THUS changes three things about it: nothing is built before Lean has checked the launch, the server holds no wallet, and who is paid is written into the pool.
 
+**The certificate is pinned.** A coin's record on chain names a small metadata file by its content, and nobody can change that record. Since version 0.4 the file carries the SHA-256 of the coin's certificate, where a copy of it is kept by that number, and the Lean it is checked with:
+
+```json
+"extensions": { "thus": {
+  "standard": "thus-launch-v1",
+  "certificate": "https://<this site>/api/coins/<the coin>/certificate.lean",
+  "certificateSha256": "<64 hex digits>",
+  "certificateUri": "ipfs://<the copy>",
+  "toolchain": "sicutdeusvult/thus-lean:v4.36.0-thus.1"
+} }
+```
+
+So no other certificate can be handed out for the coin later: its SHA-256 would not be the one the chain leads to. The coin's page shows both numbers, and your browser works the second one out itself from the text on the page. Coins launched before 0.4 have no such number, and their page says so. What the site serves as a coin's certificate is always what its own kernel program writes from the coin's numbers. It never reads the copy back.
+
 ## From the plan to the pool
 
 The kernel program prints a plan for every launch it accepts. The transaction is built from that plan and from nothing else. A request cannot state the creator's side, the curve or the raise fee: the server does, and Lean checks them with the rest.
@@ -56,12 +70,15 @@ Lean proves the rule and the numbers THUS writes. For every launch that is state
 
 The program that runs those numbers is Meteora's. It is not proven here. What THUS does instead is test against it: `npm run test:chain` runs Meteora's own builds of its programs in a local chain and holds what the pool charges, to the lamport, to what the kernel program says. That covers the creation block, three Shields from their first minute to past their last, the division of a fee, both claims, the end of the curve and graduation. Another test holds every minute of all thirty Shields to Meteora's own fee arithmetic.
 
-Four things are better said plainly.
+Since version 0.4 there is more of it. Random launches and random trades are run through the same programs every night, as mainnet holds them that night, and the server watches which build is on chain and says on every page when it is one the tests have not run against. [What is tested](/docs/tested) has all of it.
+
+Five things are better said plainly.
 
 1. **The 88% is a fee, and a fee is shared.** A fifth of it goes to Meteora. The rest is divided between the creator and the platform by the creator's side. So a creator who buys their own coin in the creation block gets the creator's side of that fee back. With a creator's side of 80% that is 64% of the fee, and such a buy costs the creator about 32% instead of 88%. Block 0 bites everyone who is not the creator.
 2. **Meteora pays a referral.** Any swap may name an account that receives a fifth of Meteora's fifth, which is 4% of the fee. A buyer in the creation block who names their own account therefore pays 84.48% and not 88%. That is a theorem too (`buyer_pays_at_least_8448`), and the pool cannot be told otherwise.
 3. **The Guard and the Vault are models.** Both are proven in Lean and neither is a program on chain yet. A coin on chain has no Guard, and its fee is paid to one wallet, the creator's.
 4. **The lock is whole to one unit.** When Meteora's program splits the graduated liquidity between two holders, it leaves a single unit of liquidity, out of some 10^31, unlocked. It is a rounding remainder worth far less than a lamport. Everything else is locked for good.
+5. **Meteora keeps 0.2% of what graduates.** The Lean file divides a raise in two, the platform's part and the pool's. Meteora's program takes 20 of every 10,000 of the pool's part for itself, and the same share of the coins that graduate with it, before it locks the rest. The random tests found this, and now hold that number to the chain every night. It is not in the theorems yet: the promise about the raise says so on the site.
 
 ## Block 0 and the Shield, on chain
 
@@ -93,9 +110,11 @@ Once a coin's schedule has settled at its tax, a trade made here names the trade
 
 When the curve has raised what it set out to, the coin graduates: its SOL and the coins that were kept for it move into a DAMM v2 pool, and trading goes on there at the coin's tax. The pool's liquidity is locked for good. The creator and the platform each hold their part of it, earn its fees, and can never take the liquidity out.
 
+Not all of it reaches the pool. Meteora's program keeps 0.2% of the SOL and of the coins that graduate, rounded down, for itself. That is on top of the platform's part of the raise, where a site states one, and it comes out of the pool's part.
+
 On mainnet Meteora runs a keeper that graduates a complete curve, as long as the curve raised 10 SOL or more. THUS's own numbers raise 112.5 SOL. The keeper does not run on devnet. Wherever it has not come, anyone can graduate a coin from its page: the pool program asks for no permission. It costs about 0.03 SOL for the accounts the pool needs.
 
-If the platform takes a part of the raise, it is `raiseFee` percent, and the division is the one in `Thus/Graduation.lean`: the pool's part is rounded up, the platform takes the rest.
+If the platform takes a part of the raise, it is `raiseFee` percent, and the division is the one in `Thus/Graduation.lean`: the pool's part is rounded up, the platform takes the rest. Meteora's 0.2% then comes out of the pool's part. That last step is not in the Lean file yet: it is in the model program the random tests ask, and tested every night ([What is tested](/docs/tested)).
 
 ## What the server holds
 

@@ -7,15 +7,18 @@ import { Failed, Loading, Tag, Words } from '../components/Bits'
 import { Dots } from '../components/Dots'
 import { LeanCode } from '../components/LeanCode'
 import { PromiseList } from '../components/Promises'
+import { Tested } from '../components/Tested'
+import { useMode } from '../lib/app'
 
 export function Proofs() {
-  const proofs = useAsync(() => api.proofs(), []); const target = useLocation().hash.slice(1)
+  const proofs = useAsync(() => api.proofs(), []); const target = useLocation().hash.slice(1); const { chain } = useMode()
   /* a link to one module (/proofs#fee) lands on it once the page has something to land on */
   useEffect(() => { if (proofs.data && target) document.getElementById(target)?.scrollIntoView({ block: 'start' }) }, [proofs.data, target])
   if (proofs.error) return <Failed error={proofs.error} retry={proofs.reload} />
   if (!proofs.data) return <Loading what="Loading the proofs" />
   const v = proofs.data; const all = v.counts.proven === v.counts.theorems && v.checked
   const lean = toolchainOf(v.checked?.toolchain); const walked = v.checked?.library
+  const watched = Boolean(chain?.watch && chain.watch.state !== 'off')
   return (
     <>
       <header className="stack">
@@ -42,6 +45,7 @@ export function Proofs() {
       <nav className="jump" aria-label="The files">
         <a href="#promises">The promises<span>{v.promises.length}</span></a>
         {v.modules.map(m => <a key={m.id} href={`#${m.id}`}>{m.name}<span>{m.theorems.length}</span></a>)}
+        {watched && <a href="#chain">On chain<span>tested</span></a>}
       </nav>
 
       <section id="promises" className="paper stack" aria-labelledby="promises-title" style={{ scrollMarginTop: 16 }}>
@@ -74,6 +78,8 @@ export function Proofs() {
           </section>
         )
       })}
+
+      <Tested />
     </>
   )
 }

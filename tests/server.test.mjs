@@ -86,3 +86,10 @@ test('unknown routes answer in JSON, and the site falls back to its index', asyn
   if (page.status === 200) assert.equal((await get('/assets/nothing.js')).status, 404);
   assert.equal((await get('/%E0%A4%A')).status, page.status === 200 ? 400 : 503);
 });
+
+test('a preview launches nothing on a chain, so it watches no programs and keeps no nightly record', async () => {
+  const programs = await get('/api/programs'); assert.equal(programs.status, 404); assert.match(programs.body.error, /preview/);
+  assert.deepEqual((await get('/api/nightly')).body, { enabled: false, latest: null, nights: [] });
+  const handed = await fetch(`${base}/api/nightly`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer a-token-of-more-than-24-characters' }, body: '{"v":1}' }); assert.equal(handed.status, 404);
+  assert.equal((await get('/api/certificates/' + '0'.repeat(64) + '.lean')).status, 404); assert.equal((await get('/api/config')).body.chain, null);
+});

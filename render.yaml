@@ -26,6 +26,7 @@ services:
       # ---- optional
       - { key: SOLANA_RPC_URLS, sync: false }   # more RPC endpoints, separated by commas
       - { key: PINATA_JWT, sync: false }        # a secret: pins pictures and metadata to IPFS
+      - { key: THUS_NIGHTLY_TOKEN, sync: false } # a secret: the nightly tests' job hands in its record with it (docs/tested.md)
       - { key: THUS_CREATOR_SIDE_BPS, sync: false }
       - { key: THUS_OPEN_CAP_SOL, sync: false }
       - { key: THUS_GRAD_CAP_SOL, sync: false }

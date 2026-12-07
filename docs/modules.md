@@ -36,7 +36,7 @@ A fee share split on chain by a list nobody can change. The theorems: whatever c
 
 ## Graduation
 
-When a curve has raised what it set out to, the raise is divided: the graduated pool gets its part, rounded up, and the platform takes the rest, if this site states a raise fee at all. The theorems: the two parts are the whole raise, the platform's part is never more than the stated percent of it, and with nothing stated the platform takes nothing. The division is the pool program's own, rounding included.
+When a curve has raised what it set out to, the raise is divided: the graduated pool gets its part, rounded up, and the platform takes the rest, if this site states a raise fee at all. The theorems: the two parts are the whole raise, the platform's part is never more than the stated percent of it, and with nothing stated the platform takes nothing. The division is the pool program's own, rounding included. One thing the module does not state: out of the pool's part, Meteora's program keeps 0.2% for itself before it locks the rest. The random tests found that and hold it to the chain every night ([What is tested](/docs/tested)).
 
 ## What is on chain today
 

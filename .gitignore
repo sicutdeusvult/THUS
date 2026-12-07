@@ -10,3 +10,6 @@ keys/
 devnet*.json
 fee-wallet*.json
 payer*.json
+
+# what a run of the nightly tests writes when it is told to write here
+nightly-record/

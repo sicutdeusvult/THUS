@@ -51,7 +51,10 @@ The built program is at `lean/.lake/build/bin/thus-kernel` after a build, and a 
 | `npm run configs:create -- --url <site> --adopt <configs.json>` | Hands a server the configs another one made. Nothing is signed or spent |
 | `npm run fees:claim -- --url <site> --keypair <file>` | Claims the platform's side of every coin for the fee wallet |
 | `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests (Linux, macOS, WSL) |
+| `npm run chain:fixture -- --chain <an RPC endpoint>` | Reads the same programs off a cluster, as it holds them today, into a folder of their own. Sends nothing |
 | `npm run test:chain` | The chain tests alone |
+| `npm run fuzz` | Random launches and trades through Meteora's programs, every number compared with the Lean model and Meteora's SDK. `--seconds`, `--trades`, `--seed`, `--jobs` |
+| `npm run nightly -- --rpc <a mainnet RPC endpoint>` | One night of tests against the builds mainnet holds, and the record of it. `--post` hands the record to the site |
 
 ## Settings
 

@@ -2,7 +2,7 @@
   "version": 1,
   "toolchain": "sicutdeusvult/thus-lean:v4.36.0-thus.1",
   "lean": "Lean (version 4.36.0-thus.1, x86_64-unknown-linux-gnu, commit 72bbcaea3635ee50396d3c8c39a9fb529e489f82, Release)",
-  "checkedAt": "2026-12-07T15:43:05.946Z",
+  "checkedAt": "2026-12-07T22:46:26.713Z",
   "sources": {
     "Main.lean": "94aa9d5ceb965fd75f38c4658df4491fe00d1a2a05229e4ae39c8e89f86d4444",
     "Thus.lean": "c9b1819357bd5883926387bd9412bb65b54f4656a97ea47b725c3dc719453b15",
@@ -405,6 +405,14 @@
       "sha256": "333f6090599bdf60dbff803faca20c8d1987463bd537bf2ca5bd9f17238ec620",
       "bytes": 3824464,
       "sources": "5db99df4db4a8dbb3dc80301f32bb02ab300f92621e11305c6ae96009db1a337"
+    }
+  },
+  "model": {
+    "linux-x64": {
+      "sha256": "bb8c4cf918409fcd93adf4845b8181cd96e9bea077604002991bc57e80f002ff",
+      "bytes": 3775760,
+      "source": "0d86104a7e03de19b983ac22ea48122e4b2d019acedd7b02e49596f8eb95dac3",
+      "version": "0.1.0"
     }
   }
 }

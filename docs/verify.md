@@ -25,6 +25,14 @@ elan run --install sicutdeusvult/thus-lean:v4.36.0-thus.1 thus check SMPL.lean
 
 The first line saves the certificate, as the **Download the certificate** button does. The second hands it to THUS Lean. elan fetches THUS Lean the first time it is named: a download of about 600 MB that unpacks to about 3 GB.
 
+For a coin launched with version 0.4 or later the page prints a line in between:
+
+```sh
+echo "<64 hex digits>  SMPL.lean" | sha256sum -c
+```
+
+It says `SMPL.lean: OK` when the file you saved is the text whose SHA-256 the coin's metadata carries. The number on the page is the site's reading of that metadata. To read it without the site, open the coin's record on chain in an explorer, follow its metadata link, and look for `certificateSha256` under `extensions`, `thus`. The record names the metadata file by its content and cannot be changed, so that number was fixed when the coin was launched. On macOS the command is `shasum -a 256 -c`.
+
 It prints:
 
 ```

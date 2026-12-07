@@ -168,3 +168,12 @@ test('a chain that is out of reach: the site still answers at once, the list sti
     const again = await timed('/api/coins'); assert.equal(again.status, 200); assert.ok(again.ms < 2000, `the list took ${again.ms} ms the second time`);
   } finally { down.server.close(); }
 });
+
+test("a coin's certificate is pinned by its SHA-256, and the pinned copy is served by that number", opts, async () => {
+  const { createHash } = await import('node:crypto'); const c = (await get(`/api/coins/${coin.id}`)).body; const text = (await get(`/api/coins/${coin.id}/certificate.lean`)).body;
+  const sha = createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex'); assert.deepEqual(c.chain.certificate, { sha256: sha, uri: `https://thus.example/api/certificates/${sha}.lean`, held: true });
+  const kept = await fetch(`${base}/api/certificates/${sha}.lean`); assert.equal(kept.status, 200); assert.equal(await kept.text(), text); assert.match(kept.headers.get('cache-control'), /immutable/); assert.equal(kept.headers.get('access-control-allow-origin'), '*');
+  assert.equal((await get(`/api/certificates/${'0'.repeat(64)}.lean`)).status, 404); assert.equal((await get('/api/certificates/nothex.lean')).status, 404);
+  /* the metadata file the record on chain names carries the same number */
+  const meta = (await get(new URL(c.chain.uri).pathname)).body; assert.equal(meta.extensions.thus.certificateSha256, sha); assert.equal(meta.extensions.thus.certificate, `https://thus.example/api/coins/${coin.id}/certificate.lean`);
+});

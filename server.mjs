@@ -11,6 +11,8 @@
 //   GET  /api/coins/<id>/certificate.lean  its certificate, a Lean file anyone can hand to Lean
 //   GET  /api/proofs                       the modules, their theorems and the promises, with what Lean said of each
 //   GET  /api/proofs/source?file=          one Lean source
+//   GET  /api/nightly                      what the nightly random tests last reported (server/nightly.mjs)
+//   POST /api/nightly                      a night's record, from the job that holds THUS_NIGHTLY_TOKEN
 //
 // THUS_CHAIN decides what a launch is.
 //
@@ -35,7 +37,9 @@
 //   POST /api/tx/submit                    what the wallet signed, sent and confirmed. Only a transaction this server built is sent.
 //   GET  /api/fees                         what waits for the platform's fee wallet, coin by coin
 //   GET  /api/configs                      the pool configs THUS has made (for indexers)
+//   GET  /api/programs                     the builds of Meteora's programs on chain, and whether THUS's tests have run against them
 //   GET  /api/meta/<id>.json, /media/<id>  a coin's metadata file and picture, when this server is what its record on chain points at
+//   GET  /api/certificates/<sha256>.lean   a certificate this server keeps, by the SHA-256 of its text
 //
 // The server holds no private key in either mode.
 import http from 'node:http';
@@ -49,6 +53,7 @@ import { openStore, isWallet, newId, row } from './server/store.mjs';
 import { createChain, chainConfig } from './server/chain/engine.mjs';
 import { MAX_IMAGE } from './server/chain/meta.mjs';
 import { rpcDown } from './server/chain/rpc.mjs';
+import { openNightly } from './server/nightly.mjs';
 
 const truthy = v => /^(1|true|yes|on)$/i.test(String(v || '').trim());
 const link = v => { const s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : ''; };
@@ -79,12 +84,13 @@ const OPEN = { 'Access-Control-Allow-Origin': '*' }; /* a coin's metadata and pi
  *  once, so that an RPC endpoint that is slow or down never keeps the site itself from coming up. */
 export async function createApp({ env = process.env, store = null, chainOptions = {}, waitForChain = true } = {}) {
   const menu = readMenu(); const config = readConfig(env, menu); const coins = store || openStore({ dir: config.dataDir });
-  const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, ...chainOptions });
+  const nightly = openNightly({ dataDir: config.dataDir, env });
+  const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, testedBuilds: () => nightly.testedBuilds(), ...chainOptions });
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
   let rpcNoted = 0;
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
-  const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600) };
+  const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), nightly: limit(12, 3_600_000) };
   const within = (name, req, words) => { if (!limits[name](clientOf(req))) throw fail(`too many ${words}, wait a minute`, 429); };
   const checked = body => (chain ? chain.checkLaunch(cleanSpec(body, menu)) : check({ ...cleanSpec(body, menu), creatorSide: config.creatorSideBps }, { menu, env }));
   const coinOf = (result, { description = '', creator = '', wallets = [], sample = false, createdAt = new Date().toISOString(), lean = null } = {}) => ({
@@ -140,6 +146,13 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
     if (p === '/api/proofs' && method === 'GET') return json(res, 200, proofsViewCached());
     if (p === '/api/proofs/source' && method === 'GET') { const s = proofSource(url.searchParams.get('file') || ''); if (!s) throw fail('no such file', 404); return json(res, 200, s); }
+    /* the nightly random tests: read by anyone, written only by the job that holds the token. A server that launches nothing on chain keeps none. */
+    if (p === '/api/nightly' && method === 'GET') return json(res, 200, chain ? nightly.view() : { enabled: false, latest: null, nights: [] });
+    if (p === '/api/nightly' && method === 'POST') {
+      if (!chain || !nightly.enabled) throw fail('no such route', 404); within('nightly', req, 'records');
+      if (!nightly.allowed(req.headers.authorization)) throw fail('the token is not the one this server holds', 401);
+      return json(res, 201, { kept: nightly.add(await readJson(req)).at });
+    }
 
     /* ------------------------------------------------------------ on chain */
     if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); const saved = await c.media.saveImage(await readBytes(req, MAX_IMAGE)); return json(res, 201, { id: saved.id, url: saved.local }); }
@@ -170,8 +183,11 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
     if (p === '/api/fees' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, await onChain().feesOverview()); }
     if (p === '/api/configs' && method === 'GET') return json(res, 200, { cluster: mode, program: onChain().info().program, feeWallet: chain.cfg.feeWallet, configs: chain.configs() });
+    if (p === '/api/programs' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().watch.view()); }
     const mm = p.match(/^\/api\/meta\/([0-9a-f]{40})\.json$/);
     if (mm && method === 'GET') { const bytes = onChain().media.readMetadata(mm[1]); if (!bytes) throw fail('no such file', 404); return send(res, 200, bytes, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
+    const cm = p.match(/^\/api\/certificates\/([0-9a-f]{64})\.lean$/);
+    if (cm && method === 'GET') { const bytes = onChain().media.readCertificate(cm[1]); if (!bytes) throw fail('no such file', 404); return send(res, 200, bytes, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
     throw fail('no such route', 404);
   };
 
@@ -191,7 +207,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
   });
   server.on('close', () => chain?.stop());
-  return { server, config, coins, chain, mode, started };
+  return { server, config, coins, chain, mode, started, nightly };
 }
 
 /* started directly (node server.mjs), not imported. On Windows a path is the same path whatever its letters' case. */

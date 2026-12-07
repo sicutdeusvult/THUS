@@ -4,6 +4,7 @@ import start from '../../docs/start.md?raw'
 import launch from '../../docs/launch.md?raw'
 import modules from '../../docs/modules.md?raw'
 import proven from '../../docs/proven.md?raw'
+import tested from '../../docs/tested.md?raw'
 import kernel from '../../docs/kernel.md?raw'
 import verify from '../../docs/verify.md?raw'
 import cli from '../../docs/cli.md?raw'
@@ -17,6 +18,7 @@ export const DOCS = [
   { slug: 'modules', title: 'The modules', source: modules },
   { slug: 'chain', title: 'On chain', source: chain },
   { slug: 'proven', title: 'What counts as proven', source: proven },
+  { slug: 'tested', title: 'What is tested', source: tested },
   { slug: 'kernel', title: 'The kernel', source: kernel },
   { slug: 'verify', title: 'Check it yourself', source: verify },
   { slug: 'cli', title: 'Command line', source: cli },

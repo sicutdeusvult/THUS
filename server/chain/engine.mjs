@@ -22,16 +22,19 @@ import { CpAmm } from '@meteora-ag/cp-amm-sdk';
 import { makeRpc, rpcUrls, clusterOf, rpcDown } from './rpc.mjs';
 import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_PROGRAM, QUOTE_MINT, LAMPORTS } from './params.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
-import { openMedia, MEDIA_MAX } from './meta.mjs';
+import { openMedia, MEDIA_MAX, certificateHash } from './meta.mjs';
+import { proofsViewCached } from '../proofs.mjs';
 import { openMarket } from './market.mjs';
 import { openRelist } from './relist.mjs';
+import { openWatch } from './watch.mjs';
+import { DAMM_V2_PROGRAM } from './builds.mjs';
 import { isWallet, newId } from '../store.mjs';
 
 const fail = (message, statusCode = 400, extra = {}) => Object.assign(new Error(message), { statusCode, ...extra });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b58 = v => (v && typeof v.toBase58 === 'function' ? v.toBase58() : String(v || ''));
 const clean = (s, max) => [...String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, max).join('');
-export const DAMM_V2_PROGRAM = 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG';
+export { DAMM_V2_PROGRAM };
 /** Whether a string is the address of a wallet: 32 bytes of base58 that are a point on the curve (a program's own account is not). */
 export const isWalletAddress = s => { if (!isWallet(s)) return false; try { return PublicKey.isOnCurve(new PublicKey(s).toBytes()); } catch { return false; } };
 
@@ -86,13 +89,15 @@ function explainer(client) {
 
 /** Start the engine. Answers null in preview mode. `connection` is the chain (tests hand in their own); `check` and `leanCheck` are the
  *  kernel's (server/kernel.mjs); `store` is the list of launches. */
-export async function createChain({ env = process.env, menu, dataDir, store, check, leanCheck = null, connection = null, fetchImpl = fetch, log = console.log, wait = sleep, pollMs = 1500, clockMs = 400, stateMs = 2500 } = {}) {
+export async function createChain({ env = process.env, menu, dataDir, store, check, leanCheck = null, connection = null, fetchImpl = fetch, log = console.log, wait = sleep, pollMs = 1500, clockMs = 400, stateMs = 2500, testedBuilds = () => [] } = {}) {
   const cfg = chainConfig(env, menu); if (cfg.mode === 'preview') return null;
   if (cfg.problems.length) throw new Error(`THUS cannot go on chain as it is set up:\n${cfg.problems.map(p => `  - ${p}`).join('\n')}`);
   const rpc = connection ? { connection, hosts: ['handed in'], stats: () => [] } : makeRpc({ urls: rpcUrls(env), timeoutMs: cfg.timeoutMs, fetchImpl });
   const conn = rpc.connection; const client = new S.DynamicBondingCurveClient(conn, 'confirmed'); const cp = new CpAmm(conn);
   const media = openMedia({ dir: dataDir, publicUrl: cfg.publicUrl, pinataJwt: cfg.pinataJwt, fetchImpl, maxTotalBytes: cfg.mediaMax });
   const explain = explainer(client); const link = explorer(cfg.mode); const feeWalletPk = new PublicKey(cfg.feeWallet);
+  /* which builds of Meteora's programs the chain holds, and whether the tests have run against them (watch.mjs) */
+  const watch = openWatch({ conn, dataDir, env, tested: testedBuilds, log });
 
   /* ------------------------------------------------------------ is the chain there, and is it the right one */
   const status = { ready: false, problem: 'the chain has not been asked yet', checkedAt: 0, cluster: null };
@@ -166,6 +171,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /** Build a launch for the creator to sign. `spec` is the cleaned launch; `body` the rest of the request (the creator, the picture, the words). */
   async function prepareLaunch(spec, body) {
     await ready();
+    if (watch.view().hold) { const p = watch.notice().programs[0]; throw fail(`${p.name} was deployed anew${p.slot ? ` at slot ${p.slot}` : ''}, and THUS's tests have not run against that build yet: launches wait until they have`, 503); }
     const creator = String(body?.creator || '').trim(); if (!isWalletAddress(creator)) throw fail('connect the wallet that launches the coin');
     const result = await checkLaunch(spec);
     if (!result.ok) throw fail('the launch is not stated well', 422, { check: result });
@@ -179,7 +185,11 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     const creatorPk = new PublicKey(creator); const before = await conn.getBalance(creatorPk, 'confirmed');
     if (before < 20_000_000) throw fail(`the wallet holds ${(before / LAMPORTS).toFixed(4)} SOL, and a launch needs about 0.04 SOL for the accounts it creates and the network fee`, 402);
     const id = newId(result.launch.ticker); const image = await media.imageFor(imageId);
-    const meta = await media.saveMetadata({ name: result.launch.name, symbol: result.launch.ticker, description, image: image.uri, imageId, links, page: `${cfg.publicUrl}/coin/${id}`, certificate: `${cfg.publicUrl}/api/coins/${id}/certificate.lean` });
+    /* the certificate is kept by the SHA-256 of its text, and that number goes into the metadata file the record on chain will name: from
+       then on nobody can hand out another certificate for this coin */
+    const pin = await media.saveCertificate(result.certificate, result.launch.ticker);
+    const meta = await media.saveMetadata({ name: result.launch.name, symbol: result.launch.ticker, description, image: image.uri, imageId, links, page: `${cfg.publicUrl}/coin/${id}`, certificate: `${cfg.publicUrl}/api/coins/${id}/certificate.lean`,
+      certificateSha256: pin.sha256, certificateUri: pin.uri, toolchain: proofsViewCached().checked?.toolchain || '' });
     const mintKp = Keypair.generate(); const existing = await knownConfig(plan); const configKp = existing ? null : Keypair.generate();
     const configPk = existing ? new PublicKey(existing) : configKp.publicKey; const pool = S.deriveDbcPoolAddress(NATIVE_MINT, mintKp.publicKey, configPk);
     const poolParam = { baseMint: mintKp.publicKey, name: result.launch.name, symbol: result.launch.ticker, uri: meta.uri, poolCreator: creatorPk };
@@ -191,7 +201,8 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
       const a = await client.partner.createConfig(configPart); const b = await client.partner.buildCreatePoolTx({ ...poolParam, config: configPk, payer: creatorPk }, params.tokenType, NATIVE_MINT); return new Transaction().add(a, b);
     };
     const signers = existing ? [mintKp] : [mintKp, configKp];
-    const draft = { id, creator, mint: mintKp.publicKey.toBase58(), pool: pool.toBase58(), config: configPk.toBase58(), newConfig: !existing, uri: meta.uri, image: image.local, imageUri: image.uri, description, links: meta.json, check: result, lean, moved: moved.toString() };
+    const draft = { id, creator, mint: mintKp.publicKey.toBase58(), pool: pool.toBase58(), config: configPk.toBase58(), newConfig: !existing, uri: meta.uri, image: image.local, imageUri: image.uri, description, links: meta.json, check: result, lean, moved: moved.toString(),
+      pin: { sha256: pin.sha256, uri: pin.uri } };
     const tryHand = via => build(via).then(tx => hand('launch', tx, { payer: creator, signers, what: 'this launch', accounts: [creator], data: { ...draft, via: existing ? 'pool' : via } }));
     let handed;
     try { handed = await tryHand('config2'); }
@@ -279,7 +290,9 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
       kernel: { backend: d.check.backend, name: d.check.kernel.name, version: d.check.kernel.version, lean: d.check.kernel.lean, sha256: d.check.kernelSha256 || null }, lean: d.lean || null,
       image: d.image, links: { website: d.links?.website || '', x: d.links?.twitter || '', telegram: d.links?.telegram || '' },
       chain: { cluster: cfg.mode, program: DBC_PROGRAM, quote: QUOTE_MINT, mint: d.mint, pool: d.pool, config: d.config, newConfig: Boolean(d.newConfig), via: d.via, uri: d.uri, imageUri: d.imageUri, feeWallet: cfg.feeWallet,
-        signature: landed.signature, slot: landed.slot, activationPoint: Number(ps.activationPoint.toString()), slotClock: plan.slotClock, threshold: onChain.migrationQuoteThreshold.toString(), verified, rows },
+        signature: landed.signature, slot: landed.slot, activationPoint: Number(ps.activationPoint.toString()), slotClock: plan.slotClock, threshold: onChain.migrationQuoteThreshold.toString(), verified, rows,
+        /* the certificate's SHA-256 as the metadata file carries it, and whether the certificate kept here is that text */
+        ...(d.pin ? { certificate: { sha256: d.pin.sha256, uri: d.pin.uri, held: certificateHash(d.check.certificate) === d.pin.sha256 } } : {}) },
     });
     if (verified && !registry.some(c => c.config === d.config)) { registry.push({ key: planKey(plan), config: d.config, cluster: cfg.mode, createdAt: new Date().toISOString(), signature: landed.signature, tax: d.check.launch.tax, shield: d.check.launch.shield, creatorSide: d.check.launch.creatorSide }); saveRegistry(); }
     if (!verified) log(`[thus] ${coin.ticker} (${d.mint}) is on chain and its pool is NOT what the plan says: ${rows.filter(r => !r.ok).map(r => r.id).join(', ')}`);
@@ -383,14 +396,16 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
   const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) await reconcile(); readBack(); };
   /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
-  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.(); return status; };
-  const stop = () => { if (timer) clearInterval(timer); timer = null; };
+  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
+    /* the builds on chain are looked at in the background too: a megabyte or two a program, once, and 45 bytes every few minutes after */
+    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } return status; };
+  const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); };
 
   /** What the site is told about the chain. */
   const info = () => ({ cluster: cfg.mode, ready: status.ready, problem: status.problem, program: DBC_PROGRAM, quote: 'SOL', feeWallet: cfg.feeWallet, publicUrl: cfg.publicUrl, openCap: cfg.openCap, gradCap: cfg.gradCap, raiseFee: cfg.raiseFee,
-    creatorSideBps: cfg.creatorSideBps, cashback: cfg.cashback, pinned: media.pinned, leanCheck: cfg.leanCheck, explorer: { tx: link('tx', ''), account: link('account', ''), token: link('token', ''), suffix: cfg.mode === 'devnet' ? '?cluster=devnet' : '' } });
+    creatorSideBps: cfg.creatorSideBps, cashback: cfg.cashback, pinned: media.pinned, leanCheck: cfg.leanCheck, watch: watch.notice(), explorer: { tx: link('tx', ''), account: link('account', ''), token: link('token', ''), suffix: cfg.mode === 'devnet' ? '?cluster=devnet' : '' } });
   /** The configs THUS has made on this cluster, for whoever indexes its launches. */
   const configs = () => registry.filter(c => c.cluster === cfg.mode).map(({ key: _k, ...rest }) => rest);
 
-  return { cfg, conn, client, media, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
+  return { cfg, conn, client, media, watch, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
 }

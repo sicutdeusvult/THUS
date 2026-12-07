@@ -22,6 +22,11 @@ const NAV = [
 function useStanding(): { strong: string; rest: string } {
   const { mode, chain } = useMode()
   if (chain && !chain.ready) return { strong: 'The chain cannot be reached.', rest: `Launches and trades wait until it can: ${chain.problem}.` }
+  /* Meteora deployed a program anew and the tests have not run against the new build yet: said on every page, in the words of the
+     proofs page. Which programs are news is the server's to say (THUS_WATCH_NOTICE). */
+  const untested = chain?.watch?.state === 'untested' ? chain.watch.programs : []
+  if (untested.length) { const p = untested[0]; const which = untested.length > 1 ? 'its curve and pool programs' : p.id === 'pool' ? 'its pool program' : 'its curve program'
+    return { strong: 'Untested build on chain.', rest: `Meteora last deployed ${which}${p.deployedAt ? ` on ${day(p.deployedAt)}` : ''}, and THUS's tests have not run against that build yet.${chain?.watch?.hold ? ' New launches wait until they have.' : ''}` } }
   if (mode === 'mainnet') return { strong: 'Live on Solana.', rest: 'A launch is a coin on chain, in a pool built from the plan Lean checked. You sign everything in your own wallet.' }
   if (mode === 'devnet') return { strong: 'Devnet.', rest: 'Coins here are tests, and the SOL here is not real.' }
   return { strong: 'Preview.', rest: 'Launches are checked for real. Nothing is sent to a chain yet.' }
@@ -98,7 +103,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="body">
         <SideNav />
         <main className="main" id="main">
-          {(mode !== 'mainnet' || (chain && !chain.ready)) && <p className="notice"><strong>{standing.strong}</strong> {standing.rest}</p>} {/* phones only: a wide screen reads it in the side column. Live on Solana with the chain in reach, there is nothing to warn of */}
+          {(mode !== 'mainnet' || (chain && (!chain.ready || (chain.watch?.state === 'untested' && chain.watch.programs.length > 0)))) && <p className="notice"><strong>{standing.strong}</strong> {standing.rest}</p>} {/* phones only: a wide screen reads it in the side column. Live on Solana with the chain in reach, there is nothing to warn of */}
           <div className="page" key={pathname}><PageBoundary at={pathname}>{children}</PageBoundary></div>
         </main>
       </div>

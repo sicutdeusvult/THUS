@@ -42,6 +42,16 @@ const t0 = Date.now(); const status = await chain.look();
 say(status.ready, 'cluster', status.ready ? `${status.cluster}, through ${chain.rpcHosts.join(', ')} (${Date.now() - t0} ms). Meteora's curve and pool programs and the graduation config are there.` : status.problem);
 if (!status.ready) { console.log('\nThe cluster cannot be used as it is set up, so nothing further was tried.'); process.exit(1); }
 try { const slot = await chain.conn.getSlot('confirmed'); const time = await chain.conn.getBlockTime(slot).catch(() => null); const lag = time ? Math.round(Date.now() / 1000 - time) : null; say(lag === null || lag < 60, 'clock', lag === null ? `slot ${slot}; the node did not give its time` : `slot ${slot}, ${lag} s behind this machine's clock`); } catch (e) { say(false, 'clock', String(e?.message || e).slice(0, 120)); }
+/* the builds of the programs this cluster holds, next to the builds the tests of this release ran against (server/chain/watch.mjs) */
+try {
+  const v = await chain.watch.look(); let other = 0;
+  for (const p of v.programs) {
+    if (p.state === 'unread') { note(`build: ${p.id}`, `${p.name} could not be read: ${p.problem}`); continue; }
+    if (p.state !== 'tested') other++;
+    note(`build: ${p.id}`, `${p.name}: ${p.state === 'tested' ? 'the build the tests of this release ran against' : 'NOT the build the tests of this release ran against'} (code ${p.exec.slice(0, 16)}, ${p.bytes} bytes${p.slot ? `, last deployed at slot ${p.slot}` : ''}, ${p.upgradeable ? 'can still be replaced' : 'can never be replaced'})`);
+  }
+  if (other) note('', `To run the tests against the builds this cluster holds: npm run nightly -- --rpc <an RPC endpoint of ${cfg.mode}>. The site says which builds are tested (docs/tested.md).`);
+} catch (e) { note('builds', `could not be read: ${String(e?.message || e).slice(0, 160)}`); }
 /* what a curve with these numbers raises, and who then graduates the coin: Meteora's keeper runs on mainnet only, for 10 SOL or more */
 if (!haveKernel) note('graduation', 'not worked out: what a curve raises is the kernel program\'s to say');
 else try {

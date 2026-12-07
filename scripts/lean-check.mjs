@@ -8,7 +8,8 @@
 //                          from compiled code, no axiom but Lean's own three, and its theorems the very ones this script read in the sources.
 //                          Only then does it write lean/manifest.json (the Lean version, the hash of every source, the axioms theorem by
 //                          theorem, what the audit walked), lean/menu.json (the menus, printed by the kernel program itself) and the kernel
-//                          binary for this platform under lean/bin/.
+//                          binary for this platform under lean/bin/, with the model program beside it (lean/Model.lean: what the random
+//                          tests ask what a trade pays).
 //   npm run lean:verify    needs Lean. The same build, changing nothing: are the manifest and the menu that are checked in what this
 //                          build gives? What CI runs. It also takes the official Lean that THUS Lean is built from, as a second opinion on
 //                          any machine: ELAN_TOOLCHAIN=leanprover/lean4:v4.36.0 npm run lean:verify
@@ -36,6 +37,10 @@ const read = f => fs.readFileSync(path.join(LEAN_DIR, f), 'utf8').replace(/\r/g,
 const lint = lintProofs(); if (!lint.ok) fail(`lean: ${lint.problems.length} problem(s)\n` + lint.problems.map(p => `  - ${p}`).join('\n'));
 if (fs.readFileSync(SHIELD_FILE, 'utf8').replace(/\r/g, '') !== shieldLean()) fail('lean: lean/Thus/Shield.lean is not what the capture gives. Run: node scripts/shield-menu.mjs');
 console.log(`lean: ${lint.theorems} theorems in ${lint.files} files. The sources keep the rules.`);
+/* the model program that is shipped was built from lean/Model.lean as it was then: one that changed since is said, with or without Lean here */
+const modelSource = fs.existsSync(path.join(LEAN_DIR, 'Model.lean')) ? sha256(read('Model.lean')) : null;
+{ const m = readManifest(); const old = m && !m.problem && m.model ? Object.entries(m.model).filter(([, x]) => x.source !== modelSource).map(([w]) => w) : [];
+  if (old.length && !build) fail(`lean: lean/Model.lean changed since the model program was built (${old.join(', ')}). The random tests would ask an old program. Run: npm run lean:build`); }
 
 if (!build && !verify) {
   const v = proofsView();
@@ -71,6 +76,12 @@ const exe = process.platform === 'win32' ? 'thus-kernel.exe' : 'thus-kernel'; co
 if (!fs.existsSync(builtKernel)) fail('lean: the build made no kernel program');
 const menuRun = spawnSync(builtKernel, ['menu'], { encoding: 'utf8' }); if (menuRun.status !== 0) fail(`lean: the kernel program does not run: ${menuRun.stderr}`);
 const menuText = JSON.stringify(JSON.parse(menuRun.stdout), null, 1) + '\n';
+/* the model program this build made: it has to answer */
+const modelExe = process.platform === 'win32' ? 'thus-model.exe' : 'thus-model'; const builtModel = path.join(LEAN_DIR, '.lake', 'build', 'bin', modelExe);
+if (!fs.existsSync(builtModel)) fail('lean: the build made no model program');
+const modelRun = spawnSync(builtModel, [], { input: 'version\ntrade 100 0 8000 0 0 1000000000 0\n', encoding: 'utf8' }); const modelSays = String(modelRun.stdout || '').trim().split('\n');
+const modelVersion = modelSays[0]?.match(/^thus-model (\d+\.\d+\.\d+) \S+$/)?.[1];
+if (modelRun.status !== 0 || !modelVersion || modelSays[1] !== '0 880000000 880000000 704000000 176000000 0 563200000 140800000') fail(`lean: the model program does not answer as it should:\n${modelRun.stdout}${modelRun.stderr}`);
 const sources = hashSources();
 const rest = Object.values(theorems).filter(ax => ax.length).length;
 console.log(`lean: Lean checked ${names.length} theorems. ${names.length - rest} rest on no axiom at all, ${rest} on Lean's own (${ALLOWED_AXIOMS.filter(a => Object.values(theorems).some(ax => ax.includes(a))).join(', ')}). None on anything else.`);
@@ -116,7 +127,9 @@ else {
 }
 
 const have = readManifest(); const where = platformDir(); const shipped = path.join(LEAN_DIR, 'bin', where, exe);
-const fresh = { version: MANIFEST_VERSION, toolchain, lean, checkedAt: new Date().toISOString(), sources, theorems: Object.fromEntries(Object.keys(theorems).sort().map(n => [n, theorems[n]])), library, kernel: { ...(have && !have.problem ? have.kernel : {}) } };
+const fresh = { version: MANIFEST_VERSION, toolchain, lean, checkedAt: new Date().toISOString(), sources, theorems: Object.fromEntries(Object.keys(theorems).sort().map(n => [n, theorems[n]])), library, kernel: { ...(have && !have.problem ? have.kernel : {}) },
+  model: { ...(have && !have.problem ? have.model : {}) } };
+const shippedModel = path.join(LEAN_DIR, 'bin', where, modelExe);
 
 if (verify) {
   if (!have) fail('lean: no lean/manifest.json is checked in, so there is nothing to hold to this build. Run: npm run lean:build'); if (have.problem) fail(`lean: ${have.problem}`);
@@ -137,13 +150,20 @@ if (verify) {
     const sha = f => createHash('sha256').update(fs.readFileSync(f)).digest('hex'); const named = have.kernel?.[where]?.sha256;
     console.log(sha(mine) === sha(shipped) ? `lean: the kernel program shipped in lean/bin/${where} is what this build gives, byte for byte${named === sha(shipped) ? ', and the one the manifest names' : ''}.`
       : `lean: the kernel program shipped in lean/bin/${where} is not byte for byte what this build gives. Another linker or strip can explain that; npm run lean:build ships this build's.`);
+    if (fs.existsSync(shippedModel)) {
+      const mineM = path.join(LEAN_DIR, '.lake', `${modelExe}.stripped`); fs.copyFileSync(builtModel, mineM); if (process.platform !== 'win32') spawnSync('strip', [mineM]);
+      console.log(sha(mineM) === sha(shippedModel) ? `lean: the model program shipped in lean/bin/${where} is what this build gives, byte for byte${have.model?.[where]?.sha256 === sha(shippedModel) ? ', and the one the manifest names' : ''}.`
+        : `lean: the model program shipped in lean/bin/${where} is not byte for byte what this build gives. Another linker or strip can explain that; npm run lean:build ships this build's.`);
+    }
   }
 } else {
   fs.mkdirSync(path.dirname(shipped), { recursive: true }); fs.copyFileSync(builtKernel, shipped);
   if (process.platform !== 'win32') { spawnSync('strip', [shipped]); fs.chmodSync(shipped, 0o755); }
   const bytes = fs.readFileSync(shipped); fresh.kernel[where] = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, sources: createHash('sha256').update(JSON.stringify(fresh.sources)).digest('hex') };
+  fs.copyFileSync(builtModel, shippedModel); if (process.platform !== 'win32') { spawnSync('strip', [shippedModel]); fs.chmodSync(shippedModel, 0o755); }
+  const modelBytes = fs.readFileSync(shippedModel); fresh.model[where] = { sha256: createHash('sha256').update(modelBytes).digest('hex'), bytes: modelBytes.length, source: modelSource, version: modelVersion };
   fs.writeFileSync(path.join(LEAN_DIR, 'menu.json'), menuText); fs.writeFileSync(path.join(LEAN_DIR, 'manifest.json'), JSON.stringify(fresh, null, 2) + '\n');
-  console.log(`lean: wrote lean/manifest.json, lean/menu.json and lean/bin/${where}/${exe} (${(bytes.length / 1e6).toFixed(1)} MB)`);
+  console.log(`lean: wrote lean/manifest.json, lean/menu.json, lean/bin/${where}/${exe} (${(bytes.length / 1e6).toFixed(1)} MB) and lean/bin/${where}/${modelExe} (${(modelBytes.length / 1e6).toFixed(1)} MB)`);
 }
 const v = proofsView(); console.log(`lean: ${v.counts.proven} of ${v.counts.theorems} theorems, ${v.counts.promisesProven} of ${v.counts.promises} promises and ${v.counts.chainPromisesProven} of ${v.counts.chainPromises} promises for a coin on chain proven.`);
 process.exit(0);

@@ -1,5 +1,5 @@
 name = "thus"
-defaultTargets = ["Thus", "thus-kernel"]
+defaultTargets = ["Thus", "thus-kernel", "thus-model"]
 
 [[lean_lib]]
 name = "Thus"
@@ -7,3 +7,7 @@ name = "Thus"
 [[lean_exe]]
 name = "thus-kernel"
 root = "Main"
+
+[[lean_exe]]
+name = "thus-model"
+root = "Model"

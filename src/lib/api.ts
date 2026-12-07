@@ -1,4 +1,4 @@
-import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Proofs, Quote, Sent, Side, Source, WalletView, Relist } from './types'
+import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, Nightly, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Programs, Proofs, Quote, Sent, Side, Source, WalletView, Relist } from './types'
 
 /** An answer the server gave in words. `check` is there when a launch was refused for not being stated well; `signature` when a
  *  transaction was sent and the chain did not say in time what became of it. */
@@ -48,4 +48,7 @@ export const api = {
   relist: () => call<Relist>('/api/relist'),
   relistOne: (mint: string) => post<{ added: boolean; coin: Coin }>('/api/relist', { mint }),
   fees: () => call<FeesView>('/api/fees'),
+  /** The builds of Meteora's programs on chain, and what the nightly random tests last reported. */
+  programs: () => call<Programs>('/api/programs'),
+  nightly: () => call<Nightly>('/api/nightly'),
 }

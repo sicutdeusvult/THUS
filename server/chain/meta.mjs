@@ -4,6 +4,10 @@
 // writes that file and keeps the picture under the data directory, named by the hash of their content, so neither can be changed later
 // without changing its address. With PINATA_JWT set, both are also pinned to IPFS and the record on chain points there (ipfs://…), so it
 // does not depend on this server staying up; without it, the record points at this server (THUS_PUBLIC_URL), which then has to.
+//
+// A launch's certificate is kept the same way, by the SHA-256 of its text, and that number is written into the metadata file. The
+// record on chain names the metadata file by its content and nobody can change the record, so nobody can later hand out another
+// certificate for the coin: its hash would not be the one the chain leads to.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -30,10 +34,12 @@ export const MEDIA_MAX = 600 * 1024 ** 2;
 /** What must stay free on the disk after a picture is written: the list of coins lives on the same disk, and has to stay writable. */
 export const DISK_MARGIN = 64 * 1024 ** 2;
 const IMAGE_ID = /^[0-9a-f]{64}\.(png|jpg|gif|webp)$/;
+/** The SHA-256 of a certificate's text, as its metadata carries it. */
+export const certificateHash = text => sha(Buffer.from(String(text), 'utf8'));
 
 export function openMedia({ dir, publicUrl, pinataJwt = '', pinataUrl = 'https://uploads.pinata.cloud/v3/files', fetchImpl = fetch, maxTotalBytes = MEDIA_MAX, freeBytes = null } = {}) {
-  const mediaDir = path.join(dir, 'media'), metaDir = path.join(dir, 'meta'); fs.mkdirSync(mediaDir, { recursive: true }); fs.mkdirSync(metaDir, { recursive: true });
-  let total = 0; for (const d of [mediaDir, metaDir]) for (const f of fs.readdirSync(d)) { try { total += fs.statSync(path.join(d, f)).size; } catch { /* gone meanwhile */ } }
+  const mediaDir = path.join(dir, 'media'), metaDir = path.join(dir, 'meta'), certDir = path.join(dir, 'certs'); for (const d of [mediaDir, metaDir, certDir]) fs.mkdirSync(d, { recursive: true });
+  let total = 0; for (const d of [mediaDir, metaDir, certDir]) for (const f of fs.readdirSync(d)) { try { total += fs.statSync(path.join(d, f)).size; } catch { /* gone meanwhile */ } }
   /* the pictures a metadata file names: a launch was built with each of them, so each may be on chain, and none is ever removed */
   const named = new Set(); const nameIn = text => { for (const m of String(text).matchAll(/\/media\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))/g)) named.add(m[1]); };
   for (const f of fs.readdirSync(metaDir)) { if (f.endsWith('.json')) { try { nameIn(fs.readFileSync(path.join(metaDir, f), 'utf8')); } catch { /* unreadable: nothing is learned from it */ } } }
@@ -85,11 +91,27 @@ export function openMedia({ dir, publicUrl, pinataJwt = '', pinataUrl = 'https:/
     /** A picture this server keeps, by the name saveImage gave it: { bytes, mime } or null. */
     readImage(id) { const m = /^([0-9a-f]{64})\.(png|jpg|gif|webp)$/.exec(String(id)); if (!m) return null; const file = path.join(mediaDir, m[0]); return fs.existsSync(file) ? { bytes: fs.readFileSync(file), mime: MIME[m[2]] } : null; },
     hasImage(id) { return IMAGE_ID.test(String(id)) && fs.existsSync(path.join(mediaDir, String(id))); },
-    /** Write a coin's metadata file. Answers { id, uri, json }: `uri` goes into the coin's record on chain. */
-    async saveMetadata({ name, symbol, description = '', image, imageId = '', links = {}, page = '', certificate = '' }) {
+    /** Keep a launch's certificate, named by the SHA-256 of its text, and pin it to IPFS when there is a key. Answers { sha256, uri }:
+     *  both go into the coin's metadata file. Nothing is ever read back from `uri` by this server: what it serves as a coin's
+     *  certificate is what its own kernel program writes from the coin's numbers. */
+    async saveCertificate(text, ticker = 'coin') {
+      const bytes = Buffer.from(String(text), 'utf8'); if (!bytes.length || bytes.length > 16_384) throw fail('that is not a certificate');
+      const sha256 = sha(bytes); const file = path.join(certDir, `${sha256}.lean`); const note = `${file}.uri`;
+      if (!fs.existsSync(file)) { if (!room(bytes.length)) throw fail('this server holds no more certificates', 507); writeOnce(file, bytes); total += bytes.length; }
+      let uri = pinataJwt && fs.existsSync(note) ? fs.readFileSync(note, 'utf8').trim() : ''; if (!/^ipfs:\/\/[A-Za-z0-9]{40,100}$/.test(uri)) uri = '';
+      if (pinataJwt && !uri) { uri = `ipfs://${await pin(bytes, `${String(ticker).replace(/[^A-Za-z0-9]/g, '') || 'coin'}.lean`, 'text/plain')}`; writeOnce(note, uri); }
+      return { sha256, uri: uri || `${publicUrl}/api/certificates/${sha256}.lean` };
+    },
+    /** A certificate this server keeps, by its SHA-256: the bytes or null. */
+    readCertificate(id) { const m = /^([0-9a-f]{64})(?:\.lean)?$/.exec(String(id)); if (!m) return null; const file = path.join(certDir, `${m[1]}.lean`); return fs.existsSync(file) ? fs.readFileSync(file) : null; },
+    /** Write a coin's metadata file. Answers { id, uri, json }: `uri` goes into the coin's record on chain. `certificate` is where the
+     *  site serves the coin's certificate, `certificateSha256` the SHA-256 of its text, `certificateUri` a copy kept by that number,
+     *  and `toolchain` the Lean the certificate is checked with. */
+    async saveMetadata({ name, symbol, description = '', image, imageId = '', links = {}, page = '', certificate = '', certificateSha256 = '', certificateUri = '', toolchain = '' }) {
       const website = link(links.website), twitter = link(links.x), telegram = link(links.telegram);
+      if (certificateSha256 && !/^[0-9a-f]{64}$/.test(certificateSha256)) throw fail('that is not the SHA-256 of a certificate');
       const meta = { name, symbol, description, image, ...(website ? { website } : {}), ...(twitter ? { twitter } : {}), ...(telegram ? { telegram } : {}), ...(page ? { external_url: page } : {}), createdOn: publicUrl,
-        extensions: { thus: { standard: 'thus-launch-v1', ...(certificate ? { certificate } : {}) } } };
+        extensions: { thus: { standard: 'thus-launch-v1', ...(certificate ? { certificate } : {}), ...(certificateSha256 ? { certificateSha256 } : {}), ...(certificateUri ? { certificateUri } : {}), ...(toolchain ? { toolchain } : {}) } } };
       const bytes = Buffer.from(JSON.stringify(meta, null, 2)); const id = sha(bytes).slice(0, 40);
       const file = path.join(metaDir, `${id}.json`); if (!fs.existsSync(file)) { if (!room(bytes.length)) throw fail('this server holds no more metadata files', 507); writeOnce(file, bytes); total += bytes.length; }
       nameIn(JSON.stringify(meta)); if (imageId) named.add(imageId); /* from here on the picture belongs to a launch */

@@ -12,7 +12,7 @@ Block 0 is on for every coin: a swap in the block that creates a coin pays 88%, 
 
 ## Where this build stands
 
-This is version 0.3. A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
+This is version 0.4. A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
 
 | `THUS_CHAIN` | What a launch is |
 |---|---|
@@ -176,7 +176,13 @@ A theorem is shown as proven only when `lean/manifest.json` names it, on nothing
 
 A launch is called proven only when Lean checked it: the kernel program, or Lean itself on the certificate (`THUS_LEAN_CHECK=1`). A coin on chain is called proven only when, on top of that, its pool, its config and its mint were read back from the chain and every row is what the plan says.
 
-What Lean proves is the rule and the numbers THUS writes. The program that runs them on chain is Meteora's, and is not proven here: it is tested against.
+What Lean proves is the rule and the numbers THUS writes. The program that runs them on chain is Meteora's, and is not proven here: it is tested against. Since 0.4 that means three things (`docs/tested.md`):
+
+- **Random tests, every night.** `npm run nightly` reads Meteora's programs off mainnet as they are that night and runs random launches and trades through them on a local chain. Every number is compared three ways: what the program did, what the Lean model says (`thus-model`, compiled from the theorems' own files), and what Meteora's SDK quoted. The record goes to the site's proofs page.
+- **A watch on the programs.** The server reads which build of each program the chain holds, and the proofs page says tested or untested for it. After Meteora deploys anew, every page says so until a clean night has run against the new build.
+- **A certificate pinned by its hash.** A launch writes the SHA-256 of its certificate into the coin's metadata file, which the record on chain names by its content. No other certificate can be handed out for the coin later.
+
+The first run of the random tests found one thing the Lean files did not say: Meteora's program keeps 0.2% of the SOL and of the coins that graduate. The site says so now, and the tests hold that number every night.
 
 ## Commands
 
@@ -198,7 +204,10 @@ What Lean proves is the rule and the numbers THUS writes. The program that runs 
 | `npm run configs:create -- --url <site> --adopt <configs.json>` | Hands a server the configs another one made: it takes in those that are exactly what its own numbers give. Nothing is signed or spent |
 | `npm run fees:claim -- --url <site> --keypair <file>` | Claims the platform's side of every coin for the fee wallet. `--dry` only lists it |
 | `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests |
+| `npm run chain:fixture -- --chain <an RPC endpoint>` | Reads the same programs off a cluster, as it holds them today. Sends nothing |
 | `npm run test:chain` | The chain tests alone |
+| `npm run fuzz` | Random launches and trades through Meteora's programs, compared with the Lean model and Meteora's SDK to the lamport |
+| `npm run nightly -- --rpc <a mainnet RPC endpoint>` | One night of tests against the builds mainnet holds, and the record of it |
 
 ## Settings
 
@@ -217,7 +226,7 @@ The ones that put a server on chain:
 | `THUS_RAISE_FEE_PCT` | The platform's part of the raise, in percent. 0 if unset |
 | `PINATA_JWT` | Pins pictures and metadata to IPFS. A secret |
 
-And the rest: `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
+And the rest: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN` (all five in `docs/tested.md`), `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
 
 ## Deploy on Render
 
@@ -233,7 +242,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 84 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 102 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 
@@ -260,8 +269,13 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - A chain that is out of reach: the site still answers at once, the list still shows, and what needs the chain says so in words.
 - The doctor, the rehearsal, the fee claims and the making of configs run as their own processes, the way a terminal runs them.
 - A script pointed at an address where no THUS server runs (a placeholder page, an older THUS, nothing at all) says so in words and signs nothing. These run on Windows too.
+- Random launches and trades: 160 of them from a fixed seed, every number of every trade the same on the chain, in the Lean model and in Meteora's SDK, and the same again on a second run. A model made to answer one lamport wrong is found, and the first difference says which trade.
+- The model program answers in the numbers of the Lean definitions, and the one that is shipped is the one the manifest names.
+- The watch reads a program off the chain once and 45 bytes of it after that, says tested, untested or unread, notes a new deployment, and holds a launch when the server is told to. A night's record is taken only with the token, in order, and only a clean night makes a build a tested one.
+- A launch pins its certificate: the SHA-256 in the metadata file is the certificate's, the pinned copy is served by that number, and a coin read back from the chain says whether the certificate it is given is the one that was pinned.
+- The programs can be read off a cluster into a folder of their own, and the chain tests run on a local chain started from that folder.
 
-The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Meteora's own toolkit tests with, at a pinned commit, and checks their hashes. They are test builds, not copies of the accounts deployed on mainnet, and nothing here claims the two are the same build.
+The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Meteora's own toolkit tests with, at a pinned commit, and checks their hashes. They are test builds, not copies of the accounts deployed on mainnet, and nothing here claims the two are the same build. A running server finds that out (the watch), and `npm run nightly -- --rpc` runs the same tests against the builds mainnet holds. That last path reads mainnet, and from where this was built it could only be tried against a local chain standing in for it.
 
 ## Notes
 

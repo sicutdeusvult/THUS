@@ -43,6 +43,9 @@ function libraryOf(man) {
 }
 const read = (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r/g, '');
 
+/** Programs compiled from the library that are not part of what the manifest pins as the theorems' files. */
+export const PROGRAMS = ['Model.lean'];
+
 /** Every Lean source, as paths under lean/, sorted. */
 export function leanFiles(dir = LEAN_DIR) {
   const mods = fs.readdirSync(path.join(dir, 'Thus')).filter(f => f.endsWith('.lean')).sort().map(f => `Thus/${f}`);
@@ -121,6 +124,14 @@ export function lintProofs(dir = LEAN_DIR) {
     for (const w of FORBIDDEN_WORDS) { if (f === 'Main.lean' && w !== 'sorry' && w !== 'admit' && w !== 'native_decide' && w !== 'axiom' && w !== 'unsafe') continue; if (new RegExp(`(^|[^A-Za-z0-9_.'])${w}([^A-Za-z0-9_']|$)`, 'm').test(code)) problems.push(`${f} uses \`${w}\``); }
     for (const imp of code.matchAll(/^import\s+(\S+)/gm)) if (!/^Thus(\.|$)/.test(imp[1])) problems.push(`${f} imports ${imp[1]}: the proofs stand on Lean's core library alone`);
     for (const t of leanTheorems(text)) { if (seen.has(t.name)) problems.push(`${t.name} is stated in ${seen.get(t.name)} and in ${f}`); seen.set(t.name, f); }
+  }
+  /* the model program (lean/Model.lean) is not one of the theorems' own files and the manifest does not pin it as one: it is a program
+     compiled from them, held to the rules of the kernel program, and it states no theorem of its own */
+  for (const f of PROGRAMS) {
+    if (!fs.existsSync(path.join(dir, f))) continue; const text = read(dir, f); const code = stripLeanComments(text);
+    for (const w of ['sorry', 'admit', 'native_decide', 'axiom', 'unsafe']) if (new RegExp(`(^|[^A-Za-z0-9_.'])${w}([^A-Za-z0-9_']|$)`, 'm').test(code)) problems.push(`${f} uses \`${w}\``);
+    for (const imp of code.matchAll(/^import\s+(\S+)/gm)) if (!/^Thus(\.|$)/.test(imp[1])) problems.push(`${f} imports ${imp[1]}: the model program stands on the theorems' own library alone`);
+    if (leanTheorems(text).length) problems.push(`${f} states a theorem: theorems live in the library, where Lean's audit walks them`);
   }
   if (!seen.has('Thus.thus')) problems.push('Thus/Launch.lean does not state the theorem `thus`');
   if (!seen.has('Thus.thus_onchain')) problems.push('Thus/Launch.lean does not state the theorem `thus_onchain`');
