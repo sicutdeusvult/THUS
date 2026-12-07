@@ -87,7 +87,8 @@ end Thus.Shield
 `;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b); /* on Windows a path is the same path whatever its letters' case */
+if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   const text = shieldLean(); const have = fs.existsSync(SHIELD_FILE) ? fs.readFileSync(SHIELD_FILE, 'utf8').replace(/\r/g, '') : '';
   if (process.argv.includes('--check')) { if (have !== text) { console.error('lean/Thus/Shield.lean is not what the capture gives: run node scripts/shield-menu.mjs'); process.exit(1); } console.log('lean/Thus/Shield.lean is current'); }
   else { if (have !== text) fs.writeFileSync(SHIELD_FILE, text); console.log(`${have === text ? 'unchanged' : 'wrote'} lean/Thus/Shield.lean`); }

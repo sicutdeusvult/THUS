@@ -73,6 +73,16 @@ The first command makes a throwaway keypair file and prints its address to fund 
 
 To graduate a coin on devnet, buy until its curve is complete and press **Graduate it now** on its page. Meteora's keeper runs on mainnet only.
 
+## Without devnet
+
+A devnet rehearsal is the cheap way to watch everything work. If you would rather not use devnet at all, mainnet's own node can run most of it without anything being sent:
+
+1. The doctor, with `THUS_CHAIN=mainnet` and `--payer <an address holding 0.05 SOL>`. It builds two real launches and has mainnet's node run them. Nothing is signed and nothing is sent.
+2. `npm run configs:create -- --url <your site> --payer <that address> --dry`. Every pool config is built and run the same way, and what each would cost is listed.
+3. The site itself: every transaction it builds (a launch, a trade, a claim) is run by the node before a wallet is asked to sign it. One the chain would refuse never reaches the wallet.
+
+What no dry run shows is the fee a buy pays, because that takes a pool that exists. The first real launch shows it: launch a coin with a Shield, buy a little in its first minute, and its page says what the pool charged.
+
 ## 3. Go to mainnet
 
 1. Set `THUS_CHAIN=mainnet`, a paid `SOLANA_RPC_URL`, your real `THUS_PUBLIC_URL` and `THUS_FEE_WALLET`, and deploy.
@@ -87,7 +97,7 @@ The rehearsal script refuses a mainnet server unless you add `--mainnet`, becaus
 
 Every set of numbers a coin can launch with has one pool config on chain: a tax and a Shield, with this site's creator's side, curve and raise fee. All coins with those numbers share it. The menu has forty sets.
 
-A launch whose config is on chain creates the coin and its pool and nothing else. That transaction is under 900 bytes and has two signers: the creator, and the coin's own new address. A launch whose config is not there yet brings it along. That one has three signers, can reach 1,203 of the 1,232 bytes a transaction may have, and costs whoever happens to be first about 0.008 SOL more.
+A launch whose config is on chain creates the coin and its pool and nothing else. That transaction is under 900 bytes and has two signers: the creator, and the coin's own new address. A launch whose config is not there yet brings it along. That one has three signers, can reach 1,203 of the 1,232 bytes a transaction may have, and costs whoever happens to be first the config's rent as well.
 
 So make them beforehand, once:
 
@@ -96,11 +106,13 @@ npm run configs:create -- --url https://thus.example --payer <an address> --dry
 npm run configs:create -- --url https://thus.example --keypair payer.json --mainnet
 ```
 
-The first line lists what is missing and what it would cost, and sends nothing. The second makes them: about 0.008 SOL each, a third of a SOL for all forty. `--tax 100,200 --shield 0` makes only some. Any wallet can pay. A config belongs to nobody, and it names your fee wallet as the one that claims the platform's side.
+The first line lists what is missing and what it would cost, and sends nothing. The second makes them: about 0.006 SOL each on mainnet as its node priced them in December 2026, a quarter of a SOL for all forty. `--tax 100,200 --shield 0` makes only some. Any wallet can pay. A config belongs to nobody, and it names your fee wallet as the one that claims the platform's side.
 
 It matters for wallets. Phantom's guidance to developers is to let the wallet sign first when a transaction has several signers, and to keep a transaction clear of the size limit. Phantom may also add assertion instructions of its own to a transaction it signs, which changes the message and takes room. THUS follows the first by itself: every transaction is handed to the wallet unsigned, and a coin's new address signs only what the wallet returned. The second is what this step is for.
 
 Changing `THUS_CREATOR_SIDE_BPS`, the caps or the raise fee later makes forty new sets: run the command again then. Coins that exist keep the config they were launched with.
+
+The script talks to a running THUS server, and the list of configs is `configs.json` in that server's data folder. So make them through the server that will serve the site. If you made them through another one (a server on your own machine, say), copy its `configs.json` into the live server's data folder and restart it: every config in the list is checked against the chain before a launch is built with it, and one that does not match is dropped.
 
 ## On Render
 

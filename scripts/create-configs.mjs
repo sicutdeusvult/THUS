@@ -8,9 +8,10 @@
 //
 // Why: a launch whose config is on chain already creates the coin and its pool and nothing else. That is a smaller transaction with two
 // signers instead of three, which leaves a wallet room for its own guard instructions, and it costs every creator the same. Without
-// this, the first launch with a set of numbers creates the config as well and pays about 0.008 SOL more.
+// this, the first launch with a set of numbers creates the config as well and pays for it.
 //
-// Each config costs about 0.008 SOL of rent, so all forty on the menu cost about a third of a SOL. Any wallet can pay: a config belongs
+// Each config costs about 0.006 SOL of rent on mainnet (as its own node said in December 2026), so all forty on the menu cost about a
+// quarter of a SOL. --dry says what they cost today. Any wallet can pay: a config belongs
 // to nobody, and names this server's fee wallet as the one that claims the platform's side. Against a server on mainnet the script
 // stops unless --mainnet is given, because there the SOL is real. Changing THUS_CREATOR_SIDE_BPS, the caps or the raise fee later makes
 // new sets of numbers: run it again then.
@@ -23,12 +24,15 @@ const opt = args(); const stop = words => { console.error(words); process.exit(1
 const usage = 'Usage: npm run configs:create -- --url <the THUS server> --keypair <a keypair file> [--tax 100,200] [--shield 0,10] [--mainnet]\n       npm run configs:create -- --url <the THUS server> --payer <an address> --dry';
 let api, wallet = null, me;
 try { api = thus(opt.url); if (opt.dry && typeof opt.payer === 'string') me = opt.payer; else { wallet = loadKeypair(opt.keypair); me = wallet.publicKey.toBase58(); } } catch (e) { stop(`${e.message}\n\n${usage}`); }
-const config = await api.get('/api/config').catch(e => stop(e.message));
+const config = await api.config().catch(e => stop(e.message));
 if (config.mode === 'preview') stop('This server is a preview: nothing goes on chain there, and it needs no pool config.');
 if (config.mode === 'mainnet' && !opt.dry && !opt.mainnet) stop('This server is on MAINNET: the SOL is real. Look first with --dry, then add --mainnet if you mean it.');
 const list = (v, menu, what) => { if (v === undefined || v === true) return menu; const out = String(v).split(',').map(x => Number(x.trim())); for (const n of out) if (!menu.includes(n)) stop(`${n} is not a ${what} on this server's menu (${menu.join(', ')})`); return out; };
 const taxes = list(opt.tax, config.menu.taxMenu, 'tax'), shields = list(opt.shield, config.menu.shieldMenu, 'Shield');
 console.log(`THUS pool configs on ${config.mode}, at ${api.root}\n  paid by ${me}${opt.dry ? ' (a dry run: nothing is signed or sent)' : ''}`);
+/* what goes into every one of them, and cannot be changed in a config once it is made */
+const c = config.chain; const side = c.creatorSideBps / 100;
+console.log(`  with this server's numbers: the creator gets ${side}% of the fees after Meteora's fifth and the platform ${100 - side}%, a curve opens at ${sol(c.openCap)} SOL and graduates at ${sol(c.gradCap)} SOL, and the platform takes ${c.raiseFee}% of what a curve raised${c.raiseFee > 0 ? ' when a coin graduates (the rest becomes locked liquidity)' : ''}.\n  A config holds these for good. To change one, change the server's settings first: THUS_CREATOR_SIDE_BPS, THUS_OPEN_CAP_SOL, THUS_GRAD_CAP_SOL, THUS_RAISE_FEE_PCT.\n`);
 
 let made = 0, there = 0, missing = 0, failed = 0, spent = 0n, halted = '';
 all: for (const tax of taxes) for (const shield of shields) {
@@ -36,7 +40,7 @@ all: for (const tax of taxes) for (const shield of shields) {
   /* the server takes so many requests a minute from one address: when it says so, wait and ask again */
   const ask = async () => { for (let i = 0; ; i++) { try { return await api.post('/api/config/prepare', { tax, shield, owner: me }); } catch (e) { if (e.status !== 429 || i >= 5) throw e; if (!i) console.log('      (the server asks for a pause: waiting a moment)'); await sleep(Number(process.env.THUS_PAUSE_MS) || 15_000); } } };
   let p; try { p = await ask(); }
-  catch (e) { failed++; console.log(`  NO  ${words}  ${e.message}`); if (e.status === 402 || e.status === 503) { halted = e.status === 402 ? 'the wallet cannot pay for more' : 'the server cannot use its chain'; break all; } continue; }
+  catch (e) { failed++; console.log(`  NO  ${words}  ${e.message}`); if (e.status === 402 || e.status === 503) { halted = e.status === 503 ? 'the server cannot use its chain' : opt.dry ? 'a dry run still needs a payer address that holds a little SOL (the node runs each transaction as if that address paid, and takes nothing)' : 'the wallet cannot pay for more'; break all; } continue; }
   if (p.done) { there++; console.log(`  ok  ${words}  there already   ${p.config}`); continue; }
   if (opt.dry) { missing++; spent += BigInt(p.cost.total); console.log(`      ${words}  missing: about ${sol(p.cost.total)} SOL`); continue; }
   try { const sent = await api.post('/api/tx/submit', { id: p.txId, signedTransaction: signBuilt(p.transaction, wallet, CONFIG_PROGRAMS) });

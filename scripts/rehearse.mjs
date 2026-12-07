@@ -23,7 +23,7 @@ const stop = words => { console.error(`\n${words}`); process.exit(1); };
 let api, wallet; try { api = thus(opt.url); wallet = loadKeypair(opt.keypair); } catch (e) { stop(`${e.message}\n\nUsage: npm run rehearse -- --url <the THUS server> --keypair <a keypair file> [--buy 0.01] [--mainnet]`); }
 const me = wallet.publicKey.toBase58(); const buyLamports = BigInt(Math.round(Number(opt.buy || 0.01) * 1e9)); if (!(buyLamports >= 1_000_000n && buyLamports <= 5_000_000_000n)) stop('--buy is an amount of SOL from 0.001 to 5');
 
-const config = await api.get('/api/config').catch(e => stop(e.message));
+const config = await api.config().catch(e => stop(e.message));
 console.log(`THUS rehearsal on ${config.mode}, at ${api.root}\n  wallet ${me}`);
 if (config.mode === 'preview') stop('This server is a preview: nothing goes on chain there. Start it with THUS_CHAIN=devnet first.');
 if (config.mode === 'mainnet' && !opt.mainnet) stop('This server is on MAINNET: the coins and the SOL are real. Rehearse on devnet, or add --mainnet if you mean it.');

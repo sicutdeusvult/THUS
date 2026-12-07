@@ -179,11 +179,13 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   return { server, config, coins, chain, mode, started };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/* started directly (node server.mjs), not imported. On Windows a path is the same path whatever its letters' case. */
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file: the environment is what it is. What is set already is never replaced by the file. */ }
   let app; try { app = await createApp({ waitForChain: false }); } catch (e) { console.error(String(e?.message || e)); process.exit(1); }
   const { server, config, chain, mode } = app; const k = kernelStatus(); const proofs = proofsViewCached();
-  if (chain && k.backend !== 'lean') { console.error('THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. Run: npm run lean:build'); process.exit(1); }
+  if (chain && k.backend !== 'lean') { console.error(`THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. ${process.platform === 'win32' ? 'The one in the package is built for Linux. To build it here, install Lean once (README.md, "On Windows"), open a new window and run: npm run lean:build' : 'Run: npm run lean:build'}`); process.exit(1); }
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `THUS cannot start: port ${config.port} is in use. Stop what holds it, or set PORT to another.` : `THUS cannot start: ${e.message}`); process.exit(1); });
   server.listen(config.port, () => {
     console.log(`THUS is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);

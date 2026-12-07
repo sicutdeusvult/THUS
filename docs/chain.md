@@ -91,10 +91,10 @@ The only keys made on the server are the addresses of new accounts: a coin's min
 
 | What | About |
 |---|---|
-| A launch whose numbers are new here | 0.033 SOL, for the accounts it creates |
-| A launch whose pool config exists already | 0.025 SOL |
-| A first buy of a coin | The trade, and 0.002 SOL for a token account that is yours |
+| A launch whose numbers are new here | 0.027 SOL, for the accounts it creates |
+| A launch whose pool config exists already | 0.021 SOL |
+| A first buy of a coin | The trade, and up to 0.002 SOL for a token account that is yours |
 | A trade, a claim | The network fee |
 | Graduating a coin yourself | 0.03 SOL |
 
-These are rent for accounts on Solana, not fees of THUS.
+These are rent for accounts on Solana, not fees of THUS. The two launch figures come from dry runs on mainnet in December 2026, where its own node priced a launch with its config at 0.0266 SOL and a config alone at 0.006 SOL. The launch without a config is the difference. Rent can change, and a local test chain charged a quarter more. Your wallet shows the exact amount before you sign.

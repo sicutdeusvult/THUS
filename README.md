@@ -56,6 +56,8 @@ Then open http://localhost:8788.
 
 ## Put it on chain
 
+On Windows, read "On Windows" below first: a server on chain needs the kernel program, and the one in this package is built for Linux.
+
 Copy `.env.example` to `.env` and set four things. Devnet first:
 
 ```
@@ -96,7 +98,7 @@ Each of these is a setting or a small change. They are listed because they shape
 | The creator's side is 80% of the fees after Meteora's fifth, and it is written into the pool | So that nobody has to move a creator's money: the pool pays, the creator claims | `THUS_CREATOR_SIDE_BPS`, whole percents |
 | The platform takes nothing of the raise at graduation | The quietest default | `THUS_RAISE_FEE_PCT`, up to 50 |
 | After graduation all liquidity is locked for good, shared the way the fees are | No liquidity can be pulled | The split follows the creator's side |
-| A launch brings its pool config along when its numbers have none yet (a larger transaction, about 0.008 SOL more) | The server has no wallet to pay with | `npm run configs:create` makes all forty beforehand, for about a third of a SOL |
+| A launch brings its pool config along when its numbers have none yet (a larger transaction, about 0.006 SOL more) | The server has no wallet to pay with | `npm run configs:create` makes all forty beforehand, for about a quarter of a SOL |
 | Traders get Meteora's referral part of a fee back (4% of the fee), once a coin's fee has settled at its tax | It costs the creator and the platform nothing | `THUS_CASHBACK=0` |
 | A coin's picture and metadata file are kept on this server | No account elsewhere is needed | `PINATA_JWT` pins them to IPFS |
 
@@ -128,6 +130,8 @@ To build the kernel program on Windows, install Lean once:
 3. In the project folder: `npm run lean:build`
 
 The first build downloads Lean 4.36.0 (the version in `lean/lean-toolchain`), checks every proof, builds `thus-kernel.exe` and adds it to the manifest. This step has been run on Linux only so far, so treat it as untested on Windows.
+
+In PowerShell, give a script its options by calling it with `node`, as in `node scripts/chain-doctor.mjs --payer <address>`. The same line written as `npm run chain:doctor -- --payer <address>` can lose the options there, because PowerShell may take the `--` for itself. Every `npm run` line in these pages names its script in `package.json`.
 
 ## What is in the box
 
@@ -224,7 +228,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 62 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 65 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 
@@ -247,6 +251,7 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - A launch whose answer was lost is found on chain again, also after a restart.
 - A chain that is out of reach: the site still answers at once, the list still shows, and what needs the chain says so in words.
 - The doctor, the rehearsal, the fee claims and the making of configs run as their own processes, the way a terminal runs them.
+- A script pointed at an address where no THUS server runs (a placeholder page, an older THUS, nothing at all) says so in words and signs nothing. These run on Windows too.
 
 The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Meteora's own toolkit tests with, at a pinned commit, and checks their hashes. They are test builds, not copies of the accounts deployed on mainnet, and nothing here claims the two are the same build.
 

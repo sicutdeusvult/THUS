@@ -15,6 +15,7 @@ import { PublicKey } from '@solana/web3.js';
 import { args, loadEnv, ROOT, sol } from './lib/wallet-file.mjs';
 import { chainConfig, createChain, isWalletAddress } from '../server/chain/engine.mjs';
 import { configParams } from '../server/chain/params.mjs';
+import { raiseFee as raiseFeeOf } from '../src/lib/mirror.mjs';
 import { check, cleanSpec, kernelStatus, readMenu } from '../server/kernel.mjs';
 import { proofsView } from '../server/proofs.mjs';
 import { openStore } from '../server/store.mjs';
@@ -27,10 +28,11 @@ const cfg = chainConfig(env, menu);
 console.log(`THUS chain doctor (${cfg.mode})`);
 if (cfg.mode === 'preview') { console.log('  THUS_CHAIN is not set, so this server is a preview: nothing goes on chain. Set THUS_CHAIN=devnet or mainnet to go on.'); process.exit(0); }
 say(cfg.problems.length === 0, 'settings', cfg.problems.length ? cfg.problems.join('\n                      ') : `fees to ${cfg.feeWallet}, creator's side ${cfg.creatorSideBps / 100}%, opens at ${cfg.openCap / 1e9} SOL, graduates at ${cfg.gradCap / 1e9} SOL, raise fee ${cfg.raiseFee}%`);
-const k = kernelStatus({ env }); say(k.backend === 'lean', 'kernel', k.backend === 'lean' ? `the Lean program ${k.version}, built with Lean ${k.lean}` : 'no kernel program runs on this machine, and the chain path refuses the mirror. Run: npm run lean:build');
+const k = kernelStatus({ env }); const haveKernel = k.backend === 'lean';
+say(haveKernel, 'kernel', haveKernel ? `the Lean program ${k.version}, built with Lean ${k.lean}` : `no kernel program runs on this machine, and on chain nothing is launched without it. ${process.platform === 'win32' ? 'The one in the package is built for Linux (it is what a host like Render runs). To build it here, install Lean once (README.md, "On Windows": three lines in Command Prompt), open a new window and run: npm run lean:build' : 'Run: npm run lean:build'}`);
 const proofs = proofsView(); say(Boolean(proofs.checked) && proofs.counts.proven === proofs.counts.theorems, 'proofs', proofs.checked ? `${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, ${proofs.counts.chainPromisesProven} of ${proofs.counts.chainPromises} promises of a coin on chain` : `${proofs.problem}: nothing is shown as proven`);
 const dataDir = String(env.THUS_DATA_DIR || '').trim() || path.join(ROOT, 'data');
-try { fs.mkdirSync(dataDir, { recursive: true }); fs.accessSync(dataDir, fs.constants.W_OK); say(true, 'data', `${dataDir} can be written. The list of coins lives here: on a host, make sure it is a disk that survives a deploy.`); } catch { say(false, 'data', `${dataDir} cannot be written`); }
+try { fs.mkdirSync(dataDir, { recursive: true }); fs.accessSync(dataDir, fs.constants.W_OK); say(true, 'data', `${dataDir} can be written. The list of coins lives here: on a host, make sure it is a disk that survives a deploy.`); } catch { say(false, 'data', `${dataDir} cannot be written.${env.THUS_DATA_DIR ? ' THUS_DATA_DIR names it: on your own machine leave that setting empty (the data folder of the project is used), and set it only on the host, to the path of its disk.' : ''}`); }
 note('picture and metadata', cfg.pinataJwt ? 'pinned to IPFS through Pinata (PINATA_JWT is set)' : `kept on this server: a coin's record on chain will point at ${cfg.publicUrl || 'THUS_PUBLIC_URL'}, which then has to stay up. Set PINATA_JWT to pin them to IPFS instead.`);
 if (cfg.problems.length) { console.log('\nMend the settings above first: the rest needs them.'); process.exit(1); }
 
@@ -41,23 +43,27 @@ say(status.ready, 'cluster', status.ready ? `${status.cluster}, through ${chain.
 if (!status.ready) { console.log('\nThe cluster cannot be used as it is set up, so nothing further was tried.'); process.exit(1); }
 try { const slot = await chain.conn.getSlot('confirmed'); const time = await chain.conn.getBlockTime(slot).catch(() => null); const lag = time ? Math.round(Date.now() / 1000 - time) : null; say(lag === null || lag < 60, 'clock', lag === null ? `slot ${slot}; the node did not give its time` : `slot ${slot}, ${lag} s behind this machine's clock`); } catch (e) { say(false, 'clock', String(e?.message || e).slice(0, 120)); }
 /* what a curve with these numbers raises, and who then graduates the coin: Meteora's keeper runs on mainnet only, for 10 SOL or more */
-try {
+if (!haveKernel) note('graduation', 'not worked out: what a curve raises is the kernel program\'s to say');
+else try {
   const r = await chain.checkLaunch({ name: 'Doctor Dry Run', ticker: 'DRYRUN', tax: 100, shield: 0, guard: 0, shares: [1], amount: 1e9 });
   if (!r.ok || r.backend !== 'lean') say(false, 'plan', r.ok ? 'the kernel program did not answer, and the chain path refuses the mirror' : `the kernel refuses a plain launch with these settings: ${(r.problems || []).join('; ') || 'no reason given'}`);
   else { const raised = configParams(r.plan).threshold; const words = cfg.mode !== 'mainnet' ? "Meteora's keeper does not run on devnet: graduate a coin there with the button on its page." : raised >= 10_000_000_000n ? "Meteora's keeper graduates such a curve by itself, and anyone can from the coin's page." : "That is under the 10 SOL Meteora's keeper asks for: these coins graduate only when someone presses the button on their page. Raise THUS_GRAD_CAP_SOL if that is not what you want.";
-    note('graduation', `a curve from ${sol(cfg.openCap)} to ${sol(cfg.gradCap)} SOL raises ${sol(raised)} SOL. ${words}`); }
+    note('graduation', `a curve from ${sol(cfg.openCap)} to ${sol(cfg.gradCap)} SOL raises ${sol(raised)} SOL. ${words}`);
+    if (cfg.raiseFee > 0) { const takes = BigInt(raiseFeeOf(Number(raised), cfg.raiseFee)); note('raise fee', `${cfg.raiseFee}%: of those ${sol(raised)} SOL the platform takes ${sol(takes)} SOL when a coin graduates, and ${sol(raised - takes)} SOL becomes its locked liquidity. Every pool config holds this number for good (THUS_RAISE_FEE_PCT, 0 if unset).`); } }
 } catch (e) { say(false, 'plan', String(e?.message || e).slice(0, 200)); }
 try { const lamports = await chain.conn.getBalance(new PublicKey(cfg.feeWallet), 'confirmed'); note('fee wallet', `${cfg.feeWallet} holds ${sol(lamports)} SOL${lamports < 5_000_000 ? '. It needs a little SOL (0.01 is plenty) before its first claim, for the network fee.' : ''}`); } catch { note('fee wallet', 'its balance could not be read'); }
 
 /* the pool configs this folder knows of: with one on chain, a launch is the smaller transaction that creates the coin and its pool only */
 try {
   const file = path.join(dataDir, 'configs.json'); const known = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')).configs || []).filter(c => c.cluster === cfg.mode).length : 0; const sets = menu.taxMenu.length * menu.shieldMenu.length;
-  note('configs', `${dataDir} lists ${known || 'no'} pool config${known === 1 ? '' : 's'} on ${cfg.mode}, of the ${sets} sets of numbers on the menu. ${known >= sets ? 'Every launch is the small transaction.' : 'The first launch with a set that has none brings its config along (a larger transaction, about 0.008 SOL more). To make them beforehand: npm run configs:create'}`);
+  note('configs', `${dataDir} lists ${known || 'no'} pool config${known === 1 ? '' : 's'} on ${cfg.mode}, of the ${sets} sets of numbers on the menu. ${known >= sets ? 'Every launch is the small transaction.' : 'The first launch with a set that has none brings its config along (a larger transaction, and that launch pays for the config). To make them beforehand: npm run configs:create'}`);
 } catch { note('configs', 'the list of pool configs in the data folder could not be read'); }
 
 /* a launch, built for real and run by the cluster's own node without being sent */
 const payer = typeof opt.payer === 'string' ? opt.payer : cfg.feeWallet;
-if (!isWalletAddress(payer)) say(false, 'dry launch', `${payer} is not the address of a wallet`);
+if (opt.payer === true) note('payer', `no address came after --payer, so the fee wallet stands in for the dry launch (${cfg.feeWallet})`);
+if (!haveKernel) note('dry launch', 'not tried: a launch is built from the plan the kernel program prints. Everything above this line that says ok is ready.');
+else if (!isWalletAddress(payer)) say(false, 'dry launch', `${payer} is not the address of a wallet`);
 else {
   const lamports = await chain.conn.getBalance(new PublicKey(payer), 'confirmed').catch(() => 0);
   if (lamports < 45_000_000) note('dry launch', `skipped: ${payer} holds ${sol(lamports)} SOL, and the run needs a wallet with about 0.05 SOL to get past "cannot pay". Try: npm run chain:doctor -- --payer <a funded address>`);

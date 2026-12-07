@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2
+
+From the first dry runs against mainnet, where its own node ran a launch and all forty pool configs as THUS builds them, and accepted them.
+
+- **Costs are mainnet's.** A launch that brings its config along came to 0.0266 SOL and a config alone to 0.006 SOL, about a quarter less than the local test chain charged. The pages and the scripts no longer state the local figures.
+- **`configs:create` says what it is about to make permanent.** Before the list, it prints this server's numbers: the split of the fees, where a curve opens and graduates, and the platform's part of the raise.
+- **The doctor says what a raise fee takes,** in SOL for each graduating coin, and what to do when `THUS_DATA_DIR` names a folder this machine cannot write.
+
+## 0.2.1
+
+From the first run on a Windows machine against mainnet.
+
+- **The scripts say what is wrong with an address.** `configs:create`, `rehearse` and `fees:claim` stopped with a JavaScript error when the address they were given answered with something that was not a THUS server (a placeholder page, a host's own page). They now say that THUS is not running there, or that an older THUS is, and sign nothing.
+- **The doctor counts one missing kernel program as one thing.** It used to report it four times. On Windows it now says what to do: install Lean once, then `npm run lean:build`. It also says which wallet stands in when `--payer` came without an address.
+- **A new keypair file is for any cluster.** What `npm run keypair` prints no longer assumes devnet, and says how to see what pool configs cost before sending the new wallet anything.
+- **The deploy guide has a way without devnet:** what mainnet's own node can run without anything being sent, and what only the first real launch shows. It also says where the list of pool configs lives, and how to carry it to another server.
+- **Tests.** 65. The three new ones need no chain and run on Windows.
+
 ## 0.2.0, on chain
 
 A server now runs in one of two ways. With `THUS_CHAIN` unset it is the preview it was. With `THUS_CHAIN=devnet` or `mainnet`, a launch is a coin on Solana.
@@ -9,7 +27,7 @@ A server now runs in one of two ways. With `THUS_CHAIN` unset it is the preview 
 - **Read back.** After a launch lands, the pool, its config and the coin's mint are read from the chain and set next to the plan, 43 rows. A coin is called proven only when Lean checked it and every row agrees. A pool that differs is listed as such, and its config is not used again.
 - **No key on the server.** The server builds a transaction, a wallet signs it, and the server sends only what it built: the same instructions, in order, for the same payer. The platform's fee wallet is known by its address alone.
 - **The wallet signs first.** Every transaction is handed over with no signature on it. The address of a new coin signs only what the wallet returned, so a wallet may add its own guard or budget instructions, as Phantom asks of a transaction with several signers.
-- **Pool configs beforehand.** `npm run configs:create` makes the config of every tax and Shield on the menu, about 0.008 SOL each. A launch whose config exists creates the coin and its pool only: under 900 bytes, two signers, the same cost for every creator. Without it, a launch brings its config along.
+- **Pool configs beforehand.** `npm run configs:create` makes the config of every tax and Shield on the menu. A launch whose config exists creates the coin and its pool only: under 900 bytes, two signers, the same cost for every creator. Without it, a launch brings its config along.
 - **Who is paid, written into the pool.** The creator's side of every fee is the pool's own number, and the creator claims it from the pool. The platform's side waits for the fee wallet. A claim costs the network fee and nothing more.
 - **Trading.** Buys and sells on the curve, and on the DAMM v2 pool after graduation, with a quote before every button. A buy that would overshoot the end of the curve takes only what the curve still sells.
 - **Graduation.** By Meteora's keeper or by anyone, from the coin's page. All liquidity is locked for good, shared the way the fees are, to one rounding unit of Meteora's.

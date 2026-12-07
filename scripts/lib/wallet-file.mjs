@@ -48,9 +48,18 @@ export function signBuilt(base64, keypair, allowed) {
 /** A THUS server, asked over HTTP. Errors come back as the server's own words. */
 export function thus(base) {
   const root = String(base || '').replace(/\/+$/, ''); if (!/^https?:\/\//.test(root)) throw new Error('name the THUS server: --url https://your-site');
-  const call = async (p, init) => { let res; try { res = await fetch(root + p, init); } catch (e) { throw new Error(`${root} did not answer (${String(e?.cause?.code || e?.message || e).slice(0, 60)})`); }
-    const body = (res.headers.get('content-type') || '').includes('json') ? await res.json().catch(() => null) : null; if (!res.ok) throw Object.assign(new Error(body?.error || `the server answered ${res.status}`), { status: res.status, body }); return body; };
-  return { root, get: p => call(p), post: (p, data) => call(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }), upload: (p, bytes) => call(p, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }) };
+  const call = async (p, init) => {
+    let res; try { res = await fetch(root + p, init); } catch (e) { throw new Error(`${root} did not answer (${String(e?.cause?.code || e?.message || e).slice(0, 60)}). Is the THUS server running there?`); }
+    const body = (res.headers.get('content-type') || '').includes('json') ? await res.json().catch(() => null) : null;
+    /* every answer of a THUS server under /api is JSON: anything else comes from another site at that address (a placeholder, a host's own page) */
+    if (body === null || typeof body !== 'object') throw Object.assign(new Error(`${root} answered${res.ok ? '' : ` ${res.status}`}, but not the way a THUS server does: ${p.split('?')[0]} is not JSON there. THUS is not running at that address (yet). A server on this machine is at http://localhost:8788 once npm start runs.`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(body.error || `the server answered ${res.status}`), { status: res.status, body });
+    return body;
+  };
+  const api = { root, get: p => call(p), post: (p, data) => call(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }), upload: (p, bytes) => call(p, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }) };
+  /** What the server says about itself, held to being a THUS server of this version: one that says whether it is a preview or on chain. */
+  api.config = async () => { const c = await api.get('/api/config'); if (!['preview', 'devnet', 'mainnet'].includes(c.mode) || !c.menu?.taxMenu) throw new Error(`${root} is not a THUS 0.2 server: it does not say whether it is a preview or on chain. An older THUS may be running there.`); return c; };
+  return api;
 }
 
 /** Lamports as SOL with nine decimals and no trailing zeros. */
