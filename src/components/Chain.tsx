@@ -123,6 +123,8 @@ export function TradePanel({ coin, state, view, changed }: { coin: Coin; state: 
 export function Payees({ coin, state, view, changed }: { coin: Coin; state: CoinState; view: WalletView | null; changed: () => void }) {
   const { wallet } = useWallet(); const send = useSend(); const { chain } = useMode(); const [claimed, setClaimed] = useState<{ amount: string; signature: string; more: number } | null>(null)
   const side = coin.plan.creatorFeePct; const mine = view?.role ? view.claimable : null; const waiting = mine ? BigInt(mine.total) : 0n
+  /* the fee wallet may have launched the coin itself: then both sides are its own, and each is claimed with its own transaction */
+  const sides = view?.sides ?? []; const both = sides.length > 1; const next = view?.next ?? null; const claims = view?.claims ?? 0
   const claim = async () => {
     if (!wallet?.signs) return; setClaimed(null); let amount = '0', more = 0
     const sent = await send.run(async () => { const p = await api.prepareClaim(coin.id, wallet.address); amount = p.amount; more = p.more; return { id: p.txId, transaction: p.transaction } })
@@ -140,10 +142,10 @@ export function Payees({ coin, state, view, changed }: { coin: Coin; state: Coin
       {state.phase === 'graduated' && <p className="hint">Since graduation, fees also gather in the locked liquidity: {side}% of it is the creator's and {100 - side}% the platform's, and neither can ever take the liquidity itself out.</p>}
       {view?.role && (
         <div className="stack">
-          <p><strong>{view.role === 'creator' ? 'You launched this coin.' : "This is the platform's fee wallet."}</strong> {waiting > 0n ? `${solOf(mine!.total, 6)} SOL waits for you.` : 'Nothing waits for you right now.'}</p>
-          {waiting > 0n && <div><button type="button" className="btn btn-ink" disabled={send.busy} onClick={claim}>{send.busy ? STAGE_WORDS[send.stage] : `Claim ${solOf(BigInt(mine!.curve) > 0n ? mine!.curve : BigInt(mine!.raise) > 0n ? mine!.raise : mine!.pool, 6)} SOL`}</button></div>}
+          <p><strong>{both ? "You launched this coin with the platform's fee wallet, so both sides are yours." : view.role === 'creator' ? 'You launched this coin.' : "This is the platform's fee wallet."}</strong> {waiting > 0n ? `${solOf(mine!.total, 6)} SOL waits for you${claims > 1 ? `, in ${claims} claims: each is its own transaction` : ''}.` : 'Nothing waits for you right now.'}</p>
+          {waiting > 0n && next && <div><button type="button" className="btn btn-ink" disabled={send.busy} onClick={claim}>{send.busy ? STAGE_WORDS[send.stage] : `Claim ${both ? (next.as === 'creator' ? "the creator's " : "the platform's ") : ''}${solOf(next.amount, 6)} SOL`}</button></div>}
           <SendLine send={send} />
-          {claimed && chain && <p role="status"><strong>Claimed {solOf(claimed.amount, 6)} SOL.</strong> <a href={explorerUrl(chain.explorer.tx, claimed.signature)} target="_blank" rel="noreferrer">See the transaction</a>{claimed.more > 0 ? ' More waits in another place: claim again.' : ''}</p>}
+          {claimed && chain && <p role="status"><strong>Claimed {solOf(claimed.amount, 6)} SOL.</strong> <a href={explorerUrl(chain.explorer.tx, claimed.signature)} target="_blank" rel="noreferrer">See the transaction</a>{claimed.more > 0 ? ' More waits: claim again.' : ''}</p>}
         </div>
       )}
     </section>

@@ -70,7 +70,9 @@ export interface Quote {
 /** A transaction the server built, waiting for a wallet's signature. */
 export interface Prepared { txId: string; transaction: string; expiresAt: string; networkFee: number }
 export interface PreparedTrade extends Prepared { quote: Quote }
-export interface PreparedClaim extends Prepared { what: 'curve' | 'raise' | 'pool'; amount: string; more: number; role: 'creator' | 'platform' }
+export type Side = 'creator' | 'platform'
+/** One claim: a place fees wait in (the curve's pool, the raise, a locked position) and the side it is claimed as. `more` are left after it. */
+export interface PreparedClaim extends Prepared { what: 'curve' | 'raise' | 'pool'; as: Side; amount: string; more: number; role: Side }
 export type PreparedGraduation = { done: true } | (Prepared & { done: false; step: 'migrate' | 'record' })
 export interface PreparedLaunch {
   launchId: string; transaction: string; expiresAt: string; id: string; mint: string; pool: string; config: string; newConfig: boolean
@@ -78,7 +80,8 @@ export interface PreparedLaunch {
 }
 export interface Sent { kind: 'launch' | 'trade' | 'claim' | 'graduate'; signature: string; slot: number; explorer?: string; coin?: Coin | null; step?: string }
 export interface LaunchStatus { status: 'waiting' | 'sent' | 'listed' | 'unknown'; signature?: string | null; mint?: string; pool?: string; coin?: Coin }
-export interface WalletView { owner: string; lamports: string; tokens: string; role: '' | 'creator' | 'platform'; claimable: { curve: string; raise: string; pool: string; total: string } | null }
+/** `sides`: what the wallet is paid as for this coin. Both, when the platform's fee wallet launched the coin itself. `next` is the claim that comes first, of `claims`. */
+export interface WalletView { owner: string; lamports: string; tokens: string; role: '' | Side; sides: Side[]; claimable: { curve: string; raise: string; pool: string; total: string } | null; next: { what: 'curve' | 'raise' | 'pool'; as: Side; amount: string } | null; claims: number }
 export interface OnChain { id: string; at: string; verified: boolean; rows: ChainRow[] }
 export interface FeesView { feeWallet: string; at: string; total: string; coins: { id: string; name: string; ticker: string; image: string; phase: Phase; curve: string; raise: string; pool: string | null; total: string }[] }
 export interface Theorem { name: string; short: string; tag: string; words: string; statement: string; line: number; axioms: string[] | null; proven: boolean }

@@ -1,5 +1,6 @@
 // What waits in the pools for the platform's fee wallet, coin by coin, and the button that claims it. Anyone can read this page; only
-// the fee wallet can claim, because the pool pays nobody else: the claim is a transaction that wallet signs.
+// the fee wallet can claim, because the pool pays nobody else: the claim is a transaction that wallet signs. A claim made here is for
+// the platform's side alone: where the fee wallet launched a coin itself, its creator's side is claimed on that coin's page.
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { STAGE_WORDS, useMode, useSend, useWallet } from '../lib/app'
@@ -11,7 +12,7 @@ import { SendLine } from '../components/Chain'
 
 function FeeRow({ c, mine, changed }: { c: FeesView['coins'][number]; mine: boolean; changed: () => void }) {
   const { wallet } = useWallet(); const send = useSend()
-  const claim = async () => { if (!wallet?.signs) return; const sent = await send.run(async () => { const p = await api.prepareClaim(c.id, wallet.address); return { id: p.txId, transaction: p.transaction } }); if (sent) changed() }
+  const claim = async () => { if (!wallet?.signs) return; const sent = await send.run(async () => { const p = await api.prepareClaim(c.id, wallet.address, 'platform'); return { id: p.txId, transaction: p.transaction } }); if (sent) changed() }
   const parts = [BigInt(c.curve) > 0n && `${solOf(c.curve, 6)} on the curve`, BigInt(c.raise) > 0n && `${solOf(c.raise, 6)} of the raise`, c.pool === null ? 'its locked position not read yet' : BigInt(c.pool) > 0n && `${solOf(c.pool, 6)} in the locked position`].filter(Boolean).join(', ')
   return (
     <li className="fee-row">

@@ -142,7 +142,7 @@ The kernel program for Linux is in the package. On chain the server does not sta
 
 **When the RPC endpoint is down.** The site keeps answering. Pages, the list and every coin's own page come from the data folder. What needs the chain (a coin's live numbers, a quote, a launch) says at once that the chain cannot be reached, and the server asks again by itself every 20 seconds. A second endpoint in `SOLANA_RPC_URLS` rides out one provider's bad hour. `/api/health` answers 200 either way and says `"chain": false`, so a host does not restart a server whose only trouble is its RPC provider.
 
-**Fees.** The platform's side waits in each pool for the fee wallet. Claim it on the fees page, one click a coin, or all at once from your own machine:
+**Fees.** The platform's side waits in each pool for the fee wallet. Claim it on the fees page, one click a coin, or all at once from your own machine. Where the fee wallet launched a coin itself, both sides are its own: the coin's page claims them one after the other, and the fees page and the script below claim the platform's alone:
 
 ```sh
 npm run fees:claim -- --url https://thus.example --keypair fee-wallet.json --dry

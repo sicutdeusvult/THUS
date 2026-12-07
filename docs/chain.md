@@ -67,6 +67,8 @@ The pool divides every fee by its own rule, on every trade:
 
 Nothing is sent anywhere. Each side's part waits in the pool until its wallet claims it. The creator claims on the coin's page, the platform on the [fees page](/fees). A claim costs the network fee and nothing else.
 
+The fee wallet may launch a coin itself. It is then paid both sides, and the pool still keeps them apart: the coin's page claims the creator's side and then the platform's, each with its own transaction, and the fees page claims the platform's side alone.
+
 ## Trading
 
 On the curve, a buy is a partial fill: it takes everything it is given while the curve can sell that much, and only what the curve still sells when it cannot. The buy that reaches the end completes the curve, and the rest of its SOL stays in the wallet.

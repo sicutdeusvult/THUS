@@ -152,48 +152,75 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
   }
 
   /* ------------------------------------------------------------ claims */
-  /** The locked position a wallet holds in a graduated coin's pool: found once, then kept with the coin. */
-  async function positionOf(coin, r, owner) {
-    const kept = coin.chain.positions?.[owner]; const address = r.damm.address;
-    if (kept) { const st = await cp.fetchPositionState(new PublicKey(kept.position)).catch(() => null); if (st) return { position: new PublicKey(kept.position), positionNftAccount: new PublicKey(kept.nftAccount), positionState: st }; }
-    const found = (await cp.getUserPositionByPool(address, new PublicKey(owner)))[0]; if (!found) return null;
-    store.updateChain(coin.id, { positions: { ...(store.get(coin.id)?.chain.positions || {}), [owner]: { position: b58(found.position), nftAccount: b58(found.positionNftAccount) } } });
-    return found;
-  }
-  const roleOf = (coin, owner) => (owner === coin.creator ? 'creator' : owner === cfg.feeWallet ? 'platform' : '');
-  /** What a wallet can claim of a coin right now, in lamports: from the curve's pool, of the raise (the platform's part, once, after
-   *  graduation), and from its locked position in the graduated pool. */
-  async function claimable(coin, owner, opts) {
-    const role = roleOf(coin, owner); if (!role) return { role, curve: 0n, raise: 0n, pool: 0n, position: null, r: null };
-    const r = await read(coin, opts); const { ps } = r; const curve = big(role === 'creator' ? ps.creatorQuoteFee : ps.partnerQuoteFee);
-    let raise = 0n, pool = 0n, position = null;
-    if (r.phase === 'graduated') {
-      if (role === 'platform' && coin.plan.raiseFee > 0 && (Number(ps.migrationFeeWithdrawStatus) & PARTNER_WITHDREW) === 0) raise = BigInt(raiseFeeOf(Number(r.threshold), coin.plan.raiseFee));
-      position = await positionOf(coin, r, owner).catch(() => null); if (position) pool = big(getUnClaimLpFee(r.damm.st, position.positionState).feeTokenB);
+  const SIDES = ['creator', 'platform'];
+  /** The sides a wallet is paid as for a coin: the creator's, the platform's, or both when the fee wallet launched the coin itself. */
+  const sidesOf = (coin, owner) => SIDES.filter(s => owner === (s === 'creator' ? coin.creator : cfg.feeWallet));
+  /** The part of a graduated pool's locked liquidity a side holds, in percent. A side with none holds no position. */
+  const lockedOf = (coin, side) => Number(side === 'creator' ? coin.plan.creatorLockedLp : coin.plan.platformLockedLp) || 0;
+  /** The sides whose locked positions a wallet holds in a coin's graduated pool, the larger first. The pool splits its liquidity the way
+   *  the fees are split, so of two positions in one wallet the larger is the side with the larger part. */
+  const holdersOf = (coin, owner) => sidesOf(coin, owner).filter(s => lockedOf(coin, s) > 0).sort((x, y) => lockedOf(coin, y) - lockedOf(coin, x));
+  /** What is kept of a wallet's positions with a coin: one position, or the two of a wallet that is paid as both sides. */
+  const keptOf = (coin, owner) => { const k = coin.chain.positions?.[owner]; return !k ? [] : Array.isArray(k) ? k : [k]; };
+  /** The positions a graduation locked, the larger first: what a wallet may have added to the pool by itself since is not one of them. */
+  const lockedFirst = list => { const locked = list.filter(f => big(f.positionState.permanentLockedLiquidity) > 0n).sort((x, y) => (big(y.positionState.permanentLockedLiquidity) > big(x.positionState.permanentLockedLiquidity) ? 1 : -1)); return locked.length ? locked : list; };
+  /** The locked positions a wallet holds in a graduated coin's pool, each with the side it is held as: found once, then kept with the coin.
+   *  One position is kept as it always was; two are kept as a list that names the side of each. */
+  async function positionsOf(coin, r, owner) {
+    const sides = holdersOf(coin, owner); if (!sides.length) return [];
+    const kept = keptOf(coin, owner);
+    if (kept.length === sides.length && (sides.length === 1 || kept.every((k, i) => k.side === sides[i]))) {
+      const states = await Promise.all(kept.map(k => cp.fetchPositionState(new PublicKey(k.position)).catch(() => null)));
+      if (states.every(Boolean)) return kept.map((k, i) => ({ side: sides[i], position: new PublicKey(k.position), positionNftAccount: new PublicKey(k.nftAccount), positionState: states[i] }));
     }
-    return { role, curve, raise, pool, position, r };
+    const found = lockedFirst(await cp.getUserPositionByPool(r.damm.address, new PublicKey(owner))).slice(0, sides.length);
+    if (found.length === sides.length) {
+      const list = found.map((f, i) => ({ position: b58(f.position), nftAccount: b58(f.positionNftAccount), ...(sides.length > 1 ? { side: sides[i] } : {}) }));
+      store.updateChain(coin.id, { positions: { ...(store.get(coin.id)?.chain.positions || {}), [owner]: sides.length === 1 ? list[0] : list } });
+    }
+    return found.map((f, i) => ({ side: sides[i], position: f.position, positionNftAccount: f.positionNftAccount, positionState: f.positionState }));
   }
-  /** Build the next claim for a wallet to sign: one transaction for each place fees wait in. `more` says whether another is left after it. */
+  /** What a wallet can claim of a coin right now, place by place and in the order it is claimed: each side's fees on the curve's pool,
+   *  the platform's part of the raise (once, after graduation), and the fees of each locked position in the graduated pool. A wallet is
+   *  the creator, the platform's fee wallet, or both; `only` keeps one side of a wallet that is both. Amounts are lamports. */
+  async function claimable(coin, owner, { fresh, only } = {}) {
+    const all = sidesOf(coin, owner); const sides = only ? all.filter(s => s === only) : all;
+    if (!sides.length) return { role: all[0] || '', sides: all, places: [], curve: 0n, raise: 0n, pool: 0n, r: null };
+    const r = await read(coin, { fresh }); const { ps } = r; const places = [];
+    for (const as of sides) { const amount = big(as === 'creator' ? ps.creatorQuoteFee : ps.partnerQuoteFee); if (amount > 0n) places.push({ what: 'curve', as, amount }); }
+    if (r.phase === 'graduated') {
+      if (sides.includes('platform') && coin.plan.raiseFee > 0 && (Number(ps.migrationFeeWithdrawStatus) & PARTNER_WITHDREW) === 0) { const amount = BigInt(raiseFeeOf(Number(r.threshold), coin.plan.raiseFee)); if (amount > 0n) places.push({ what: 'raise', as: 'platform', amount }); }
+      for (const p of await positionsOf(coin, r, owner).catch(() => [])) { if (!sides.includes(p.side)) continue; const amount = big(getUnClaimLpFee(r.damm.st, p.positionState).feeTokenB); if (amount > 0n) places.push({ what: 'pool', as: p.side, amount, position: p }); }
+    }
+    const sum = what => places.reduce((a, p) => (p.what === what ? a + p.amount : a), 0n);
+    return { role: all[0], sides: all, places, curve: sum('curve'), raise: sum('raise'), pool: sum('pool'), r };
+  }
+  const sideName = v => { if (v === undefined || v === null || v === '') return ''; const s = String(v).trim(); if (!SIDES.includes(s)) throw fail('a claim is for one side: creator or platform'); return s; };
+  /** Build the next claim for a wallet to sign: one transaction for each place fees wait in. `more` says how many are left after it.
+   *  `as` asks for one side alone: the platform's fees page claims the platform's side and leaves a creator's where it is. */
   async function prepareClaim(body) {
-    const coin = coinOf(body?.coin); const owner = wallet(body?.owner); const c = await claimable(coin, owner, { fresh: true });
-    if (!c.role) throw fail("this wallet is neither the coin's creator nor the platform's fee wallet: it has nothing to claim here", 403);
-    const ownerPk = new PublicKey(owner); const pool = new PublicKey(coin.chain.pool); const waiting = [['curve', c.curve], ['raise', c.raise], ['pool', c.pool]].filter(([, v]) => v > 0n);
-    if (!waiting.length) throw fail('there is nothing to claim yet', 409);
-    const [what, amount] = waiting[0]; let tx;
-    if (what === 'curve') { const p = { payer: ownerPk, pool, maxBaseAmount: new BN(0), maxQuoteAmount: U64_MAX }; tx = c.role === 'creator' ? await client.creator.claimCreatorTradingFee({ ...p, creator: ownerPk }) : await client.partner.claimPartnerTradingFee({ ...p, feeClaimer: ownerPk }); }
+    const coin = coinOf(body?.coin); const owner = wallet(body?.owner); const only = sideName(body?.as); const mine = sidesOf(coin, owner);
+    if (!mine.length) throw fail("this wallet is neither the coin's creator nor the platform's fee wallet: it has nothing to claim here", 403);
+    if (only && !mine.includes(only)) throw fail(only === 'platform' ? "this wallet is not the platform's fee wallet: the platform's side is not its to claim" : "this wallet did not launch this coin: the creator's side is not its to claim", 403);
+    const c = await claimable(coin, owner, { fresh: true, only });
+    if (!c.places.length) throw fail('there is nothing to claim yet', 409);
+    const ownerPk = new PublicKey(owner); const pool = new PublicKey(coin.chain.pool); const { what, as, amount, position } = c.places[0]; let tx;
+    if (what === 'curve') { const p = { payer: ownerPk, pool, maxBaseAmount: new BN(0), maxQuoteAmount: U64_MAX }; tx = as === 'creator' ? await client.creator.claimCreatorTradingFee({ ...p, creator: ownerPk }) : await client.partner.claimPartnerTradingFee({ ...p, feeClaimer: ownerPk }); }
     else if (what === 'raise') tx = await client.partner.partnerWithdrawMigrationFee({ pool, sender: ownerPk });
-    else { const st = c.r.damm.st; tx = await cp.claimPositionFee({ owner: ownerPk, position: c.position.position, pool: c.r.damm.address, positionNftAccount: c.position.positionNftAccount, tokenAMint: st.tokenAMint, tokenBMint: st.tokenBMint, tokenAVault: st.tokenAVault, tokenBVault: st.tokenBVault, tokenAProgram: TOKEN_PROGRAM_ID, tokenBProgram: TOKEN_PROGRAM_ID }); }
+    else { const st = c.r.damm.st; tx = await cp.claimPositionFee({ owner: ownerPk, position: position.position, pool: c.r.damm.address, positionNftAccount: position.positionNftAccount, tokenAMint: st.tokenAMint, tokenBMint: st.tokenBMint, tokenAVault: st.tokenAVault, tokenBVault: st.tokenBVault, tokenAProgram: TOKEN_PROGRAM_ID, tokenBProgram: TOKEN_PROGRAM_ID }); }
     /* The pool pays fees in SOL only, and all the same wants to be shown an account of the claimer's for the coin: Meteora's SDK opens one,
        at 0.002 SOL of rent. A wallet that holds none of the coin gets that rent back in the same transaction: the empty account is closed again. */
     if (what !== 'raise' && (await holdings(coin, owner)).tokens === 0n) tx.add(createCloseAccountInstruction(getAssociatedTokenAddressSync(new PublicKey(coin.chain.mint), ownerPk, true), ownerPk, ownerPk));
-    const handed = await hand('claim', tx, { payer: owner, what: 'this claim', data: { coin: coin.id, pool: coin.chain.pool, what } });
-    return { txId: handed.id, transaction: handed.transaction, expiresAt: handed.expiresAt, networkFee: handed.networkFee, what, amount: amount.toString(), more: waiting.length - 1, role: c.role };
+    const handed = await hand('claim', tx, { payer: owner, what: 'this claim', data: { coin: coin.id, pool: coin.chain.pool, what, as } });
+    return { txId: handed.id, transaction: handed.transaction, expiresAt: handed.expiresAt, networkFee: handed.networkFee, what, as, amount: amount.toString(), more: c.places.length - 1, role: c.role };
   }
 
-  /** A wallet next to a coin: what it holds, and what it can claim when it is the creator's or the platform's. */
+  /** A wallet next to a coin: what it holds, and what it can claim when it is the creator's, the platform's or both: in all, and the
+   *  claim that comes first. */
   async function walletView(key, ownerRaw) {
-    const coin = coinOf(key); const owner = wallet(ownerRaw); const [have, c] = await Promise.all([holdings(coin, owner), claimable(coin, owner)]);
-    return { owner, lamports: have.lamports.toString(), tokens: have.tokens.toString(), role: c.role, claimable: c.role ? { curve: c.curve.toString(), raise: c.raise.toString(), pool: c.pool.toString(), total: (c.curve + c.raise + c.pool).toString() } : null };
+    const coin = coinOf(key); const owner = wallet(ownerRaw); const [have, c] = await Promise.all([holdings(coin, owner), claimable(coin, owner)]); const next = c.places[0];
+    return { owner, lamports: have.lamports.toString(), tokens: have.tokens.toString(), role: c.role, sides: c.sides, claimable: c.role ? { curve: c.curve.toString(), raise: c.raise.toString(), pool: c.pool.toString(), total: (c.curve + c.raise + c.pool).toString() } : null,
+      next: next ? { what: next.what, as: next.as, amount: next.amount.toString() } : null, claims: c.places.length };
   }
 
   /* ------------------------------------------------------------ graduation */
@@ -220,7 +247,7 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
     const coin = store.get(id); if (!coin?.chain || coin.chain.graduatedAt) return coin;
     const config = await configOf(coin.chain.config); const address = dammOf(coin, config);
     const stamped = store.updateChain(id, { dammPool: b58(address), graduatedAt: new Date().toISOString(), ...(landed ? { graduationSignature: landed.signature } : {}) });
-    for (const owner of new Set([coin.creator, cfg.feeWallet])) { try { const found = (await cp.getUserPositionByPool(address, new PublicKey(owner)))[0]; if (found) store.updateChain(id, { positions: { ...(store.get(id)?.chain.positions || {}), [owner]: { position: b58(found.position), nftAccount: b58(found.positionNftAccount) } } }); } catch { /* found later, when that wallet opens the coin */ } }
+    for (const owner of new Set([coin.creator, cfg.feeWallet])) { try { await positionsOf(store.get(id), { damm: { address } }, owner); } catch { /* found later, when that wallet opens the coin */ } }
     return stamped;
   }
 
@@ -230,13 +257,15 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
   async function feesOverview() {
     if (waiting.v && Date.now() - waiting.at < 10_000) return waiting.v;
     const p = await progress(); const coins = store.all().filter(c => c.chain); const inPool = new Map();
-    const grads = coins.filter(c => c.chain.dammPool && c.chain.positions?.[cfg.feeWallet]);
+    const holds = c => holdersOf(c, cfg.feeWallet).includes('platform'); /* a platform whose part of the liquidity is nothing holds no position */
+    const kept = c => { const sides = holdersOf(c, cfg.feeWallet); const list = keptOf(c, cfg.feeWallet); return holds(c) && list.length === sides.length ? list[sides.indexOf('platform')] : null; };
+    const grads = coins.filter(c => c.chain.dammPool && kept(c));
     for (let i = 0; i < grads.length; i += 50) {
       const part = grads.slice(i, i + 50);
-      let positions = [], pools = []; try { [positions, pools] = await Promise.all([cp.getMultiplePositions(part.map(c => new PublicKey(c.chain.positions[cfg.feeWallet].position))), cp.getMultiplePools(part.map(c => new PublicKey(c.chain.dammPool)))]); } catch { /* one of them could not be read: these stay unknown this time */ }
+      let positions = [], pools = []; try { [positions, pools] = await Promise.all([cp.getMultiplePositions(part.map(c => new PublicKey(kept(c).position))), cp.getMultiplePools(part.map(c => new PublicKey(c.chain.dammPool)))]); } catch { /* one of them could not be read: these stay unknown this time */ }
       part.forEach((c, k) => { try { if (positions[k] && pools[k]) inPool.set(c.id, big(getUnClaimLpFee(pools[k], positions[k]).feeTokenB)); } catch { /* unknown stays unknown */ } });
     }
-    const rows = coins.map(c => { const s = p[c.id]; const curve = BigInt(s?.platform || '0'), raise = BigInt(s?.raise || '0'); const pool = inPool.has(c.id) ? inPool.get(c.id) : (s?.phase === 'graduated' ? null : 0n);
+    const rows = coins.map(c => { const s = p[c.id]; const curve = BigInt(s?.platform || '0'), raise = BigInt(s?.raise || '0'); const pool = inPool.has(c.id) ? inPool.get(c.id) : (s?.phase === 'graduated' && holds(c) ? null : 0n);
       return { id: c.id, name: c.name, ticker: c.ticker, image: c.image || '', phase: s?.phase || 'curve', curve: curve.toString(), raise: raise.toString(), pool: pool === null ? null : pool.toString(), total: (curve + raise + (pool || 0n)).toString() }; })
       .filter(r => r.total !== '0' || r.pool === null).sort((a, b) => (BigInt(b.total) > BigInt(a.total) ? 1 : BigInt(b.total) < BigInt(a.total) ? -1 : 0));
     const v = { feeWallet: cfg.feeWallet, at: new Date().toISOString(), total: rows.reduce((a, r) => a + BigInt(r.total), 0n).toString(), coins: rows.slice(0, 200) }; waiting = { at: Date.now(), v }; return v;

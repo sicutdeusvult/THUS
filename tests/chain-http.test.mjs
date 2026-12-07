@@ -75,6 +75,11 @@ test('the coin is read, bought, sold and claimed from, each time with a transact
   const c = await post('/api/claim/prepare', { coin: coin.id, owner: creator.publicKey.toBase58() }); assert.equal(c.body.amount, theirs.claimable.curve); assert.equal((await post('/api/tx/submit', { id: c.body.txId, signedTransaction: sign(c.body.transaction, creator) })).body.kind, 'claim');
   assert.equal((await get(`/api/coins/${coin.id}/wallet?owner=${creator.publicKey.toBase58()}`)).body.claimable.total, '0');
   assert.equal((await post('/api/claim/prepare', { coin: coin.id, owner })).status, 403); assert.equal((await post('/api/graduate/prepare', { coin: coin.id, owner })).status, 409);
+  /* a claim may name its side, as the fees page does: the platform's is the fee wallet's alone, and a side has one of two names */
+  const me = creator.publicKey.toBase58(); assert.deepEqual(theirs.sides, ['creator']); assert.deepEqual(theirs.next, { what: 'curve', as: 'creator', amount: theirs.claimable.curve }); assert.equal(theirs.claims, 1);
+  const wrong = await post('/api/claim/prepare', { coin: coin.id, owner: me, as: 'platform' }); assert.equal(wrong.status, 403); assert.match(wrong.body.error, /not the platform's fee wallet/);
+  const odd = await post('/api/claim/prepare', { coin: coin.id, owner: me, as: 'everything' }); assert.equal(odd.status, 400); assert.match(odd.body.error, /creator or platform/);
+  const theirSide = await post('/api/claim/prepare', { coin: coin.id, owner: fee.publicKey.toBase58(), as: 'platform' }); assert.equal(theirSide.status, 200); assert.equal(theirSide.body.as, 'platform'); assert.equal(theirSide.body.amount, waiting.coins[0].curve);
   /* what is asked wrongly is answered in words */
   assert.equal((await post('/api/tx/submit', { id: 'f'.repeat(24), signedTransaction: 'AAAA' })).status, 410); assert.equal((await post('/api/trade/quote', { coin: 'nothing-here', side: 'buy', amount: '1' })).status, 404);
   assert.equal((await post('/api/trade/quote', { coin: coin.id, side: 'buy', amount: 'lots' })).status, 400); assert.equal((await post('/api/trade/prepare', '{not json')).status, 400); assert.equal((await get(`/api/coins/${coin.id}/wallet?owner=nobody`)).status, 400);

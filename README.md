@@ -192,7 +192,7 @@ What Lean proves is the rule and the numbers THUS writes. The program that runs 
 | `npm run rehearse -- --url <site> --keypair <file>` | Two real launches on a running server, held to what Lean says |
 | `npm run configs:create -- --url <site> --keypair <file>` | Makes the pool configs beforehand, so that every launch is the small transaction. `--dry` only lists what is missing |
 | `npm run configs:create -- --url <site> --adopt <configs.json>` | Hands a server the configs another one made: it takes in those that are exactly what its own numbers give. Nothing is signed or spent |
-| `npm run fees:claim -- --url <site> --keypair <file>` | Claims everything that waits for the fee wallet. `--dry` only lists it |
+| `npm run fees:claim -- --url <site> --keypair <file>` | Claims the platform's side of every coin for the fee wallet. `--dry` only lists it |
 | `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests |
 | `npm run test:chain` | The chain tests alone |
 
@@ -229,7 +229,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 67 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 68 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 

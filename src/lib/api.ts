@@ -1,4 +1,4 @@
-import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Proofs, Quote, Sent, Source, WalletView } from './types'
+import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Proofs, Quote, Sent, Side, Source, WalletView } from './types'
 
 /** An answer the server gave in words. `check` is there when a launch was refused for not being stated well; `signature` when a
  *  transaction was sent and the chain did not say in time what became of it. */
@@ -40,7 +40,8 @@ export const api = {
   walletView: (id: string, owner: string) => call<WalletView>(`/api/coins/${encodeURIComponent(id)}/wallet?owner=${encodeURIComponent(owner)}`),
   quote: (body: TradeBody) => post<Quote>('/api/trade/quote', body),
   prepareTrade: (body: TradeBody) => post<PreparedTrade>('/api/trade/prepare', body),
-  prepareClaim: (coin: string, owner: string) => post<PreparedClaim>('/api/claim/prepare', { coin, owner }),
+  /** `as` asks for one side alone: the fees page claims the platform's and leaves a creator's where it is. */
+  prepareClaim: (coin: string, owner: string, as?: Side) => post<PreparedClaim>('/api/claim/prepare', as ? { coin, owner, as } : { coin, owner }),
   prepareGraduate: (coin: string, owner: string) => post<PreparedGraduation>('/api/graduate/prepare', { coin, owner }),
   submit: (id: string, signedTransaction: string) => post<Sent>('/api/tx/submit', { id, signedTransaction }),
   fees: () => call<FeesView>('/api/fees'),

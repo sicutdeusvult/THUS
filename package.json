@@ -1,7 +1,7 @@
 {
   "name": "thus-launchpad",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "THUS: a launchpad where every rule is a Lean theorem, and a launch Lean has checked becomes a coin on Solana. Stated. Proven. Thus, launched.",
   "type": "module",
   "engines": {

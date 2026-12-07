@@ -145,6 +145,52 @@ test('the last buy completes the curve, anyone graduates the coin, and its liqui
   const first = await w.claim(coin, w.creator); assert.equal(first.what, 'curve'); assert.equal(first.more, 1); const pos = await w.claim(coin, w.creator); assert.equal(pos.what, 'pool');
 });
 
+test("a coin the fee wallet launched itself pays that wallet both sides, and it claims each: on the curve, of the raise, in both locked positions", opts, async () => {
+  const w = await world({ env: { THUS_RAISE_FEE_PCT: '10' } }); w.B.fund(w.fee.publicKey, 60); const me = w.fee.publicKey.toBase58();
+  const { coin } = await w.launch({ tax: 100 }, w.fee); assert.equal(coin.creator, me); assert.equal(coin.chain.feeWallet, me); const buyer = w.wallet(3000); w.B.nextSlot(2);
+  const d = await w.delta(coin, () => w.trade(coin, buyer, 'buy', 5_000_000_000n)); assert.ok(d.creator > 0n && d.platform > 0n); assert.equal(d.creator, d.platform * 4n, 'the pool divides 80 to 20');
+  /* the wallet is told of both sides: what waits in all, and which claim comes first */
+  const v = await w.chain.walletView(coin.id, me); assert.equal(v.role, 'creator'); assert.deepEqual(v.sides, ['creator', 'platform']);
+  assert.deepEqual(v.claimable, { curve: (d.creator + d.platform).toString(), raise: '0', pool: '0', total: (d.creator + d.platform).toString() });
+  assert.deepEqual(v.next, { what: 'curve', as: 'creator', amount: d.creator.toString() }); assert.equal(v.claims, 2);
+  const other = await w.chain.walletView(coin.id, w.creator.publicKey.toBase58()); assert.deepEqual(other.sides, []); assert.equal(other.claimable, null); assert.equal(other.next, null);
+  /* the fees page asks for the platform's side alone: the creator's stays where it is */
+  const over = await w.chain.feesOverview(); assert.equal(over.total, d.platform.toString()); assert.equal(over.coins.length, 1); assert.equal(over.coins[0].curve, d.platform.toString());
+  const p = await w.chain.prepareClaim({ coin: coin.id, owner: me, as: 'platform' }); assert.equal(p.as, 'platform'); assert.equal(p.what, 'curve'); assert.equal(p.amount, d.platform.toString()); assert.equal(p.more, 0);
+  const before = w.B.lamports(me); await w.chain.submit(p.txId, sign(p.transaction, w.fee)); const gained = BigInt(w.B.lamports(me) - before); assert.ok(gained > d.platform - 50_000n && gained <= d.platform, `the platform's side: gained ${gained} of ${d.platform}`);
+  assert.deepEqual(await w.counters(coin).then(x => [x.creator, x.platform]), [d.creator, 0n]); w.B.nextSlot(1);
+  await refused(() => w.chain.prepareClaim({ coin: coin.id, owner: me, as: 'platform' }), 409, /nothing to claim/);
+  /* the coin's page claims what is left, side by side: here the creator's */
+  const c = await w.claim(coin, w.fee); assert.equal(c.as, 'creator'); assert.equal(c.what, 'curve'); assert.equal(c.amount, d.creator.toString()); assert.equal(c.more, 0); assert.ok(BigInt(c.gained) > d.creator - 50_000n && BigInt(c.gained) <= d.creator);
+  assert.deepEqual(await w.counters(coin).then(x => [x.creator, x.platform]), [0n, 0n]); await refused(() => w.chain.prepareClaim({ coin: coin.id, owner: me }), 409, /nothing to claim/);
+  /* a side is asked for by its name, and only by the wallet that is paid it */
+  await refused(() => w.chain.prepareClaim({ coin: coin.id, owner: me, as: 'both' }), 400, /creator or platform/);
+  const two = await world(); const young = (await two.launch()).coin; two.B.nextSlot(2); await two.trade(young, two.wallet(50), 'buy', 1_000_000_000n);
+  await refused(() => two.chain.prepareClaim({ coin: young.id, owner: two.creator.publicKey.toBase58(), as: 'platform' }), 403, /not the platform's fee wallet/);
+  await refused(() => two.chain.prepareClaim({ coin: young.id, owner: two.fee.publicKey.toBase58(), as: 'creator' }), 403, /did not launch this coin/);
+  assert.deepEqual((await two.chain.walletView(young.id, two.fee.publicKey.toBase58())).sides, ['platform']); assert.equal((await two.chain.prepareClaim({ coin: young.id, owner: two.fee.publicKey.toBase58(), as: 'platform' })).as, 'platform');
+
+  /* graduation: the wallet now holds both locked positions of the pool, the creator's four fifths and the platform's fifth */
+  w.B.nextSlot(1); const last = await w.trade(coin, buyer, 'buy', 900_000_000_000n); assert.equal(last.quote.completes, true); w.B.nextSlot(2);
+  const anyone = w.wallet(1); const g = await w.chain.prepareGraduate({ coin: coin.id, owner: anyone.publicKey.toBase58() }); await w.chain.submit(g.txId, sign(g.transaction, anyone)); w.B.nextSlot(2);
+  assert.equal((await w.chain.state(coin.id)).phase, 'graduated'); const kept = w.store.get(coin.id).chain; assert.ok(Array.isArray(kept.positions[me]) && kept.positions[me].length === 2, 'both positions are kept with the coin');
+  const cp = new (await import('@meteora-ag/cp-amm-sdk')).CpAmm(w.B.connection); const st = await cp.fetchPoolState(new PublicKey(kept.dammPool));
+  const shares = await Promise.all(kept.positions[me].map(async k => Number(big((await cp.fetchPositionState(new PublicKey(k.position))).permanentLockedLiquidity) * 1_000_000n / big(st.liquidity)) / 10_000));
+  assert.deepEqual(kept.positions[me].map(k => k.side), ['creator', 'platform']); assert.ok(Math.abs(shares[0] - 80) < 0.01 && Math.abs(shares[1] - 20) < 0.01, `the positions hold ${shares} percent`);
+  /* a coin that graduated under 0.2.3 has one position kept for such a wallet, the larger: the other is found the next time the wallet looks */
+  w.store.updateChain(coin.id, { positions: { [me]: { position: kept.positions[me][0].position, nftAccount: kept.positions[me][0].nftAccount } } });
+  assert.equal((await w.chain.feesOverview()).coins.find(x => x.id === coin.id).pool, null, 'until then the fees page says the position is not read yet');
+  await w.chain.walletView(coin.id, me); assert.deepEqual(w.store.get(coin.id).chain.positions[me], kept.positions[me], 'and both are kept again, each with its side');
+  /* trades on the graduated pool, then every place is claimed, one transaction each, in a fixed order */
+  await w.trade(coin, buyer, 'buy', 2_000_000_000n); w.B.nextSlot(1); await w.trade(coin, buyer, 'sell', 1_000_000_000_000n); w.B.nextSlot(1);
+  const raise = BigInt(M.raiseFee(Number(coin.chain.threshold), 10)); const view = await w.chain.walletView(coin.id, me); assert.equal(view.claimable.raise, raise.toString()); assert.equal(view.claims, 5);
+  const fees = await w.chain.feesOverview(); const row = fees.coins.find(x => x.id === coin.id); assert.equal(row.raise, raise.toString()); assert.ok(row.pool !== null && BigInt(row.pool) > 0n, "the platform's own position is read");
+  const platformWaits = BigInt(row.total); const order = []; let got = { creator: 0n, platform: 0n };
+  for (;;) { const x = await w.claim(coin, w.fee); order.push(`${x.what} ${x.as}`); got[x.as] += BigInt(x.amount); assert.ok(BigInt(x.gained) > BigInt(x.amount) - 50_000n && BigInt(x.gained) <= BigInt(x.amount), `${x.what} ${x.as}: gained ${x.gained} of ${x.amount}`); w.B.nextSlot(1); if (!x.more) break; }
+  assert.deepEqual(order, ['curve creator', 'curve platform', 'raise platform', 'pool creator', 'pool platform']); assert.equal(got.platform, platformWaits, 'the fees page showed exactly what the platform then claimed');
+  await refused(() => w.chain.prepareClaim({ coin: coin.id, owner: me }), 409, /nothing to claim/); assert.equal((await w.chain.feesOverview()).coins.find(x => x.id === coin.id), undefined);
+});
+
 test('the server sends only a transaction it built, signed by the wallet it built it for', opts, async () => {
   const w = await world(); const { coin } = await w.launch(); const buyer = w.wallet(50); const thief = w.wallet(50); w.B.nextSlot(1);
   const owner = buyer.publicKey.toBase58(); const prepare = () => w.chain.prepareTrade({ coin: coin.id, side: 'buy', amount: '1000000000', owner });

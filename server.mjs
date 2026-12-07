@@ -26,7 +26,7 @@
 //   GET  /api/coins/<id>/wallet?owner=     what a wallet holds of it and can claim
 //   POST /api/trade/quote                  what a buy or a sell would give
 //   POST /api/trade/prepare                a trade, built for a wallet to sign
-//   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet
+//   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet (`as` asks for one side of a wallet that is both)
 //   POST /api/graduate/prepare             the next step of a graduation, for any wallet
 //   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
 //   POST /api/config/adopt                 take in a config that is on chain already, if it is exactly what this server's numbers give

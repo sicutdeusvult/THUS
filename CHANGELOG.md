@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.4
+
+From the first coin launched on mainnet, which the platform's fee wallet launched itself.
+
+- **A fee wallet that launches a coin is paid both sides, and can claim both.** The server gave a wallet one role for a coin, and for such a coin that role was the creator's: nothing built the claim of the platform's side, on the coin's page, on the fees page or from a terminal. The fees were never at risk, since the pool keeps them for that wallet alone, but THUS could not claim them. Now a wallet is the creator, the platform's fee wallet or both.
+- **The coin's page claims side by side.** For such a wallet it says that both sides are its own, how many claims wait, and which the next one is: the button reads "Claim the creator's 8.282238 SOL", and after that claim it names the platform's. Each is its own transaction, because the pool keeps each side apart.
+- **The fees page and `npm run fees:claim` claim the platform's side alone.** `POST /api/claim/prepare` takes `as: "creator"` or `as: "platform"` for that. A side can be asked for only by the wallet that is paid it.
+- **After graduation such a wallet holds two locked positions, and both are read.** Only the larger was kept before, so the fees of the other could not be claimed. Both are now kept with the coin, each with its side, and a coin that graduated under 0.2.3 is mended the next time that wallet opens it. The fees page shows the platform's own position.
+- `GET /api/coins/<id>/wallet` also answers with `sides`, `next` and `claims`.
+- **Tests.** 68.
+
 ## 0.2.3
 
 - **A server can be handed the configs another one made.** `npm run configs:create -- --url <site> --adopt <configs.json>` gives a server the list from another data folder: configs made through a server on your own machine before the site was deployed, or a list saved before a disk was lost. The server reads each config from the chain and takes in only those that are exactly what Lean's kernel plans for its own numbers. Nothing is signed, sent or spent. A config that differs is refused with the rows that differ.
