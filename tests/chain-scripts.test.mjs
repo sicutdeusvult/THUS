@@ -91,9 +91,11 @@ test('the pool configs are made beforehand from a terminal: looked at first, the
 });
 
 test('the configs made through one server are handed to another from a terminal: taken in when its numbers are the same, refused in words when they are not', opts, async () => {
-  /* the server above made four configs. A second one, as on a host after a first deploy: the same chain, fee wallet and numbers, an empty data folder */
+  /* the server above made four configs. A second one, as on a host after a first deploy: the same chain, fee wallet and numbers, an empty data folder.
+     Left to itself it would find them on chain by the fee wallet when it starts (tests/chain-relist.test.mjs); here that reading is
+     off, as on a host whose RPC plan does not allow searches over a program, so that they are handed to it. */
   const list = path.join(dir, 'data', 'configs.json'); assert.equal(JSON.parse(fs.readFileSync(list, 'utf8')).configs.length, 4);
-  const second = async (name, env = {}) => { const a = await createApp({ env: { THUS_DATA_DIR: path.join(dir, name), THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url, ...env }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } }); await new Promise(r => a.server.listen(0, '127.0.0.1', r)); return { app: a, url: `http://127.0.0.1:${a.server.address().port}` }; };
+  const second = async (name, env = {}) => { const a = await createApp({ env: { THUS_DATA_DIR: path.join(dir, name), THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url, THUS_READ_BACK: '0', ...env }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } }); await new Promise(r => a.server.listen(0, '127.0.0.1', r)); return { app: a, url: `http://127.0.0.1:${a.server.address().port}` }; };
   const live = await second('live'); const other = await second('other', { THUS_RAISE_FEE_PCT: '10' });
   try {
     assert.deepEqual((await (await fetch(`${live.url}/api/configs`)).json()).configs, []);

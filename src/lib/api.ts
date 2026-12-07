@@ -1,4 +1,4 @@
-import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Proofs, Quote, Sent, Side, Source, WalletView } from './types'
+import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Proofs, Quote, Sent, Side, Source, WalletView, Relist } from './types'
 
 /** An answer the server gave in words. `check` is there when a launch was refused for not being stated well; `signature` when a
  *  transaction was sent and the chain did not say in time what became of it. */
@@ -44,5 +44,8 @@ export const api = {
   prepareClaim: (coin: string, owner: string, as?: Side) => post<PreparedClaim>('/api/claim/prepare', as ? { coin, owner, as } : { coin, owner }),
   prepareGraduate: (coin: string, owner: string) => post<PreparedGraduation>('/api/graduate/prepare', { coin, owner }),
   submit: (id: string, signedTransaction: string) => post<Sent>('/api/tx/submit', { id, signedTransaction }),
+  /** The list, read back from the chain: what the last reading found, and one coin by its mint. */
+  relist: () => call<Relist>('/api/relist'),
+  relistOne: (mint: string) => post<{ added: boolean; coin: Coin }>('/api/relist', { mint }),
   fees: () => call<FeesView>('/api/fees'),
 }

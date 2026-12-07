@@ -30,6 +30,8 @@
 //   POST /api/graduate/prepare             the next step of a graduation, for any wallet
 //   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
 //   POST /api/config/adopt                 take in a config that is on chain already, if it is exactly what this server's numbers give
+//   GET  /api/relist                       what the last reading of the list back from the chain found
+//   POST /api/relist                       list one coin that is on chain and not in the list, by its mint
 //   POST /api/tx/submit                    what the wallet signed, sent and confirmed. Only a transaction this server built is sent.
 //   GET  /api/fees                         what waits for the platform's fee wallet, coin by coin
 //   GET  /api/configs                      the pool configs THUS has made (for indexers)
@@ -124,9 +126,10 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       if (lean && !lean.checked && config.requireKernel) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422);
       return json(res, 201, coins.add(coinOf(result, { description: clean(body.description, 280), creator, wallets, lean })));
     }
-    const m = p.match(/^\/api\/coins\/([a-z0-9-]{3,40})(\/certificate\.lean|\/state|\/onchain|\/wallet)?$/);
+    /* by its id, or by its mint or its pool: a coin that was read back from the chain may have a new id, and its mint never changes */
+    const m = p.match(/^\/api\/coins\/([A-Za-z0-9-]{3,44})(\/certificate\.lean|\/state|\/onchain|\/wallet)?$/);
     if (m && method === 'GET') {
-      const coin = coins.get(m[1]); if (!coin) throw fail('no such launch', 404);
+      const coin = coins.get(m[1]) || (isWallet(m[1]) ? coins.find(m[1]) : null); if (!coin) throw fail('no such launch', 404);
       if (m[2] === '/certificate.lean') return send(res, 200, coin.certificate, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${coin.ticker}.lean"`, 'Cache-Control': 'no-store', ...OPEN });
       if (m[2]) { within('read', req, 'requests'); const c = onChain();
         if (m[2] === '/state') return json(res, 200, await c.state(coin.id));
@@ -154,6 +157,15 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       const c = onChain(); within('submit', req, 'requests'); const body = await readJson(req);
       try { const r = await c.submit(body.id, body.signedTransaction); return json(res, r.kind === 'launch' && r.coin ? 201 : 200, r); }
       catch (e) { if (e.statusCode === 504 && e.signature) return json(res, 504, { error: e.message, signature: e.signature, landed: null }); throw e; }
+    }
+    /* the list, read back from the chain (server/chain/relist.mjs): what the last reading found, and one coin by its mint for whoever
+       looks for a coin that is on chain and not in the list. Nothing is signed, sent or spent. The whole reading is not started from
+       here: it runs when the server starts and every six hours. */
+    if (p === '/api/relist' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().relist.report()); }
+    if (p === '/api/relist' && method === 'POST') {
+      const c = onChain(); within('prepare', req, 'requests'); const body = await readJson(req);
+      if (!body.mint) throw fail("name the coin to look for: its mint's address");
+      await c.ready(); const r = await c.relist.one(body.mint); return json(res, r.added ? 201 : 200, { added: r.added, coin: r.coin });
     }
     if (p === '/api/fees' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, await onChain().feesOverview()); }
     if (p === '/api/configs' && method === 'GET') return json(res, 200, { cluster: mode, program: onChain().info().program, feeWallet: chain.cfg.feeWallet, configs: chain.configs() });
@@ -193,6 +205,7 @@ if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(imp
     console.log(`THUS is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);
     /* the chain is looked at while the server already answers: what it found is said when it is known */
     if (chain) app.started.then(() => console.log(chain.status.ready ? `chain: ${mode} through ${chain.rpcHosts.join(', ')}. Fees to ${chain.cfg.feeWallet}. Coins open at ${chain.cfg.openCap / 1e9} SOL and graduate at ${chain.cfg.gradCap / 1e9} SOL.` : `chain: NOT READY: ${chain.status.problem}. Launches are refused until it is; the server asks again by itself.`));
+    if (chain) console.log(`list: ${app.coins.count()} coin${app.coins.count() === 1 ? '' : 's'}, kept in ${config.dataDir}.${String(process.env.THUS_DATA_DIR || '').trim() ? '' : ' THUS_DATA_DIR is not set, so that is a folder inside the code: on a host that makes a fresh copy of the code at every deploy (Render, Railway, Fly) it does NOT survive one. Give the host a disk and set THUS_DATA_DIR to it.'} Coins that are on chain and not in the list are read back from the chain now.`);
     console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with Lean ${k.lean}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. Run: npm run lean:build${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
     console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by Lean on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
   });

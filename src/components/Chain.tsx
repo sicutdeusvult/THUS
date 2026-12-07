@@ -192,7 +192,7 @@ export function OnChainTable({ coin }: { coin: Coin }) {
         ['The coin (its mint)', <Explorer key="m" kind="token" value={coin.chain!.mint}><span className="mono">{coin.chain!.mint}</span></Explorer>],
         ['Its pool on the curve', <Explorer key="p" kind="account" value={coin.chain!.pool}><span className="mono">{coin.chain!.pool}</span></Explorer>],
         ["The pool's config", <Explorer key="c" kind="account" value={coin.chain!.config}><span className="mono">{coin.chain!.config}</span></Explorer>],
-        ['The launch', <Explorer key="t" kind="tx" value={coin.chain!.signature}><span className="mono">{coin.chain!.signature.slice(0, 20)}…</span></Explorer>],
+        ['The launch', coin.chain!.signature ? <Explorer key="t" kind="tx" value={coin.chain!.signature}><span className="mono">{coin.chain!.signature.slice(0, 20)}…</span></Explorer> : 'its transaction was not found again when the list was read back from the chain'],
         [coin.chain!.slotClock ? 'The creation block' : "Created at, by the cluster's clock", coin.chain!.slotClock ? coin.chain!.activationPoint.toLocaleString('en-US') : `${new Date(coin.chain!.activationPoint * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC`],
       ]} />
     </section>

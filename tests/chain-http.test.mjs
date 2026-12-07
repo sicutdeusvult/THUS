@@ -99,6 +99,31 @@ test('the coin is read, bought, sold and claimed from, each time with a transact
   assert.equal((await post('/api/config/adopt', { config: owner, tax: 400, shield: 0 })).status, 404); assert.equal((await post('/api/config/adopt', { config: 'x', tax: 400, shield: 0 })).status, 400); assert.equal((await post('/api/config/adopt', { config: fresh.body.config, tax: 123, shield: 0 })).status, 422);
 });
 
+test('the list read back from the chain, over HTTP: what the last reading found, a coin by its mint, and the same server after its disk was lost', opts, async () => {
+  /* this server read its list back when it started: everything was in its place */
+  let first; for (let i = 0; i < 400; i++) { first = (await get('/api/relist')).body; if (first.runs >= 1 && !first.running) break; await new Promise(r => setTimeout(r, 25)); }
+  assert.equal(first.running, false); assert.equal(first.problem, null); assert.ok(first.runs >= 1); assert.deepEqual(first.listed, []);
+  /* a coin's page is found by its mint and by its pool as well as by its id */
+  for (const key of [coin.chain.mint, coin.chain.pool]) { const byKey = await get(`/api/coins/${key}`); assert.equal(byKey.status, 200); assert.equal(byKey.body.id, coin.id); }
+  assert.equal((await get(`/api/coins/${coin.chain.mint}/state`)).body.id, coin.id); assert.equal((await get(`/api/coins/${Keypair.generate().publicKey.toBase58()}`)).status, 404);
+  const known = await post('/api/relist', { mint: coin.chain.mint }); assert.equal(known.status, 200); assert.equal(known.body.added, false); assert.equal(known.body.coin.id, coin.id);
+  const none = await post('/api/relist', {}); assert.equal(none.status, 400); assert.match(none.body.error, /name the coin to look for/);
+  const stranger = await post('/api/relist', { mint: Keypair.generate().publicKey.toBase58() }); assert.equal(stranger.status, 404); assert.match(stranger.body.error, /no pool made from this site's pool configs holds that coin/);
+
+  /* the same site on a new, empty disk: it starts, reads the chain, and the coin is in its list again without anybody asking */
+  const lostLogs = []; const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
+  const again = await createApp({ env: { THUS_DATA_DIR: empty, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => lostLogs.push(m) } });
+  await new Promise(r => again.server.listen(0, r)); const at = `http://127.0.0.1:${again.server.address().port}`;
+  try {
+    let report; for (let i = 0; i < 200; i++) { report = await (await fetch(`${at}/api/relist`)).json(); if (report.runs >= 1 && !report.running) break; await new Promise(r => setTimeout(r, 25)); }
+    assert.equal(report.problem, null); assert.deepEqual(report.listed.map(c => c.mint), [coin.chain.mint]); assert.ok(report.configs.found >= 1); assert.equal(report.configs.other, 0);
+    const list = await (await fetch(`${at}/api/coins`)).json(); assert.equal(list.total, 1); assert.equal(list.coins[0].mint, coin.chain.mint); assert.equal(list.coins[0].ticker, 'HERON'); assert.equal(list.coins[0].verified, true);
+    const page = await (await fetch(`${at}/api/coins/${coin.chain.mint}`)).json(); assert.equal(page.chain.pool, coin.chain.pool); assert.equal(page.certificate, coin.certificate); assert.deepEqual(page.readBack.missing, ['its metadata file']);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(empty, 'coins.json'), 'utf8')).coins.length, 1, 'and it is on the new disk');
+    assert.ok(lostLogs.some(l => /the list was read back from the chain: \d+ configs? \(\d+ found by the fee wallet\), 1 pool, 1 coin listed again/.test(l)));
+  } finally { again.server.close(); }
+});
+
 test('a preview server has no chain routes, and says why', async () => {
   const preview = await createApp({ env: { THUS_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-')), THUS_CHAIN: 'preview' } }); await new Promise(r => preview.server.listen(0, r)); const at = `http://127.0.0.1:${preview.server.address().port}`;
   try {

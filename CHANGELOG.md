@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.5
+
+From a deploy that emptied the list. The host kept the data folder inside the code, where a deploy replaces it, and every coin that had been launched was gone from the site. The coins were where they had always been, on Solana.
+
+- **The list is read back from the chain.** When the server starts, and every six hours, it finds its pool configs on chain by the fee wallet, finds every pool made from them, and lists each coin that is not in its list. A coin's name and ticker come from its record on chain and its tax and Shield from its config; the launch they state is checked by Lean's kernel like any launch, and the pool, the config and the mint are set next to the plan row by row, as when a launch lands. Nothing is signed, sent or spent, and nothing in the list is changed or removed. A lost disk now costs the site nothing it cannot read again.
+- **Configs are found without a list of them.** A config is taken in only when it pays the fee wallet and is, to the row, the plan the kernel prints for one tax and one Shield. A site whose numbers were changed has coins from before: their configs are recognised by the numbers they hold themselves (the creator's side, the raise fee, where the curve opens and graduates), and those coins come back with the launch and the certificate of their own time. A config that is no plan of the kernel for any numbers is left out, with its coins.
+- **What only the disk knew.** A coin's description, links, picture and the address its page had are in its metadata file. With `PINATA_JWT` that file and the picture are on IPFS and are read again, picture included. Without it they were on the server's own disk: if that disk is gone, the coin is listed without them, its page says so, and a later reading fills them in if they can be read again.
+- **A coin's page is found by its mint.** `/api/coins/<mint>` and `/api/coins/<pool>` answer like the id does, since a coin that was read back without its metadata file gets a new id, made from its mint alone.
+- **One coin, by its address.** On the Launches page, an address that is not in the list can be looked for on chain. `POST /api/relist` with a `mint` does it: the pool's address follows from the mint and a config, and when the server does not know the config yet, the coin's own launch transaction says which it was. No search over the program is needed for this, so it also works on an RPC plan that does not allow such searches. `GET /api/relist` says what the last reading found.
+- **The server says where it keeps the list** when it starts, and warns when `THUS_DATA_DIR` is not set: on a host that makes a fresh copy of the code at every deploy, a folder inside the code does not survive one. `THUS_READ_BACK=0` turns the reading at start off.
+- The searches run in the background over a connection of their own with a long timeout, so a slow answer to them never makes the site's own calls wait.
+- **Tests.** 76. A server started on an empty disk lists its coins again by itself, against Meteora's own programs on the local chain.
+
 ## 0.2.4
 
 From the first coin launched on mainnet, which the platform's fee wallet launched itself.

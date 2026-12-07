@@ -55,7 +55,12 @@ export interface Coin {
   kernel: { backend: 'lean' | 'mirror' | 'none'; name: string; version: string; lean: string | null; sha256: string | null }
   lean: { checked: boolean; axioms?: string[]; reason?: string } | null
   image?: string; links?: { website: string; x: string; telegram: string }; chain?: CoinChain
+  /** Set on a coin whose place in the list was read back from the chain: when, and what could not be read (its metadata file, its picture). */
+  readBack?: { at: string; missing: string[] }
 }
+/** What the last reading of the list back from the chain found. */
+export interface Relist { running: boolean; runs: number; startedAt: string | null; finishedAt: string | null; configs: { known: number; found: number; other: number }; pools: number
+  listed: { id: string; ticker: string; mint: string }[]; already: number; mended: number; left: { mint: string; pool: string; why: string }[]; problem: string | null }
 /** The fee a coin's schedule holds right now. `nextIn` and `endsIn` count in `unit`. */
 export interface FeeNow { numerator: number; period: number; periods: number; settled: boolean; unit: 'blocks' | 'seconds'; nextIn: number; endsIn: number }
 /** A coin's pool right now. Amounts are whole lamports, as text. */

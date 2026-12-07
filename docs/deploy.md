@@ -31,7 +31,8 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` when it st
 | `PINATA_JWT` | A Pinata key. Set, a coin's picture and metadata file are pinned to IPFS when its launch is built |
 | `THUS_MEDIA_MAX_MB` | How much room pictures and metadata files may take on the disk. 600 if unset |
 | `THUS_LEAN_CHECK` | `1` also hands every certificate to Lean itself before a launch. Needs Lean on the server |
-| `THUS_DATA_DIR` | Where the coins, the pool configs and the pictures are kept. On a host, a disk that survives a deploy |
+| `THUS_DATA_DIR` | Where the coins, the pool configs and the pictures are kept. On a host, a disk that survives a deploy: without it they are kept in a folder inside the code, which a deploy replaces |
+| `THUS_READ_BACK` | `0` stops the server from reading its list back from the chain when it starts and every six hours |
 
 The curve is stated in SOL, not in dollars: THUS reads no price. 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
 
@@ -120,11 +121,13 @@ If you made them through another server (one on your own machine before the site
 npm run configs:create -- --url https://thus.example --adopt data/configs.json
 ```
 
-Nothing is signed, sent or spent, and no wallet is needed. The server reads each config from the chain, sets it next to the plan Lean's kernel prints for its tax and Shield with the server's own numbers, and takes in only a config that is exactly that. One that differs is refused with the rows that differ, which is how you find out that the two servers were set up with different numbers: the fee wallet, the creator's side, the caps or the raise fee. Keep a copy of `configs.json` somewhere: with it, a lost disk costs nothing.
+Nothing is signed, sent or spent, and no wallet is needed. The server reads each config from the chain, sets it next to the plan Lean's kernel prints for its tax and Shield with the server's own numbers, and takes in only a config that is exactly that. One that differs is refused with the rows that differ, which is how you find out that the two servers were set up with different numbers: the fee wallet, the creator's side, the caps or the raise fee. Since 0.2.5 a server also finds its configs by itself: when it starts it asks the chain for every config that pays its fee wallet and takes in the ones that pass the same check. Handing a list over is for a server whose RPC plan does not allow searches over a program, or one started with `THUS_READ_BACK=0`.
 
 ## On Render
 
-`render.yaml` describes a web service with a 1 GB disk at `/data`. Add the settings above under Environment. `SOLANA_RPC_URL` and `PINATA_JWT` are secrets: enter them there, never in the file.
+`render.yaml` describes a web service with a 1 GB disk at `/data` and `THUS_DATA_DIR=/data`. Add the settings above under Environment. `SOLANA_RPC_URL` and `PINATA_JWT` are secrets: enter them there, never in the file.
+
+A service made by hand needs both halves: the disk, mounted at `/data`, and `THUS_DATA_DIR=/data` in its Environment. With the disk alone the server never writes to it. It keeps its list in a folder inside the code, and Render replaces the code at every deploy. When the server starts, its log says where the list is kept, and warns when that is inside the code.
 
 - Build: `npm ci && npm run build`
 - Start: `node server.mjs`
@@ -134,7 +137,11 @@ The kernel program for Linux is in the package. On chain the server does not sta
 
 ## Running it
 
-**The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files). Back it up. The coins themselves are on chain and lose nothing if the folder is lost, but the site would no longer list them.
+**The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files). Back it up.
+
+**What a lost data folder costs.** The coins are on chain and lose nothing. The list and the configs are read back from the chain when the server starts: it finds its configs by the fee wallet, every pool made from them, checks each coin against Lean's plan as at launch, and lists it again. Its log says how many coins it listed, and `GET /api/relist` says what the last reading found. What the chain does not hold is what a coin's metadata file held: its description, its links, its picture and the address its page had. With `PINATA_JWT` set those are on IPFS and come back too. Without it they were in `media/` and `meta/` on the lost disk: the coin is listed without them, under an address made from its mint, and its record on chain points at a file this server no longer has, so wallets and explorers show the coin without its picture. That is the reason to set `PINATA_JWT` before real launches, and to back the folder up when it is not set.
+
+A coin that is on chain and not in the list can also be looked for by anyone: on the Launches page, put its mint's address in the search box. That reads one pool and needs no search over the program.
 
 **A launch that lands is never lost by a restart.** A launch that was sent is written down before it is sent. If the server stops before the chain answers, it asks the chain again when it starts and lists what landed. A launch that was built and not yet sent when the server restarted has to be built again, and the page says so: the key of a coin's new address lives in memory only, for the minute between building and sending.
 

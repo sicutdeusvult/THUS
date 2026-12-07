@@ -30,13 +30,17 @@ export function openStore({ dir, max = 5000 } = {}) {
     file,
     count: () => coins.length,
     setSamples: list => { samples = list; },
-    list({ q = '', limit = 60 } = {}) { const needle = String(q).trim().toLowerCase(); const rows = all().filter(c => !needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle)); return { total: rows.length, coins: rows.slice(0, Math.max(1, Math.min(200, Number(limit) || 60))).map(row) }; },
+    /* by name or ticker, or by a coin's own address: its mint or its pool, to the letter */
+    list({ q = '', limit = 60 } = {}) { const exact = String(q).trim(); const needle = exact.toLowerCase(); const rows = all().filter(c => !needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || (c.chain && (c.chain.mint === exact || c.chain.pool === exact))); return { total: rows.length, coins: rows.slice(0, Math.max(1, Math.min(200, Number(limit) || 60))).map(row) }; },
     get: id => all().find(c => c.id === id) || null,
     /** A coin on chain by its mint, its pool or its id. */
     find: key => all().find(c => c.id === key || c.chain?.mint === key || c.chain?.pool === key) || null,
     all: () => all(),
     add(coin) { if (coins.length >= max) throw Object.assign(new Error('the list is full'), { statusCode: 503 }); if (coin.chain && coins.some(c => c.chain?.mint === coin.chain.mint)) return coins.find(c => c.chain?.mint === coin.chain.mint); coins.push(coin); save(); return coin; },
     /** Change what is kept of a listed coin's place on chain (it graduated, its positions were found). Its launch and its certificate are never touched. */
+    /** Fill in what could not be read when a coin was read back from the chain (its description, links and picture), once it can be.
+     *  Only a coin that was read back, and only those words: its launch, its certificate and its place on chain are never touched. */
+    mend(id, { description, image, links, missing }) { const c = coins.find(x => x.id === id); if (!c || !c.readBack) return null; if (description !== undefined) c.description = description; if (image !== undefined) c.image = image; if (links !== undefined) c.links = links; c.readBack = { ...c.readBack, missing }; save(); return c; },
     updateChain(id, patch) { const c = coins.find(x => x.id === id); if (!c || !c.chain) return null; c.chain = { ...c.chain, ...patch }; save(); return c; },
   };
 }

@@ -229,7 +229,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 68 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 76 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 

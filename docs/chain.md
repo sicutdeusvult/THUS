@@ -36,6 +36,20 @@ When the launch has landed, THUS reads the pool, its config and the coin's mint 
 
 You can read the rows on every coin's page, and have them read from the chain again there. The same comes from `/api/coins/<id>/onchain`.
 
+## The list, read back from the chain
+
+The list of coins on the site is a file on the server. A coin is not: it is a mint and a pool on Solana, and the pool was made from one of the site's pool configs. So the list never has to be trusted, and it can be written again from the chain alone. When the server starts, and every six hours, it
+
+1. reads every pool config of Meteora's program that pays the fee wallet, and takes one in only when it is, to the row, the plan Lean's kernel prints for one tax and one Shield: with the server's numbers, or with the numbers the config holds itself, for a site whose numbers were changed since,
+2. reads every pool made from those configs,
+3. and for each coin that is not in the list: reads its name and ticker from its record on chain, has the kernel check the launch they state with the config's tax and Shield, sets the pool, the config and the mint next to the plan in the same 43 rows, and lists it.
+
+A coin that comes back this way is checked exactly as a coin whose launch just landed. Its page says that it was read back, and when.
+
+What the chain does not hold is what the coin's metadata file held: the description, the links, the picture, and the address the coin's page had. The file is on IPFS when the server pins (`PINATA_JWT`), and then all of it is read again. Otherwise it was on the server's disk, and a coin whose file went with a disk is listed without those, under an address made from its mint. Its page is always found by its mint: `/coin/<mint>`.
+
+A pool that someone made from one of the site's configs without going through the site is listed too, when its name and ticker are ones the site would write. By what it holds it is a coin of this site: the same fees, the same split, the same rows. Nothing is fetched from an address the site did not write, so such a coin has no description and no picture here.
+
 ## What Lean proves, and what it does not
 
 Lean proves the rule and the numbers THUS writes. For every launch that is stated well, the schedule starts at 88%, only falls and ends at the tax, a fee is never more than the trade, and its parts are the whole fee. For a coin on chain, seven more promises hold (`ChainPromises`): the creator's side is the one written into the pool, one wallet is paid all of it, all of the graduated liquidity is locked and shared the way the fees are, the graduated pool charges the tax, the coin graduates above where it opens, the raise is divided exactly, and the supply is a billion.

@@ -24,6 +24,7 @@ import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
 import { openMedia, MEDIA_MAX } from './meta.mjs';
 import { openMarket } from './market.mjs';
+import { openRelist } from './relist.mjs';
 import { isWallet, newId } from '../store.mjs';
 
 const fail = (message, statusCode = 400, extra = {}) => Object.assign(new Error(message), { statusCode, ...extra });
@@ -59,7 +60,9 @@ export function chainConfig(env = process.env, menu) {
   const priorityFee = whole('THUS_PRIORITY_FEE_MICROLAMPORTS', 100_000, 0, 50_000_000);
   const mediaMaxMb = whole('THUS_MEDIA_MAX_MB', MEDIA_MAX / 1024 ** 2, 1, 1_000_000);
   return { mode, problems, feeWallet, publicUrl, openCap, gradCap, raiseFee, creatorSideBps, priorityFee, mediaMax: mediaMaxMb * 1024 ** 2, cashback: !/^(0|false|off|no)$/i.test(String(env.THUS_CASHBACK ?? '1').trim()),
-    leanCheck: /^(1|true|yes|on)$/i.test(String(env.THUS_LEAN_CHECK || '').trim()), pinataJwt: String(env.PINATA_JWT || '').trim(), timeoutMs: Math.max(2000, Number(env.SOLANA_RPC_TIMEOUT_MS) || 10_000) };
+    leanCheck: /^(1|true|yes|on)$/i.test(String(env.THUS_LEAN_CHECK || '').trim()), pinataJwt: String(env.PINATA_JWT || '').trim(), timeoutMs: Math.max(2000, Number(env.SOLANA_RPC_TIMEOUT_MS) || 10_000),
+    /* the list is read back from the chain when the server starts and every six hours, unless this says not to */
+    readBack: !/^(0|false|off|no)$/i.test(String(env.THUS_READ_BACK ?? '1').trim()) };
 }
 
 const explorer = cluster => (kind, value) => `https://solscan.io/${kind}/${value}${cluster === 'devnet' ? '?cluster=devnet' : ''}`;
@@ -253,6 +256,14 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     return { config: d.config, tax: d.tax, shield: d.shield, verified };
   }
 
+  /** A pool, its config and its mint as the chain holds them, set next to what was meant (`d`: the creator, the mint, the config) and
+   *  to the plan, row by row. A launch that lands and a coin that is read back from the chain are checked by these same rows. */
+  const rowsOf = (d, ps, onChain, mint, plan) => {
+    const row = (id, words, want, got) => ({ id, words, want: String(want), got: String(got), ok: String(want) === String(got) });
+    return [row('pool-creator', "The wallet the pool pays the creator's side to", d.creator, b58(ps.creator)), row('pool-coin', "The pool's coin", d.mint, b58(ps.baseMint)), row('pool-config', "The pool's config", d.config, b58(ps.config)),
+      ...compareConfig(onChain, plan, { feeWallet: cfg.feeWallet }), ...compareMint(mint, plan)];
+  };
+
   /** A launch that landed: read its pool back, set it next to the plan, and list it. */
   async function listLaunch(p, landed) {
     const d = p.data; const already = store.find(d.mint); if (already) return already;
@@ -260,9 +271,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     if (!vp) throw new Error('the pool cannot be read yet');
     const ps = vp.poolState; const onChain = await client.state.getPoolConfig(ps.config);
     const mintInfo = await conn.getAccountInfo(new PublicKey(d.mint), 'confirmed'); const mint = mintInfo ? unpackMint(new PublicKey(d.mint), mintInfo, mintInfo.owner) : null;
-    const plan = d.check.plan; const row = (id, words, want, got) => ({ id, words, want: String(want), got: String(got), ok: String(want) === String(got) });
-    const rows = [row('pool-creator', "The wallet the pool pays the creator's side to", d.creator, b58(ps.creator)), row('pool-coin', "The pool's coin", d.mint, b58(ps.baseMint)), row('pool-config', "The pool's config", d.config, b58(ps.config)),
-      ...compareConfig(onChain, plan, { feeWallet: cfg.feeWallet }), ...compareMint(mint, plan)];
+    const plan = d.check.plan; const rows = rowsOf(d, ps, onChain, mint, plan);
     const verified = rows.every(r => r.ok);
     const coin = store.add({
       id: d.id, name: d.check.launch.name, ticker: d.check.launch.ticker, description: d.description, creator: d.creator, createdAt: new Date().toISOString(), mode: cfg.mode,
@@ -352,6 +361,17 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     }
     sweep();
   }
+  /* ------------------------------------------------------------ the list, read back from the chain (relist.mjs) */
+  /* Its searches go over a connection of their own with a long timeout: an answer that takes a minute must not make the site's own
+     endpoint rest, which is what a slow answer does on the connection every page uses. */
+  const scan = connection ? { conn, client } : (() => { const c = makeRpc({ urls: rpcUrls(env), timeoutMs: Math.max(cfg.timeoutMs, 120_000), fetchImpl }).connection; return { conn: c, client: new S.DynamicBondingCurveClient(c, 'confirmed') }; })();
+  const relist = openRelist({ scan, cfg, menu, store, media, checkLaunch, leanCheck, env, planKey, rowsOf, fetchImpl, log, wait,
+    /* a launch checked with the numbers a config of an earlier time holds, instead of this server's own */
+    checkWith: (spec, numbers) => check({ ...spec, creatorSide: numbers.creatorSide, openCap: numbers.openCap, gradCap: numbers.gradCap, raiseFee: numbers.raiseFee, chain: true }, { menu, env }),
+    registry: { all: () => registry.filter(c => c.cluster === cfg.mode), has: config => registry.some(c => c.config === config), add: entry => { registry.push(entry); saveRegistry(); } },
+    inFlight: mint => [...pending.values()].some(p => p.kind === 'launch' && p.signature && p.data?.mint === mint) });
+  const readBack = () => { if (cfg.readBack && status.ready && relist.due()) relist.run().catch(() => undefined); };
+
   let timer = null;
   /** Pictures that were uploaded and never launched with are removed after six hours. Nothing a launch was built with is touched. */
   let swept = 0;
@@ -361,8 +381,9 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     catch (e) { log(`[thus] unused pictures could not be removed: ${String(e?.message || e).slice(0, 120)}`); }
   };
   /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
-  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) await reconcile(); };
-  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.(); return status; };
+  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) await reconcile(); readBack(); };
+  /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
+  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.(); return status; };
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
 
   /** What the site is told about the chain. */
@@ -371,5 +392,5 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /** The configs THUS has made on this cluster, for whoever indexes its launches. */
   const configs = () => registry.filter(c => c.cluster === cfg.mode).map(({ key: _k, ...rest }) => rest);
 
-  return { cfg, conn, client, media, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
+  return { cfg, conn, client, media, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
 }
