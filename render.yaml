@@ -1,0 +1,36 @@
+# THUS on Render: one web service and a disk for the list of coins, the pool configs and the pictures.
+# The kernel program for Linux is in the package (lean/bin/linux-x64), so the build needs no Lean.
+#
+# As it stands this file deploys a PREVIEW: nothing is sent to a chain. To launch on chain, set the four values marked below
+# in Render's Environment (never in this file: the RPC endpoint carries a key). docs/deploy.md walks through it, devnet first.
+services:
+  - type: web
+    name: thus
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: node server.mjs
+    healthCheckPath: /api/health
+    disk: { name: thus-data, mountPath: /data, sizeGB: 1 }
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: THUS_DATA_DIR, value: /data }
+      # Nothing is launched unless the kernel program compiled from the Lean files checked it. On chain that is always so; in a
+      # preview, without this line, a server where the kernel program cannot run would let the JavaScript mirror answer.
+      - { key: THUS_REQUIRE_KERNEL, value: "1" }
+      # ---- on chain: set these four in Render's Environment
+      - { key: THUS_CHAIN, sync: false }        # devnet, then mainnet
+      - { key: SOLANA_RPC_URL, sync: false }    # a secret: it carries your RPC key
+      - { key: THUS_FEE_WALLET, sync: false }   # the address of the wallet that claims the platform's fees. Its address only
+      - { key: THUS_PUBLIC_URL, sync: false }   # this site's own address, like https://thus.example
+      # ---- optional
+      - { key: SOLANA_RPC_URLS, sync: false }   # more RPC endpoints, separated by commas
+      - { key: PINATA_JWT, sync: false }        # a secret: pins pictures and metadata to IPFS
+      - { key: THUS_CREATOR_SIDE_BPS, sync: false }
+      - { key: THUS_OPEN_CAP_SOL, sync: false }
+      - { key: THUS_GRAD_CAP_SOL, sync: false }
+      - { key: THUS_RAISE_FEE_PCT, sync: false }
+      # Links for the footer (https only).
+      - { key: THUS_LINK_X, sync: false }
+      - { key: THUS_LINK_TELEGRAM, sync: false }
+      - { key: THUS_LINK_GITHUB, sync: false }

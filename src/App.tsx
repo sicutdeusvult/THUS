@@ -1,0 +1,48 @@
+import { Link, Route, Routes } from 'react-router-dom'
+import { ConfigProvider, WalletProvider } from './lib/app'
+import { Shell } from './components/Shell'
+import { Dots } from './components/Dots'
+import { Home } from './pages/Home'
+import { Launch } from './pages/Launch'
+import { Coins } from './pages/Coins'
+import { Coin } from './pages/Coin'
+import { Proofs, Source } from './pages/Proofs'
+import { Docs } from './pages/Docs'
+import { Fees } from './pages/Fees'
+
+function NotFound() {
+  return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Go home</Link></div></div>
+}
+
+/** What stands in for the site until the server has said how it is set up, and when it does not answer at all. */
+function Waiting({ error, retry }: { error: string | null; retry: () => void }) {
+  return (
+    <div className="app" style={{ alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', gap: 18 }}>
+      <Dots size={96} stated proven={error ? 0 : 1} thus={false} label="THUS" />
+      {error ? <><p className="h3" role="alert">THUS could not reach its server.</p><p className="muted">{error}</p><button type="button" className="btn btn-primary" onClick={retry}>Try again</button></> : <p className="muted" role="status">Loading…</p>}
+    </div>
+  )
+}
+
+export function App() {
+  return (
+    <ConfigProvider fallback={(error, retry) => <Waiting error={error} retry={retry} />}>
+      <WalletProvider>
+        <Shell>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/launch" element={<Launch />} />
+            <Route path="/coins" element={<Coins />} />
+            <Route path="/coin/:id" element={<Coin />} />
+            <Route path="/proofs" element={<Proofs />} />
+            <Route path="/proofs/source/*" element={<Source />} />
+            <Route path="/fees" element={<Fees />} />
+            <Route path="/docs" element={<Docs />} />
+            <Route path="/docs/:slug" element={<Docs />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Shell>
+      </WalletProvider>
+    </ConfigProvider>
+  )
+}

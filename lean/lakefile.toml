@@ -1,0 +1,9 @@
+name = "thus"
+defaultTargets = ["Thus", "thus-kernel"]
+
+[[lean_lib]]
+name = "Thus"
+
+[[lean_exe]]
+name = "thus-kernel"
+root = "Main"

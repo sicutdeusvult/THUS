@@ -1,0 +1,52 @@
+{
+  "name": "thus-launchpad",
+  "private": true,
+  "version": "0.2.0",
+  "description": "THUS: a launchpad where every rule is a Lean theorem, and a launch Lean has checked becomes a coin on Solana. Stated. Proven. Thus, launched.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -b && vite build",
+    "start": "node server.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "check": "tsc -b --pretty false && node --check server.mjs && node scripts/lean-check.mjs && npm test",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "lean:lint": "node scripts/lean-check.mjs",
+    "lean:build": "node scripts/lean-check.mjs --build",
+    "lean:verify": "node scripts/lean-check.mjs --verify",
+    "lean:shields": "node scripts/shield-menu.mjs",
+    "chain:fixture": "node scripts/chain-fixture.mjs",
+    "test:chain": "node --test \"tests/chain-*.test.mjs\"",
+    "chain:doctor": "node scripts/chain-doctor.mjs",
+    "rehearse": "node scripts/rehearse.mjs",
+    "fees:claim": "node scripts/claim-fees.mjs",
+    "configs:create": "node scripts/create-configs.mjs",
+    "keypair": "node scripts/new-keypair.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.2.6",
+    "@fontsource-variable/jetbrains-mono": "^5.2.6",
+    "@fontsource/noto-sans-math": "^5.3.1",
+    "@meteora-ag/cp-amm-sdk": "1.4.8",
+    "@meteora-ag/dynamic-bonding-curve-sdk": "2.0.0",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "@wallet-standard/app": "1.1.1",
+    "bn.js": "5.2.5",
+    "bs58": "6.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}

@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// THUS · the server.
+//
+// One process: the API under /api and the built site (dist/) for everything else.
+//
+//   GET  /api/health                       is it up
+//   GET  /api/config                       the mode, the menus as the Lean files state them, which kernel answers, the links
+//   POST /api/check                        a launch, checked: stated well or not, its plan, what a trade pays, its certificate
+//   GET  /api/coins                        the launches, newest first (?q= searches name and ticker)
+//   GET  /api/coins/<id>                   one launch with everything that was checked
+//   GET  /api/coins/<id>/certificate.lean  its certificate, a Lean file anyone can hand to Lean
+//   GET  /api/proofs                       the modules, their theorems and the promises, with what Lean said of each
+//   GET  /api/proofs/source?file=          one Lean source
+//
+// THUS_CHAIN decides what a launch is.
+//
+//   preview (the default)   a launch is checked for real and listed, and nothing is sent to a chain:
+//   POST /api/coins                        a launch: checked, and listed only if the check passes
+//
+//   mainnet or devnet       a launch is a coin on Solana, in a pool of Meteora's Dynamic Bonding Curve program (server/chain/):
+//   POST /api/upload/image                 a coin's picture, as the bytes of the file
+//   POST /api/launch/prepare               a launch, checked by Lean and built as a transaction for the creator's wallet to sign
+//   GET  /api/launch/<id>                  what became of it
+//   GET  /api/coins/<id>/state             the pool right now: the curve, the fee this block pays, what waits to be claimed
+//   GET  /api/coins/<id>/onchain           the pool's config and the coin's mint, read again and set next to Lean's plan
+//   GET  /api/coins/<id>/wallet?owner=     what a wallet holds of it and can claim
+//   POST /api/trade/quote                  what a buy or a sell would give
+//   POST /api/trade/prepare                a trade, built for a wallet to sign
+//   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet
+//   POST /api/graduate/prepare             the next step of a graduation, for any wallet
+//   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
+//   POST /api/tx/submit                    what the wallet signed, sent and confirmed. Only a transaction this server built is sent.
+//   GET  /api/fees                         what waits for the platform's fee wallet, coin by coin
+//   GET  /api/configs                      the pool configs THUS has made (for indexers)
+//   GET  /api/meta/<id>.json, /media/<id>  a coin's metadata file and picture, when this server is what its record on chain points at
+//
+// The server holds no private key in either mode.
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { json, send, fail, readJson, readBytes, clientOf, rateLimiter, serveSite } from './server/http.mjs';
+import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck } from './server/kernel.mjs';
+import { proofsViewCached, proofSource } from './server/proofs.mjs';
+import { openStore, isWallet, newId, row } from './server/store.mjs';
+import { createChain, chainConfig } from './server/chain/engine.mjs';
+import { MAX_IMAGE } from './server/chain/meta.mjs';
+import { rpcDown } from './server/chain/rpc.mjs';
+
+const truthy = v => /^(1|true|yes|on)$/i.test(String(v || '').trim());
+const link = v => { const s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : ''; };
+
+export function readConfig(env = process.env, menu = readMenu()) {
+  const sideText = String(env.THUS_CREATOR_SIDE_BPS ?? '').trim(); const side = sideText === '' ? NaN : Number(sideText); /* a setting left empty is a setting not made */
+  const creatorSideBps = Number.isInteger(side) && side >= 0 && side <= 10000 ? side : menu.creatorSideDefault;
+  return {
+    port: Number(env.PORT || 8788), dataDir: String(env.THUS_DATA_DIR || '').trim() || path.join(ROOT, 'data'), siteDir: path.join(ROOT, 'dist'),
+    samples: truthy(env.THUS_SAMPLES), requireKernel: truthy(env.THUS_REQUIRE_KERNEL), leanCheck: truthy(env.THUS_LEAN_CHECK), creatorSideBps,
+    links: { x: link(env.THUS_LINK_X), github: link(env.THUS_LINK_GITHUB), telegram: link(env.THUS_LINK_TELEGRAM) },
+  };
+}
+
+/** The sample launches a demo shows: real checks of made-up coins, marked as samples and never written to the list. */
+export const SAMPLE_SPECS = [
+  { name: 'Sample Coin', ticker: 'SMPL', tax: 100, shield: 20, guard: 200, shares: [8000, 2000], description: 'A sample launch with a Shield, a Guard and two wallets.' },
+  { name: 'Example Cat', ticker: 'EXCT', tax: 200, shield: 0, guard: 100, shares: [1], description: 'A sample launch with Block 0 alone and a 1% Guard.' },
+  { name: 'Demo Dog', ticker: 'DEMO', tax: 300, shield: 30, guard: 0, shares: [5, 3, 2], description: 'A sample launch with a 30 minute Shield and three wallets.' },
+  { name: 'Mock Owl', ticker: 'MOWL', tax: 50, shield: 10, guard: 500, shares: [1, 1], description: 'A sample launch at a 0.5% tax, split evenly.' },
+];
+
+const clean = (s, max) => [...String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, max).join('');
+const OPEN = { 'Access-Control-Allow-Origin': '*' }; /* a coin's metadata and picture are read by wallets and explorers from their own pages */
+
+/** `chainOptions` is for tests: a connection to hand the chain engine instead of the one the environment names. With `waitForChain`
+ *  false the app is handed back before the chain has answered (`started` is the promise of its first look): the process listens at
+ *  once, so that an RPC endpoint that is slow or down never keeps the site itself from coming up. */
+export async function createApp({ env = process.env, store = null, chainOptions = {}, waitForChain = true } = {}) {
+  const menu = readMenu(); const config = readConfig(env, menu); const coins = store || openStore({ dir: config.dataDir });
+  const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, ...chainOptions });
+  const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
+  const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
+  let rpcNoted = 0;
+  const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
+  const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600) };
+  const within = (name, req, words) => { if (!limits[name](clientOf(req))) throw fail(`too many ${words}, wait a minute`, 429); };
+  const checked = body => (chain ? chain.checkLaunch(cleanSpec(body, menu)) : check({ ...cleanSpec(body, menu), creatorSide: config.creatorSideBps }, { menu, env }));
+  const coinOf = (result, { description = '', creator = '', wallets = [], sample = false, createdAt = new Date().toISOString(), lean = null } = {}) => ({
+    id: newId(result.launch.ticker), name: result.launch.name, ticker: result.launch.ticker, description, creator, createdAt, mode: 'preview', ...(sample ? { sample: true } : {}),
+    launch: result.launch, wallets, plan: result.plan, preview: result.preview, certificate: result.certificate,
+    kernel: { backend: result.backend, name: result.kernel.name, version: result.kernel.version, lean: result.kernel.lean, sha256: result.kernelSha256 || null }, lean,
+  });
+  if (config.samples && !chain) { /* samples are made-up coins: a server that launches on chain shows none */
+    const list = []; let age = 0;
+    for (const s of SAMPLE_SPECS) { const r = await checked(s); if (r.ok) list.push(coinOf(r, { description: s.description, wallets: s.shares.map(() => ''), sample: true, createdAt: new Date(Date.now() - (age += 47) * 60_000).toISOString() })); }
+    coins.setSamples(list);
+  }
+  const onChain = () => { if (!chain) throw fail('this server is a preview: nothing here is on a chain', 404); return chain; };
+
+  const routes = async (req, res, url) => {
+    const p = url.pathname; const method = req.method || 'GET';
+    if (p === '/api/health') return json(res, 200, { ok: true, mode, ...(chain ? { chain: chain.status.ready } : {}) });
+    if (p === '/api/config' && method === 'GET') {
+      const proofs = proofsViewCached();
+      return json(res, 200, { name: 'THUS', mode, menu, creatorSideBps, kernel: kernelStatus({ env }), leanCheck: config.leanCheck,
+        proofs: { checked: proofs.checked, problem: proofs.problem, counts: proofs.counts }, links: config.links, samples: config.samples && !chain, chain: chain ? chain.info() : null });
+    }
+    if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return json(res, 200, await checked(await readJson(req))); }
+    if (p === '/api/coins' && method === 'GET') {
+      const list = coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60 });
+      if (chain && list.coins.some(c => c.mint)) { const now = await chain.progress({ wait: 1200 }).catch(() => ({})); list.coins = list.coins.map(c => (now[c.id] ? { ...c, phase: now[c.id].phase, progress: now[c.id].progress } : c)); } /* the list never waits long for the chain: it shows the last reading */
+      return json(res, 200, list);
+    }
+    if (p === '/api/coins' && method === 'POST') {
+      if (chain) throw fail('this server launches on chain: a launch is prepared, signed in the wallet and sent (POST /api/launch/prepare)', 409);
+      within('launch', req, 'launches');
+      const body = await readJson(req); const result = await checked(body);
+      if (!result.ok) return json(res, 422, { error: 'the launch is not stated well', check: result });
+      if (config.requireKernel && result.backend !== 'lean') throw fail('the Lean kernel is not running on this server, so nothing can be launched', 503);
+      const given = Array.isArray(body.shares) ? body.shares : []; const wallets = result.launch.shares.map((_, i) => String((typeof given[i] === 'object' && given[i] !== null ? given[i].wallet : '') || '').trim());
+      for (const w of wallets) if (w && !isWallet(w)) throw fail(`${w.slice(0, 12)} is not a Solana address`);
+      const named = wallets.filter(Boolean); if (new Set(named).size !== named.length) throw fail('a wallet is on the list twice');
+      const creator = String(body.creator || '').trim(); if (creator && !isWallet(creator)) throw fail('the creator is not a Solana address');
+      const lean = config.leanCheck ? await leanCheck(result.certificate, { env }) : null;
+      if (lean && !lean.checked && config.requireKernel) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422);
+      return json(res, 201, coins.add(coinOf(result, { description: clean(body.description, 280), creator, wallets, lean })));
+    }
+    const m = p.match(/^\/api\/coins\/([a-z0-9-]{3,40})(\/certificate\.lean|\/state|\/onchain|\/wallet)?$/);
+    if (m && method === 'GET') {
+      const coin = coins.get(m[1]); if (!coin) throw fail('no such launch', 404);
+      if (m[2] === '/certificate.lean') return send(res, 200, coin.certificate, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${coin.ticker}.lean"`, 'Cache-Control': 'no-store', ...OPEN });
+      if (m[2]) { within('read', req, 'requests'); const c = onChain();
+        if (m[2] === '/state') return json(res, 200, await c.state(coin.id));
+        if (m[2] === '/onchain') return json(res, 200, await c.onchain(coin.id));
+        return json(res, 200, await c.walletView(coin.id, url.searchParams.get('owner') || '')); }
+      return json(res, 200, coin);
+    }
+    if (p === '/api/proofs' && method === 'GET') return json(res, 200, proofsViewCached());
+    if (p === '/api/proofs/source' && method === 'GET') { const s = proofSource(url.searchParams.get('file') || ''); if (!s) throw fail('no such file', 404); return json(res, 200, s); }
+
+    /* ------------------------------------------------------------ on chain */
+    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); const saved = await c.media.saveImage(await readBytes(req, MAX_IMAGE)); return json(res, 201, { id: saved.id, url: saved.local }); }
+    if (p === '/api/launch/prepare' && method === 'POST') {
+      const c = onChain(); within('launch', req, 'launches'); const body = await readJson(req);
+      try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body)); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
+    }
+    const lm = p.match(/^\/api\/launch\/([0-9a-f]{24})$/); if (lm && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().launchStatus(lm[1])); }
+    if (p === '/api/trade/quote' && method === 'POST') { const c = onChain(); within('quote', req, 'quotes'); return json(res, 200, await c.quote(await readJson(req))); }
+    if (p === '/api/trade/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareTrade(await readJson(req))); }
+    if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareClaim(await readJson(req))); }
+    if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareGraduate(await readJson(req))); }
+    if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return json(res, 200, await c.prepareConfig(await readJson(req))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
+    if (p === '/api/tx/submit' && method === 'POST') {
+      const c = onChain(); within('submit', req, 'requests'); const body = await readJson(req);
+      try { const r = await c.submit(body.id, body.signedTransaction); return json(res, r.kind === 'launch' && r.coin ? 201 : 200, r); }
+      catch (e) { if (e.statusCode === 504 && e.signature) return json(res, 504, { error: e.message, signature: e.signature, landed: null }); throw e; }
+    }
+    if (p === '/api/fees' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, await onChain().feesOverview()); }
+    if (p === '/api/configs' && method === 'GET') return json(res, 200, { cluster: mode, program: onChain().info().program, feeWallet: chain.cfg.feeWallet, configs: chain.configs() });
+    const mm = p.match(/^\/api\/meta\/([0-9a-f]{40})\.json$/);
+    if (mm && method === 'GET') { const bytes = onChain().media.readMetadata(mm[1]); if (!bytes) throw fail('no such file', 404); return send(res, 200, bytes, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
+    throw fail('no such route', 404);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    let url; try { url = new URL(req.url || '/', 'http://localhost'); } catch { return send(res, 400, 'Bad request\n', { 'Content-Type': 'text/plain; charset=utf-8' }); }
+    try {
+      if (url.pathname.startsWith('/api/')) return await routes(req, res, url);
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed\n', { 'Content-Type': 'text/plain; charset=utf-8' });
+      const pic = chain && url.pathname.match(/^\/media\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/);
+      if (pic) { const image = chain.media.readImage(pic[1]); if (!image) return send(res, 404, 'Not found\n', { 'Content-Type': 'text/plain; charset=utf-8' }); return send(res, 200, req.method === 'HEAD' ? '' : image.bytes, { 'Content-Type': image.mime, 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
+      return serveSite(req, res, config.siteDir, url.pathname);
+    } catch (e) {
+      /* an RPC endpoint that cannot be used is not a fault of this server: it is said in words (503), and noted in the log once a while, by host only */
+      if (rpcDown(e)) { if (Date.now() - rpcNoted > 30_000) { rpcNoted = Date.now(); console.error(`[thus] the chain cannot be reached: ${String(e?.message || e).match(/the RPC node .*|no RPC node answered/)?.[0].slice(0, 160)}`); } if (!res.headersSent) json(res, 503, { error: 'the chain cannot be reached right now: try again in a moment' }); return; }
+      const status = Number(e?.statusCode) || 500; if (status >= 500 && status !== 503 && status !== 504) console.error(`[thus] ${req.method} ${url.pathname}: ${e?.stack || e}`);
+      if (!res.headersSent) json(res, status, { error: status >= 500 && !e?.statusCode ? 'something went wrong on the server' : String(e?.message || e) }, status === 413 ? { Connection: 'close' } : {});
+    }
+  });
+  server.on('close', () => chain?.stop());
+  return { server, config, coins, chain, mode, started };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file: the environment is what it is. What is set already is never replaced by the file. */ }
+  let app; try { app = await createApp({ waitForChain: false }); } catch (e) { console.error(String(e?.message || e)); process.exit(1); }
+  const { server, config, chain, mode } = app; const k = kernelStatus(); const proofs = proofsViewCached();
+  if (chain && k.backend !== 'lean') { console.error('THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. Run: npm run lean:build'); process.exit(1); }
+  server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `THUS cannot start: port ${config.port} is in use. Stop what holds it, or set PORT to another.` : `THUS cannot start: ${e.message}`); process.exit(1); });
+  server.listen(config.port, () => {
+    console.log(`THUS is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);
+    /* the chain is looked at while the server already answers: what it found is said when it is known */
+    if (chain) app.started.then(() => console.log(chain.status.ready ? `chain: ${mode} through ${chain.rpcHosts.join(', ')}. Fees to ${chain.cfg.feeWallet}. Coins open at ${chain.cfg.openCap / 1e9} SOL and graduate at ${chain.cfg.gradCap / 1e9} SOL.` : `chain: NOT READY: ${chain.status.problem}. Launches are refused until it is; the server asks again by itself.`));
+    console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with Lean ${k.lean}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. Run: npm run lean:build${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
+    console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by Lean on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
+  });
+}
+export { chainConfig, row };

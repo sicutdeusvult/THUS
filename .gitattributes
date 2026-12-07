@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Text is kept with LF line endings on every machine, so a Lean source has the same bytes on Windows as on the server that checked it.
+* text=auto eol=lf
+# The kernel program and the fonts are binary: never converted, never diffed.
+lean/bin/** binary
+*.woff2 binary
+*.png binary

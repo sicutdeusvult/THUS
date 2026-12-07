@@ -1,0 +1,403 @@
+{
+  "version": 1,
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "lean": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+  "checkedAt": "2026-12-06T21:42:36.744Z",
+  "sources": {
+    "Main.lean": "94aa9d5ceb965fd75f38c4658df4491fe00d1a2a05229e4ae39c8e89f86d4444",
+    "Thus.lean": "c9b1819357bd5883926387bd9412bb65b54f4656a97ea47b725c3dc719453b15",
+    "Thus/Basic.lean": "98dc76779746e0a4c61f14e5b0442a8f2790f6247338a4492bdb5ae452f51afd",
+    "Thus/Block0.lean": "13d2b39ac3a543cefc891f4cc14794f3426807b3e27d41e355847b2f4ddf50a3",
+    "Thus/Fee.lean": "a6f2be9329054dc6734380291e8682e5191e51426326aceae7f1dff6a8df66a6",
+    "Thus/Graduation.lean": "ae48bb631f3ee301b2960ac7b694a8a2fd3ec035d7e9e658aff86aa1a7771ff5",
+    "Thus/Guard.lean": "6bd725454b6c2d1e8b5ee4a95cff66156522a7d05e1567ae3edb7627036192e8",
+    "Thus/Launch.lean": "8ae9687ed78ebc258b4e7151f95b641fb8f990997ab51aefa61645729f25cb6c",
+    "Thus/Schedule.lean": "c6fd538cc262e14b81207cc2a44cbe125ab08df3f46314dca05c6e7ba77d79cd",
+    "Thus/Shares.lean": "ec268aa2fca3f1cab0683159ad7e1a86f6094255cb8ce966347695df6aa7bd10",
+    "Thus/Shield.lean": "558b20daed9be81b44f0c07ca8fa15ff48c3a13ae3ea40be6699b33023d12fa9",
+    "Thus/Vault.lean": "5639423650b300eafea8f27061e21d83dd63ecb28dbbf80a9d81bd3e9ae1b85e"
+  },
+  "theorems": {
+    "Thus.Block0.buyer_keeps_at_most_12": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Block0.buyer_pays_at_least_8448": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Block0.creation_block_pays_88": [],
+    "Thus.Block0.creation_block_pays_most": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Block0.later_blocks_pay_the_tax": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.net_add_total": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.ofNumerator_le_amount": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.parts_sum": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.protocolAll_eq": [],
+    "Thus.Fee.protocol_side": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.referral_at_most_four_percent": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.referral_eq": [],
+    "Thus.Fee.total_eq_ofNumerator": [
+      "propext"
+    ],
+    "Thus.Fee.total_is_ceiling": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.total_le_amount": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.total_mono_amount": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.total_mono_bps": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.total_rounds_up_under_one": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.trading_at_least_four_fifths": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Fee.trading_eq": [],
+    "Thus.Graduation.no_fee_takes_nothing": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Graduation.parts_are_the_raise": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Graduation.pool_part_le_raise": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Graduation.raise_fee_is_capped": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.allowed_buy_is_within_cap": [],
+    "Thus.Guard.buy_allowed_iff": [],
+    "Thus.Guard.buy_elsewhere_refused": [],
+    "Thus.Guard.cap_is_share_of_supply": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.cap_le_supply": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.no_wallet_over_cap": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.run_safe": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.safe_stays_safe": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.sell_always_allowed": [],
+    "Thus.Guard.step_safe": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Guard.wallet_to_wallet_refused": [],
+    "Thus.Schedule.block0_first_period": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.block0_later_periods": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.expAt_le_cliff": [
+      "propext"
+    ],
+    "Thus.Schedule.falls_of_steps": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.linearAt_antitone": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.mulQ64_le": [
+      "propext"
+    ],
+    "Thus.Schedule.never_above_peak": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.only_falls_exponential": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.only_falls_linear": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.powLoop_le": [
+      "propext"
+    ],
+    "Thus.Schedule.powQ64_le": [
+      "propext"
+    ],
+    "Thus.Schedule.starts_at_peak": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Schedule.stays_after_last_period": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.creator_side_le_claim": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.last_payout_takes_the_rounding": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.last_share_takes_the_rounding": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.payout_is_share_rounded_down": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.payouts_are_the_creator_side": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.share_is_weight_rounded_down": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.shares_sum_to_whole": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shares.sides_are_the_claim": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shield.every_shield_ends_at_its_tax": [],
+    "Thus.Shield.every_shield_has_a_reduction": [],
+    "Thus.Shield.every_shield_has_minutes": [],
+    "Thus.Shield.every_shield_only_falls": [],
+    "Thus.Shield.every_shield_starts_at_88": [],
+    "Thus.Shield.find_is_on_the_menu": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Shield.the_whole_menu": [],
+    "Thus.Vault.act_good": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.always_in_order": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.always_solvent": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.deposit_good": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.deposit_never_lowers": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.dust_under_count": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.entitled_le": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.entitled_mono": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.entitled_within_one": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.fresh_good": [],
+    "Thus.Vault.order_does_not_matter": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.others_untouched": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.owed_le_balance": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.owed_sum_le_balance": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.paid_in_full": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.paid_twice_pays_nothing": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.pay_good": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.pay_paid_other": [],
+    "Thus.Vault.pay_paid_self": [],
+    "Thus.Vault.received_deposit": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.received_pay": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.Vault.run_good": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.every_choice_has_a_shield": [],
+    "Thus.floor_sum_gt": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.floor_sum_le": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.floor_sum_le_whole": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.guard_in_range": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.lastTakesRest_front": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.lastTakesRest_last": [],
+    "Thus.lastTakesRest_last_ge": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.lastTakesRest_last_lt": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.lastTakesRest_sum": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.le_of_mul_le_mul": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.le_sumTo": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.plan_cliff": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.plan_of_none": [
+      "propext"
+    ],
+    "Thus.plan_of_some": [
+      "propext"
+    ],
+    "Thus.plan_pool": [
+      "propext"
+    ],
+    "Thus.shield_minutes": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.sumTo_congr": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.sumTo_const_zero": [],
+    "Thus.sumTo_le_succ": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.sumTo_sub": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.sumTo_update": [
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.tax_in_range": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.thus": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "Thus.thus_onchain": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ]
+  },
+  "kernel": {
+    "linux-x64": {
+      "sha256": "62ce5d7c1bc58808c1e42b41df28f61ac4709f64c49e62d44d600bdfe058bc1e",
+      "bytes": 3824400,
+      "sources": "5db99df4db4a8dbb3dc80301f32bb02ab300f92621e11305c6ae96009db1a337"
+    }
+  }
+}

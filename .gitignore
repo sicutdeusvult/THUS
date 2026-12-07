@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+.env
+*.tsbuildinfo
+.cache/
+# keypair files are wallets: never in the repository
+keys/
+*keypair*.json
+devnet*.json
+fee-wallet*.json
+payer*.json

@@ -1,0 +1,62 @@
+// The way to Solana: one RPC endpoint or several, tried in order of health.
+//
+//   SOLANA_RPC_URL=https://…          the endpoint (keep its key out of the repository: it is only ever read from the environment)
+//   SOLANA_RPC_URLS=https://…,https://…   more of them, used when the first answers 429, a gateway error, or not at all
+//   SOLANA_RPC_TIMEOUT_MS=10000       a call that takes longer moves to the next endpoint
+//
+// An endpoint that fails rests and the call moves on: briefly after an answer that says "not now" (a 429, a gateway error), longer after
+// no answer at all. While every endpoint rests for more than a moment, a call is refused at once instead of waiting: a site whose RPC
+// endpoint is down then says so in milliseconds, and one call every few seconds finds out whether it is back. web3.js' own retry loop
+// stays off, so this is the only backoff. Nothing here logs a URL: an endpoint is named by its host, since the rest is usually a key.
+import { Connection } from '@solana/web3.js';
+
+/** What a node of each cluster answers to getGenesisHash. */
+export const GENESIS = { mainnet: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG', testnet: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY' };
+export const clusterOfGenesis = hash => Object.entries(GENESIS).find(([, h]) => h === hash)?.[0] || 'unknown';
+
+const hostOf = u => { try { return new URL(u).host; } catch { return 'rpc'; } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** The longest a call waits for a resting endpoint to wake, in milliseconds. A longer rest is not waited out: the call is refused. */
+const WAIT_AT_MOST = 2000;
+/** Whether an error, however it was wrapped on the way up, says that no RPC endpoint could be used. */
+export const rpcDown = e => /the RPC node \S+ (could not be reached|did not answer|is not answering|answered \d+|refused the key)|no RPC node answered/.test(String(e?.message || e || ''));
+
+/** The endpoints the environment names, in order, each once. */
+export function rpcUrls(env = process.env) {
+  const all = [String(env.SOLANA_RPC_URL || ''), ...String(env.SOLANA_RPC_URLS || '').split(/[\s,]+/)].map(s => s.trim()).filter(s => /^https?:\/\/[^\s]+$/i.test(s));
+  return [...new Set(all)];
+}
+
+/** A web3.js Connection over the endpoints, with failover. `fetchImpl` is the network (tests hand in their own). */
+export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch } = {}) {
+  if (!urls?.length) throw new Error('SOLANA_RPC_URL is not set');
+  const eps = urls.map(url => ({ url, host: hostOf(url), coolUntil: 0, fails: 0, calls: 0, errors: 0, limited: 0 }));
+  /* how long an endpoint rests grows with each failure in a row, up to `most` */
+  const cool = (e, most, step = 1500) => { e.fails++; e.coolUntil = Date.now() + Math.min(most, step * e.fails); };
+  /* the first endpoint that is not resting; when all rest, the one that wakes soonest */
+  const pick = now => eps.find(e => e.coolUntil <= now) || [...eps].sort((a, b) => a.coolUntil - b.coolUntil)[0];
+  async function rpcFetch(_url, init) {
+    let last; const tries = Math.max(3, eps.length * 2);
+    for (let attempt = 0; attempt < tries; attempt++) {
+      const e = pick(Date.now()); const rest = e.coolUntil - Date.now();
+      /* all of them rest: a short rest is waited out, a long one is not */
+      if (rest > 0) { if (rest > WAIT_AT_MOST) { last ||= new Error(`the RPC node ${e.host} is not answering`); break; } await sleep(rest); }
+      const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(e.url, { ...init, signal: ac.signal }); e.calls++;
+        if ([429, 502, 503, 504].includes(res.status)) { e.limited++; cool(e, 15_000); last = new Error(`the RPC node ${e.host} answered ${res.status}`); continue; }
+        if (res.status === 401 || res.status === 403) { e.errors++; cool(e, 60_000); last = new Error(`the RPC node ${e.host} refused the key (${res.status})`); continue; }
+        e.fails = 0; return res;
+      } catch (err) {
+        e.errors++; const silent = err?.name === 'AbortError'; /* it took the whole timeout and said nothing: it rests longer than one that refused at once */
+        cool(e, silent ? 30_000 : 15_000, silent ? 5000 : 1500); last = new Error(silent ? `the RPC node ${e.host} did not answer in ${timeoutMs} ms` : `the RPC node ${e.host} could not be reached`);
+      } finally { clearTimeout(timer); }
+    }
+    throw Object.assign(last || new Error('no RPC node answered'), { statusCode: 503 });
+  }
+  const connection = new Connection(eps[0].url, { commitment: 'confirmed', fetch: rpcFetch, disableRetryOnRateLimit: true });
+  return { connection, hosts: eps.map(e => e.host), stats: () => eps.map(e => ({ host: e.host, calls: e.calls, errors: e.errors, limited: e.limited, resting: e.coolUntil > Date.now() })) };
+}
+
+/** Which cluster a connection is on, by its genesis hash. */
+export async function clusterOf(connection) { return clusterOfGenesis(await connection.getGenesisHash()); }

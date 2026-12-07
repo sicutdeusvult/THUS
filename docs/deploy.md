@@ -1,0 +1,142 @@
+# Deploy
+
+How to put THUS on chain: first on devnet, where the SOL is free, then on mainnet. The steps are the same on both. Only the settings differ.
+
+## What you need
+
+- **A host** that runs Node 22 and keeps a disk: the list of coins lives in a folder. `render.yaml` describes one on Render.
+- **An RPC endpoint** of the cluster. On devnet the public one will do for a rehearsal. On mainnet use a paid one (Helius, QuickNode, Triton and others): the public mainnet endpoint refuses most of what a launchpad asks.
+- **A fee wallet.** The wallet that claims the platform's side of the fees. THUS needs its address, never its key. A hardware wallet is fine.
+- **The site's own address**, with https. A coin's record on chain points at it, unless you pin to IPFS.
+- Optional: **a Pinata key**, so that a coin's picture and metadata file are pinned to IPFS and do not depend on your server staying up.
+
+The server holds no private key, and nothing in these steps asks you to give it one.
+
+## Settings
+
+Copy `.env.example` to `.env` and fill it in. The server reads `.env` when it starts. On a host, set the same names in the host's own settings instead.
+
+| Setting | What it is |
+|---|---|
+| `THUS_CHAIN` | `devnet` or `mainnet`. Unset, the server is a preview and nothing goes on chain |
+| `SOLANA_RPC_URL` | The RPC endpoint. It usually carries a key: keep it out of git |
+| `SOLANA_RPC_URLS` | More endpoints, separated by commas, used when the first one fails |
+| `THUS_FEE_WALLET` | The address of the fee wallet |
+| `THUS_PUBLIC_URL` | The site's address, like `https://thus.example`. No path, at most 64 characters |
+| `THUS_CREATOR_SIDE_BPS` | The creator's part of the fees, in basis points. 8000 if unset. A whole percent on chain |
+| `THUS_OPEN_CAP_SOL`, `THUS_GRAD_CAP_SOL` | What the whole supply is worth where a curve opens and where a coin graduates, in SOL. 50 and 450 if unset |
+| `THUS_RAISE_FEE_PCT` | The platform's part of the raise at graduation, in percent, 0 to 50. 0 if unset |
+| `THUS_PRIORITY_FEE_MICROLAMPORTS` | What a compute unit pays for priority. 100000 if unset |
+| `THUS_CASHBACK` | `0` stops naming the trader's own account for Meteora's referral part |
+| `PINATA_JWT` | A Pinata key. Set, a coin's picture and metadata file are pinned to IPFS when its launch is built |
+| `THUS_MEDIA_MAX_MB` | How much room pictures and metadata files may take on the disk. 600 if unset |
+| `THUS_LEAN_CHECK` | `1` also hands every certificate to Lean itself before a launch. Needs Lean on the server |
+| `THUS_DATA_DIR` | Where the coins, the pool configs and the pictures are kept. On a host, a disk that survives a deploy |
+
+The curve is stated in SOL, not in dollars: THUS reads no price. 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
+
+A curve from 50 to 450 SOL raises 112.5 SOL before it graduates. Keep what a curve raises at 10 SOL or more: on mainnet Meteora's keeper graduates only those by itself, and a smaller one waits until someone presses the button on the coin's page. The doctor says what your numbers raise.
+
+## 1. Ask the doctor
+
+```sh
+npm run chain:doctor
+```
+
+It reads your settings and looks at the cluster: the kernel program, the proofs, the RPC endpoint, Meteora's programs, the fee wallet. It sends nothing.
+
+With the address of a wallet that holds about 0.05 SOL on that cluster, it goes one step further: it builds two real launches and has the cluster's own node run them without sending them. That is the best answer there is, short of launching, to whether the program on that cluster takes a launch as THUS builds it. No key is involved: the node is asked to run the transactions unsigned.
+
+```sh
+npm run chain:doctor -- --payer <an address with 0.05 SOL>
+```
+
+## 2. Rehearse on devnet
+
+Set `THUS_CHAIN=devnet`, `SOLANA_RPC_URL=https://api.devnet.solana.com` and `THUS_PUBLIC_URL=http://localhost:8788`, then:
+
+```sh
+npm run build
+npm start
+```
+
+**In the browser.** Set your wallet to devnet (in Phantom: Settings, Developer Settings, Testnet Mode), get devnet SOL from [faucet.solana.com](https://faucet.solana.com), and launch a coin at http://localhost:8788/launch. Buy, sell, and claim the creator's side on the coin's page.
+
+**From a terminal.** The rehearsal launches two coins and holds what the pool charged to what Lean says, line by line:
+
+```sh
+npm run keypair -- --out devnet.json
+npm run rehearse -- --url http://localhost:8788 --keypair devnet.json
+```
+
+The first command makes a throwaway keypair file and prints its address to fund at the faucet. The second needs about 0.1 devnet SOL. Every line it prints should start with `ok`. A coin with a Shield must be charged 88% on a buy in its first minute, a coin without one must be charged its tax a few seconds after launch, and the creator's side must come out of the pool to the wallet that launched.
+
+To graduate a coin on devnet, buy until its curve is complete and press **Graduate it now** on its page. Meteora's keeper runs on mainnet only.
+
+## 3. Go to mainnet
+
+1. Set `THUS_CHAIN=mainnet`, a paid `SOLANA_RPC_URL`, your real `THUS_PUBLIC_URL` and `THUS_FEE_WALLET`, and deploy.
+2. Run the doctor against mainnet with `--payer` and a funded address of yours. Both dry launches must say `ok`.
+3. Make the pool configs, as the next section says. It is optional, and it makes every launch the small transaction.
+4. Launch one coin yourself, with a small buy, before telling anyone. Read its page: the tag must say "on Solana", and "The pool, next to Lean's plan" must say that all rows agree.
+5. Claim its fees once from [the fees page](/fees) with the fee wallet, so that you have done it before it matters.
+
+The rehearsal script refuses a mainnet server unless you add `--mainnet`, because there it spends real SOL: about 0.07 for the two launches, plus the buys.
+
+## The pool configs
+
+Every set of numbers a coin can launch with has one pool config on chain: a tax and a Shield, with this site's creator's side, curve and raise fee. All coins with those numbers share it. The menu has forty sets.
+
+A launch whose config is on chain creates the coin and its pool and nothing else. That transaction is under 900 bytes and has two signers: the creator, and the coin's own new address. A launch whose config is not there yet brings it along. That one has three signers, can reach 1,203 of the 1,232 bytes a transaction may have, and costs whoever happens to be first about 0.008 SOL more.
+
+So make them beforehand, once:
+
+```sh
+npm run configs:create -- --url https://thus.example --payer <an address> --dry
+npm run configs:create -- --url https://thus.example --keypair payer.json --mainnet
+```
+
+The first line lists what is missing and what it would cost, and sends nothing. The second makes them: about 0.008 SOL each, a third of a SOL for all forty. `--tax 100,200 --shield 0` makes only some. Any wallet can pay. A config belongs to nobody, and it names your fee wallet as the one that claims the platform's side.
+
+It matters for wallets. Phantom's guidance to developers is to let the wallet sign first when a transaction has several signers, and to keep a transaction clear of the size limit. Phantom may also add assertion instructions of its own to a transaction it signs, which changes the message and takes room. THUS follows the first by itself: every transaction is handed to the wallet unsigned, and a coin's new address signs only what the wallet returned. The second is what this step is for.
+
+Changing `THUS_CREATOR_SIDE_BPS`, the caps or the raise fee later makes forty new sets: run the command again then. Coins that exist keep the config they were launched with.
+
+## On Render
+
+`render.yaml` describes a web service with a 1 GB disk at `/data`. Add the settings above under Environment. `SOLANA_RPC_URL` and `PINATA_JWT` are secrets: enter them there, never in the file.
+
+- Build: `npm ci && npm run build`
+- Start: `node server.mjs`
+- Health check: `/api/health`, which also says whether the chain is in reach
+
+The kernel program for Linux is in the package. On chain the server does not start without it, and it never lets the mirror answer for a launch.
+
+## Running it
+
+**The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files). Back it up. The coins themselves are on chain and lose nothing if the folder is lost, but the site would no longer list them.
+
+**A launch that lands is never lost by a restart.** A launch that was sent is written down before it is sent. If the server stops before the chain answers, it asks the chain again when it starts and lists what landed. A launch that was built and not yet sent when the server restarted has to be built again, and the page says so: the key of a coin's new address lives in memory only, for the minute between building and sending.
+
+**Pictures.** A picture is kept when it is uploaded and belongs to a coin once a launch is built with it. Pictures nobody launched with are removed after six hours. The store stops taking pictures at `THUS_MEDIA_MAX_MB`, or earlier when the disk is nearly full, so that the list of coins can always be written. Uploads are limited for each address, and a limit like that only slows a visitor who means harm: if someone fills the store on purpose, put the site behind a proxy that can turn them away.
+
+**When the RPC endpoint is down.** The site keeps answering. Pages, the list and every coin's own page come from the data folder. What needs the chain (a coin's live numbers, a quote, a launch) says at once that the chain cannot be reached, and the server asks again by itself every 20 seconds. A second endpoint in `SOLANA_RPC_URLS` rides out one provider's bad hour. `/api/health` answers 200 either way and says `"chain": false`, so a host does not restart a server whose only trouble is its RPC provider.
+
+**Fees.** The platform's side waits in each pool for the fee wallet. Claim it on the fees page, one click a coin, or all at once from your own machine:
+
+```sh
+npm run fees:claim -- --url https://thus.example --keypair fee-wallet.json --dry
+npm run fees:claim -- --url https://thus.example --keypair fee-wallet.json
+```
+
+The script reads each transaction before it signs, and signs only when the fee wallet pays for it and every instruction belongs to Meteora's programs, the token programs or the compute budget. A claim costs the network fee.
+
+**Indexers.** `/api/configs` lists the pool configs THUS has made, and every one of them names the fee wallet as its fee claimer. Terminals that group launches by config or by fee claimer can use either.
+
+## What has been tested, and what has not
+
+Tested, on Meteora's own builds of its programs running in a local chain: the whole road of a coin through this code, from the launch to the claims on its graduated pool, in the tests and in a browser with a wallet that signs.
+
+Not tested from where this was built: a real cluster. No transaction of this build has been sent to devnet or to mainnet yet, and no wallet app has signed one. Whether the program on a cluster is the same build as the one in the tests is not something this package can know. That is what the doctor's dry launch and the devnet rehearsal are for, and it is why they come before mainnet.
+
+Phantom's guidance to developers also names two things this build does not do yet: the newer v1 transaction format, and an explicit limit on the account data a transaction loads. Both need a real cluster to try.

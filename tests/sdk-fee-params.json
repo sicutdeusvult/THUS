@@ -1,0 +1,358 @@
+{
+ "sdk": "@meteora-ag/dynamic-bonding-curve-sdk@2.0.0",
+ "peakBps": 8800,
+ "exponential": [
+  {
+   "tax": 25,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "4436",
+   "mode": 1
+  },
+  {
+   "tax": 50,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "4037",
+   "mode": 1
+  },
+  {
+   "tax": 100,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "3609",
+   "mode": 1
+  },
+  {
+   "tax": 150,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "3344",
+   "mode": 1
+  },
+  {
+   "tax": 200,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "3150",
+   "mode": 1
+  },
+  {
+   "tax": 250,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "2996",
+   "mode": 1
+  },
+  {
+   "tax": 300,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "2867",
+   "mode": 1
+  },
+  {
+   "tax": 400,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "2658",
+   "mode": 1
+  },
+  {
+   "tax": 500,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "2493",
+   "mode": 1
+  },
+  {
+   "tax": 1000,
+   "minutes": 10,
+   "cliff": "880000000",
+   "periods": 10,
+   "frequency": "60",
+   "reduction": "1954",
+   "mode": 1
+  },
+  {
+   "tax": 25,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "2541",
+   "mode": 1
+  },
+  {
+   "tax": 50,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "2278",
+   "mode": 1
+  },
+  {
+   "tax": 100,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "2005",
+   "mode": 1
+  },
+  {
+   "tax": 150,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1842",
+   "mode": 1
+  },
+  {
+   "tax": 200,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1723",
+   "mode": 1
+  },
+  {
+   "tax": 250,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1631",
+   "mode": 1
+  },
+  {
+   "tax": 300,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1554",
+   "mode": 1
+  },
+  {
+   "tax": 400,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1432",
+   "mode": 1
+  },
+  {
+   "tax": 500,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1335",
+   "mode": 1
+  },
+  {
+   "tax": 1000,
+   "minutes": 20,
+   "cliff": "880000000",
+   "periods": 20,
+   "frequency": "60",
+   "reduction": "1030",
+   "mode": 1
+  },
+  {
+   "tax": 25,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1775",
+   "mode": 1
+  },
+  {
+   "tax": 50,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1583",
+   "mode": 1
+  },
+  {
+   "tax": 100,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1386",
+   "mode": 1
+  },
+  {
+   "tax": 150,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1269",
+   "mode": 1
+  },
+  {
+   "tax": 200,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1185",
+   "mode": 1
+  },
+  {
+   "tax": 250,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1119",
+   "mode": 1
+  },
+  {
+   "tax": 300,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "1065",
+   "mode": 1
+  },
+  {
+   "tax": 400,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "979",
+   "mode": 1
+  },
+  {
+   "tax": 500,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "911",
+   "mode": 1
+  },
+  {
+   "tax": 1000,
+   "minutes": 30,
+   "cliff": "880000000",
+   "periods": 30,
+   "frequency": "60",
+   "reduction": "699",
+   "mode": 1
+  }
+ ],
+ "linear": [
+  {
+   "tax": 25,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "877500000",
+   "mode": 0
+  },
+  {
+   "tax": 50,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "875000000",
+   "mode": 0
+  },
+  {
+   "tax": 100,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "870000000",
+   "mode": 0
+  },
+  {
+   "tax": 150,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "865000000",
+   "mode": 0
+  },
+  {
+   "tax": 200,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "860000000",
+   "mode": 0
+  },
+  {
+   "tax": 250,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "855000000",
+   "mode": 0
+  },
+  {
+   "tax": 300,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "850000000",
+   "mode": 0
+  },
+  {
+   "tax": 400,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "840000000",
+   "mode": 0
+  },
+  {
+   "tax": 500,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "830000000",
+   "mode": 0
+  },
+  {
+   "tax": 1000,
+   "cliff": "880000000",
+   "periods": 1,
+   "frequency": "1",
+   "reduction": "780000000",
+   "mode": 0
+  }
+ ]
+}

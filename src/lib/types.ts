@@ -1,0 +1,91 @@
+// The shapes the server answers in. They follow lean/Main.lean, which is where the answers are made.
+
+export interface ShieldEntry { tax: number; minutes: number; cliff: number; reduction: number }
+export interface Menu {
+  kernel: { name: string; version: string; lean: string | null }
+  block0Bps: number; supply: number; supplyRaw: number; decimals: number
+  taxMenu: number[]; shieldMenu: number[]; guardMenu: number[]; maxWallets: number; creatorSideDefault: number
+  maxRaiseFee: number; openCapDefault: number; gradCapDefault: number; onChain: { maxWallets: number; guardMenu: number[]; creatorSideStep: number }
+  shields: ShieldEntry[]
+}
+export interface LaunchSpec { name: string; ticker: string; tax: number; shield: number; guard: number; shares: number[]; creatorSide: number; openCap: number; gradCap: number; raiseFee: number }
+export interface Plan {
+  linear: boolean; cliff: number; periods: number; frequency: number; reduction: number; slotClock: boolean
+  firstSwapAtMinFee: boolean; guardCap: number; shares: number[]; schedule: number[]
+  creatorFeePct: number; creatorLockedLp: number; platformLockedLp: number; graduatedFee: number; openCap: number; gradCap: number; raiseFee: number; supplyRaw: number
+}
+export interface Trade { numerator: number; fee: number; net: number; protocol: number; referralMost: number; claim: number; creatorSide: number; platformSide: number; payouts: number[] }
+export type ConditionId = 'tax' | 'shield' | 'guard' | 'wallets' | 'weights' | 'everyone' | 'sides' | 'curve' | 'raise'
+export interface Check {
+  ok: boolean; valid: boolean; chain: boolean; onchain: boolean
+  kernel: { name: string; version: string; lean: string | null }
+  backend?: 'lean' | 'mirror' | 'none'; kernelSha256?: string
+  launch: LaunchSpec; problems: string[]; conditions: { id: ConditionId; ok: boolean }[]
+  plan?: Plan; preview?: { amount: number; block0: Trade; settled: Trade }; certificate?: string
+}
+export interface KernelStatus { backend: 'lean' | 'mirror'; version: string; lean: string | null; sha256: string | null; required: boolean }
+export interface ProofCounts { files: number; theorems: number; proven: number; promises: number; promisesProven: number; chainPromises: number; chainPromisesProven: number }
+/** preview: a launch is checked and listed, nothing is sent to a chain. mainnet, devnet: a launch is a coin on Solana. */
+export type Mode = 'preview' | 'mainnet' | 'devnet'
+/** What the server says of the chain it launches on. Amounts are whole lamports. */
+export interface ChainInfo {
+  cluster: 'mainnet' | 'devnet'; ready: boolean; problem: string | null; program: string; quote: 'SOL'; feeWallet: string; publicUrl: string
+  openCap: number; gradCap: number; raiseFee: number; creatorSideBps: number; cashback: boolean; pinned: boolean; leanCheck: boolean
+  explorer: { tx: string; account: string; token: string; suffix: string }
+}
+export interface Config {
+  name: string; mode: Mode; menu: Menu; creatorSideBps: number; kernel: KernelStatus; leanCheck: boolean
+  proofs: { checked: { lean: string; toolchain: string; at: string } | null; problem: string | null; counts: ProofCounts }
+  links: { x: string; github: string; telegram: string }; samples: boolean; chain: ChainInfo | null
+}
+export type Phase = 'curve' | 'complete' | 'graduated'
+export interface CoinRow { id: string; name: string; ticker: string; description: string; creator: string; createdAt: string; mode: Mode; sample: boolean; tax: number; shield: number; guard: number; wallets: number; backend: string
+  mint?: string; image?: string; verified?: boolean; graduated?: boolean; phase?: Phase; progress?: number }
+/** One thing read from the chain, set next to what Lean's plan says it must be. */
+export interface ChainRow { id: string; words: string; want: string; got: string; ok: boolean }
+/** Where a coin is on chain. */
+export interface CoinChain {
+  cluster: 'mainnet' | 'devnet'; program: string; quote: string; mint: string; pool: string; config: string; newConfig: boolean; uri: string; imageUri: string; feeWallet: string
+  signature: string; slot: number; activationPoint: number; slotClock: boolean; threshold: string; verified: boolean; rows: ChainRow[]
+  dammPool?: string; graduatedAt?: string; graduationSignature?: string
+}
+export interface Coin {
+  id: string; name: string; ticker: string; description: string; creator: string; createdAt: string; mode: Mode; sample?: boolean
+  launch: LaunchSpec; wallets: string[]; plan: Plan; preview: { amount: number; block0: Trade; settled: Trade }; certificate: string
+  kernel: { backend: 'lean' | 'mirror' | 'none'; name: string; version: string; lean: string | null; sha256: string | null }
+  lean: { checked: boolean; axioms?: string[]; reason?: string } | null
+  image?: string; links?: { website: string; x: string; telegram: string }; chain?: CoinChain
+}
+/** The fee a coin's schedule holds right now. `nextIn` and `endsIn` count in `unit`. */
+export interface FeeNow { numerator: number; period: number; periods: number; settled: boolean; unit: 'blocks' | 'seconds'; nextIn: number; endsIn: number }
+/** A coin's pool right now. Amounts are whole lamports, as text. */
+export interface CoinState {
+  id: string; phase: Phase; slot: number; time: number; reserve: string; threshold: string; progress: number; marketCap: string; price: number; fee: FeeNow
+  fees: { creator: string; platform: string; trading: string; protocol: string }; pool: string; graduatedAt: string | null
+}
+export interface Quote {
+  phase: Phase; side: 'buy' | 'sell'; amountIn: string; used: string; refund: string; out: string; minOut: string
+  fee: { total: string; trading?: string; protocol?: string; referral?: string; in: 'SOL' }; numerator: number; period?: number; settled?: boolean; partial: boolean; completes: boolean; cashback: string; priceImpact?: number
+}
+/** A transaction the server built, waiting for a wallet's signature. */
+export interface Prepared { txId: string; transaction: string; expiresAt: string; networkFee: number }
+export interface PreparedTrade extends Prepared { quote: Quote }
+export interface PreparedClaim extends Prepared { what: 'curve' | 'raise' | 'pool'; amount: string; more: number; role: 'creator' | 'platform' }
+export type PreparedGraduation = { done: true } | (Prepared & { done: false; step: 'migrate' | 'record' })
+export interface PreparedLaunch {
+  launchId: string; transaction: string; expiresAt: string; id: string; mint: string; pool: string; config: string; newConfig: boolean
+  cost: { rent: number; networkFee: number; total: number }; balance: number; check: Check
+}
+export interface Sent { kind: 'launch' | 'trade' | 'claim' | 'graduate'; signature: string; slot: number; explorer?: string; coin?: Coin | null; step?: string }
+export interface LaunchStatus { status: 'waiting' | 'sent' | 'listed' | 'unknown'; signature?: string | null; mint?: string; pool?: string; coin?: Coin }
+export interface WalletView { owner: string; lamports: string; tokens: string; role: '' | 'creator' | 'platform'; claimable: { curve: string; raise: string; pool: string; total: string } | null }
+export interface OnChain { id: string; at: string; verified: boolean; rows: ChainRow[] }
+export interface FeesView { feeWallet: string; at: string; total: string; coins: { id: string; name: string; ticker: string; image: string; phase: Phase; curve: string; raise: string; pool: string | null; total: string }[] }
+export interface Theorem { name: string; short: string; tag: string; words: string; statement: string; line: number; axioms: string[] | null; proven: boolean }
+export interface ProofModule { id: string; name: string; file: string; summary: string; sha256: string; theorems: Theorem[] }
+export interface Promise_ { id: string; module: string; words: string; statement: string; proven: boolean }
+export interface Proofs {
+  checked: { lean: string; toolchain: string; at: string } | null; problem: string | null; allowedAxioms: string[]
+  kernel: Record<string, { sha256: string; bytes: number }>; counts: ProofCounts; modules: ProofModule[]; promises: Promise_[]; chainPromises: Promise_[]
+}
+export interface Source { file: string; text: string; sha256: string; checked: boolean }

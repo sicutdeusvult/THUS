@@ -1,0 +1,67 @@
+# Command line
+
+## The kernel program
+
+`thus-kernel` reads a launch and answers in JSON.
+
+```sh
+thus-kernel menu       # the menus and constants, as the Lean files state them
+thus-kernel version    # the program's version and the Lean that built it
+thus-kernel check      # reads a launch from standard input
+```
+
+A launch is a few lines of `key value`:
+
+```
+name Sample Coin
+ticker SMPL
+tax 100
+shield 20
+guard 200
+share 8000
+share 2000
+creator_side 8000
+open_cap 50000000000
+grad_cap 450000000000
+raise_fee 0
+chain 0
+amount 1000000000
+```
+
+`amount` is the size of the trade the answer works an example out for, in lamports. `chain 1` asks for a launch that goes on chain as it is: it must then also be `Launch.OnChain`, and its certificate carries the theorems about its pool.
+
+The built program is at `lean/.lake/build/bin/thus-kernel` after a build, and a copy for Linux is shipped in `lean/bin/linux-x64/`.
+
+## npm scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | The server with sample launches, and the site with live reload |
+| `npm run build` | Builds the site into `dist/` |
+| `npm start` | Runs the server |
+| `npm test` | Runs the tests |
+| `npm run check` | Types, the Lean rules and the tests, in one go |
+| `npm run lean:lint` | Checks the Lean files keep the rules. Needs no Lean |
+| `npm run lean:build` | Builds the proofs and the kernel program, writes the manifest. Needs Lean |
+| `npm run lean:verify` | The same build, changing nothing: is the manifest still true? |
+| `npm run chain:doctor` | Is this machine ready to launch on chain? Sends nothing |
+| `npm run keypair -- --out <file>` | Makes a throwaway keypair file for a devnet rehearsal |
+| `npm run rehearse -- --url <site> --keypair <file>` | Two real launches on a running server, held to what Lean says |
+| `npm run configs:create -- --url <site> --keypair <file>` | Makes the pool configs beforehand, so that a launch is the small transaction. `--dry` only lists what is missing |
+| `npm run fees:claim -- --url <site> --keypair <file>` | Claims everything that waits for the fee wallet |
+| `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests (Linux, macOS, WSL) |
+| `npm run test:chain` | The chain tests alone |
+
+## Settings
+
+| Variable | What it does |
+|---|---|
+| `PORT` | The port the server listens on. 8788 if unset |
+| `THUS_DATA_DIR` | Where the list of launches is kept |
+| `THUS_REQUIRE_KERNEL` | `1` refuses launches unless the kernel program checked them |
+| `THUS_LEAN_CHECK` | `1` also hands every certificate to Lean itself. Needs Lean on the server |
+| `THUS_CREATOR_SIDE_BPS` | The creator side of what THUS claims, in basis points. 8000 if unset |
+| `THUS_SAMPLES` | `1` shows four sample launches, marked as samples |
+| `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB` | Links for the footer |
+
+The settings that put a server on chain are on [the deploy page](/docs/deploy).

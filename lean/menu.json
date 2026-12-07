@@ -1,0 +1,229 @@
+{
+ "kernel": {
+  "name": "thus-kernel",
+  "version": "0.2.0",
+  "lean": "4.36.0"
+ },
+ "block0Bps": 8800,
+ "supply": 1000000000,
+ "supplyRaw": 1000000000000000,
+ "decimals": 6,
+ "taxMenu": [
+  25,
+  50,
+  100,
+  150,
+  200,
+  250,
+  300,
+  400,
+  500,
+  1000
+ ],
+ "shieldMenu": [
+  0,
+  10,
+  20,
+  30
+ ],
+ "guardMenu": [
+  0,
+  100,
+  200,
+  500
+ ],
+ "maxWallets": 8,
+ "creatorSideDefault": 8000,
+ "maxRaiseFee": 50,
+ "openCapDefault": 50000000000,
+ "gradCapDefault": 450000000000,
+ "onChain": {
+  "maxWallets": 1,
+  "guardMenu": [
+   0
+  ],
+  "creatorSideStep": 100
+ },
+ "shields": [
+  {
+   "tax": 25,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 4436
+  },
+  {
+   "tax": 50,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 4037
+  },
+  {
+   "tax": 100,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 3609
+  },
+  {
+   "tax": 150,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 3344
+  },
+  {
+   "tax": 200,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 3150
+  },
+  {
+   "tax": 250,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 2996
+  },
+  {
+   "tax": 300,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 2867
+  },
+  {
+   "tax": 400,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 2658
+  },
+  {
+   "tax": 500,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 2493
+  },
+  {
+   "tax": 1000,
+   "minutes": 10,
+   "cliff": 880000000,
+   "reduction": 1954
+  },
+  {
+   "tax": 25,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 2541
+  },
+  {
+   "tax": 50,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 2278
+  },
+  {
+   "tax": 100,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 2005
+  },
+  {
+   "tax": 150,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1842
+  },
+  {
+   "tax": 200,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1723
+  },
+  {
+   "tax": 250,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1631
+  },
+  {
+   "tax": 300,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1554
+  },
+  {
+   "tax": 400,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1432
+  },
+  {
+   "tax": 500,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1335
+  },
+  {
+   "tax": 1000,
+   "minutes": 20,
+   "cliff": 880000000,
+   "reduction": 1030
+  },
+  {
+   "tax": 25,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1775
+  },
+  {
+   "tax": 50,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1583
+  },
+  {
+   "tax": 100,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1386
+  },
+  {
+   "tax": 150,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1269
+  },
+  {
+   "tax": 200,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1185
+  },
+  {
+   "tax": 250,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1119
+  },
+  {
+   "tax": 300,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 1065
+  },
+  {
+   "tax": 400,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 979
+  },
+  {
+   "tax": 500,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 911
+  },
+  {
+   "tax": 1000,
+   "minutes": 30,
+   "cliff": 880000000,
+   "reduction": 699
+  }
+ ]
+}
