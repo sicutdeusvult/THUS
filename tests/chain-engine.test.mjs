@@ -333,3 +333,33 @@ test('a pool config made beforehand: a launch with those numbers then creates th
   const next = await createChain({ env: w.env, menu, dataDir: w.dir, store: openStore({ dir: w.dir }), check, connection: w.B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: () => {} });
   assert.equal(next.configs().length, 2); await next.start(); next.stop(); assert.deepEqual(next.configs().map(c => [c.config, c.tax, c.shield]), [[p.config, 100, 20], [p2.config, 300, 0], [p3.config, 400, 10]]);
 });
+
+test('a config made through another server is taken in when it is exactly what this server\'s numbers give, and only then', opts, async () => {
+  const a = await world(); const payer = a.wallet(1); const owner = payer.publicKey.toBase58();
+  const make = async (tax, shield) => { const p = await a.chain.prepareConfig({ tax, shield, owner }); const made = await a.chain.submit(p.txId, sign(p.transaction, payer)); assert.equal(made.verified, true); return p.config; };
+  const c1 = await make(100, 0), c2 = await make(200, 20);
+  /* a second server: the same chain, the same fee wallet and numbers, and a data folder of its own that knows nothing */
+  const b = await world({ B: a.B, fee: a.fee }); assert.deepEqual(b.chain.configs(), []); const sent = a.B.order.length;
+  await refused(() => b.chain.adoptConfig({ config: 'nonsense', tax: 100, shield: 0 }), 400, /name the config/);
+  await refused(() => b.chain.adoptConfig({ config: c1, tax: 123, shield: 0 }), 422, /no coin can be launched/);
+  await refused(() => b.chain.adoptConfig({ config: a.creator.publicKey.toBase58(), tax: 100, shield: 0 }), 404, /no pool config of Meteora's curve program is at/);
+  /* the right config under the wrong numbers is not taken in, and the rows that differ are named */
+  const wrong = await b.chain.adoptConfig({ config: c1, tax: 200, shield: 20 }).then(() => null, e => e); assert.equal(wrong.statusCode, 409);
+  assert.match(wrong.message, /is not what this server's numbers give for a tax of 2% with a 20 minute Shield: \d+ of its rows differ/); assert.ok(wrong.rows.length >= 2 && wrong.rows.every(r => r.want !== r.got && r.words)); assert.deepEqual(b.chain.configs(), []);
+  assert.deepEqual(await b.chain.adoptConfig({ config: c1, tax: 100, shield: 0 }), { adopted: true, config: c1, tax: 100, shield: 0 });
+  assert.deepEqual(await b.chain.adoptConfig({ config: c1, tax: 100, shield: 0 }), { done: true, config: c1, tax: 100, shield: 0, same: true });
+  assert.deepEqual(b.chain.configs().map(c => [c.config, c.tax, c.shield, c.adopted, c.creatorSide]), [[c1, 100, 0, true, 8000]]); assert.equal(a.B.order.length, sent, 'taking a config in sends nothing');
+  /* its launches use it: the coin and its pool, and nothing else */
+  const prep = await b.prepare({ tax: 100, shield: 0, ticker: 'TAKEN' }); assert.equal(prep.newConfig, false); assert.equal(prep.config, c1);
+  const res = await b.chain.submit(prep.launchId, sign(prep.transaction, b.creator)); assert.equal(res.coin.chain.verified, true); assert.equal(res.coin.chain.config, c1);
+  /* and the list is there again after that server restarts */
+  b.chain.stop(); const again = await createChain({ env: b.env, menu, dataDir: b.dir, store: openStore({ dir: b.dir }), check, connection: a.B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: () => {} });
+  assert.deepEqual(again.configs().map(c => c.config), [c1]); assert.equal((await again.prepareConfig({ tax: 100, shield: 0, owner })).done, true);
+  /* a server with another raise fee, and one with another fee wallet, do not take the same config: each says which rows differ */
+  const other = await world({ B: a.B, fee: a.fee, env: { THUS_RAISE_FEE_PCT: '10' } }); const e1 = await other.chain.adoptConfig({ config: c2, tax: 200, shield: 20 }).then(() => null, e => e);
+  assert.equal(e1.statusCode, 409); assert.ok(e1.rows.length >= 1, JSON.stringify(e1.rows)); assert.deepEqual(other.chain.configs(), []);
+  const stranger = await world({ B: a.B }); const e2 = await stranger.chain.adoptConfig({ config: c2, tax: 200, shield: 20 }).then(() => null, e => e);
+  assert.equal(e2.statusCode, 409); assert.ok(e2.rows.some(r => r.want === stranger.fee.publicKey.toBase58() && r.got === a.fee.publicKey.toBase58()), `the fee wallet is one of the rows: ${JSON.stringify(e2.rows)}`);
+  /* the server that made them takes its own in as "there already" */
+  assert.deepEqual(await a.chain.adoptConfig({ config: c2, tax: 200, shield: 20 }), { done: true, config: c2, tax: 200, shield: 20, same: true });
+});

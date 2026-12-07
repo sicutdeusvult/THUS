@@ -48,6 +48,7 @@ The built program is at `lean/.lake/build/bin/thus-kernel` after a build, and a 
 | `npm run keypair -- --out <file>` | Makes a throwaway keypair file for a devnet rehearsal |
 | `npm run rehearse -- --url <site> --keypair <file>` | Two real launches on a running server, held to what Lean says |
 | `npm run configs:create -- --url <site> --keypair <file>` | Makes the pool configs beforehand, so that a launch is the small transaction. `--dry` only lists what is missing |
+| `npm run configs:create -- --url <site> --adopt <configs.json>` | Hands a server the configs another one made. Nothing is signed or spent |
 | `npm run fees:claim -- --url <site> --keypair <file>` | Claims everything that waits for the fee wallet |
 | `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests (Linux, macOS, WSL) |
 | `npm run test:chain` | The chain tests alone |

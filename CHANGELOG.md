@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- **A server can be handed the configs another one made.** `npm run configs:create -- --url <site> --adopt <configs.json>` gives a server the list from another data folder: configs made through a server on your own machine before the site was deployed, or a list saved before a disk was lost. The server reads each config from the chain and takes in only those that are exactly what Lean's kernel plans for its own numbers. Nothing is signed, sent or spent. A config that differs is refused with the rows that differ.
+- After making configs through a server on your own machine, the script says that a server elsewhere does not know them yet, and how to hand them over.
+- **Tests.** 67.
+
 ## 0.2.2
 
 From the first dry runs against mainnet, where its own node ran a launch and all forty pool configs as THUS builds them, and accepted them.

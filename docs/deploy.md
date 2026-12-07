@@ -112,7 +112,15 @@ It matters for wallets. Phantom's guidance to developers is to let the wallet si
 
 Changing `THUS_CREATOR_SIDE_BPS`, the caps or the raise fee later makes forty new sets: run the command again then. Coins that exist keep the config they were launched with.
 
-The script talks to a running THUS server, and the list of configs is `configs.json` in that server's data folder. So make them through the server that will serve the site. If you made them through another one (a server on your own machine, say), copy its `configs.json` into the live server's data folder and restart it: every config in the list is checked against the chain before a launch is built with it, and one that does not match is dropped.
+The script talks to a running THUS server, and the list of configs is `configs.json` in that server's data folder. A config is on chain for good, but a server only uses the ones in its list.
+
+If you made them through another server (one on your own machine before the site was deployed, say), or a disk was lost, hand the live server the list:
+
+```sh
+npm run configs:create -- --url https://thus.example --adopt data/configs.json
+```
+
+Nothing is signed, sent or spent, and no wallet is needed. The server reads each config from the chain, sets it next to the plan Lean's kernel prints for its tax and Shield with the server's own numbers, and takes in only a config that is exactly that. One that differs is refused with the rows that differ, which is how you find out that the two servers were set up with different numbers: the fee wallet, the creator's side, the caps or the raise fee. Keep a copy of `configs.json` somewhere: with it, a lost disk costs nothing.
 
 ## On Render
 

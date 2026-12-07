@@ -29,6 +29,7 @@
 //   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet
 //   POST /api/graduate/prepare             the next step of a graduation, for any wallet
 //   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
+//   POST /api/config/adopt                 take in a config that is on chain already, if it is exactly what this server's numbers give
 //   POST /api/tx/submit                    what the wallet signed, sent and confirmed. Only a transaction this server built is sent.
 //   GET  /api/fees                         what waits for the platform's fee wallet, coin by coin
 //   GET  /api/configs                      the pool configs THUS has made (for indexers)
@@ -148,6 +149,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareClaim(await readJson(req))); }
     if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareGraduate(await readJson(req))); }
     if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return json(res, 200, await c.prepareConfig(await readJson(req))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
+    if (p === '/api/config/adopt' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return json(res, 200, await c.adoptConfig(await readJson(req))); } catch (e) { if (e.statusCode === 409 && e.rows) return json(res, 409, { error: e.message, rows: e.rows }); if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
     if (p === '/api/tx/submit' && method === 'POST') {
       const c = onChain(); within('submit', req, 'requests'); const body = await readJson(req);
       try { const r = await c.submit(body.id, body.signedTransaction); return json(res, r.kind === 'launch' && r.coin ? 201 : 200, r); }

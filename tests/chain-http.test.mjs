@@ -88,13 +88,17 @@ test('the coin is read, bought, sold and claimed from, each time with a transact
   const fresh = await post('/api/config/prepare', { tax: 500, shield: 30, owner }); assert.equal(fresh.status, 200); assert.ok(fresh.body.cost.total > 8_000_000 && fresh.body.cost.total < 9_000_000);
   const made = await post('/api/tx/submit', { id: fresh.body.txId, signedTransaction: sign(fresh.body.transaction, buyer) }); assert.equal(made.status, 200); assert.deepEqual([made.body.kind, made.body.verified, made.body.config], ['config', true, fresh.body.config]);
   const known = (await get('/api/configs')).body; assert.ok(known.configs.some(c => c.config === fresh.body.config && c.tax === 500 && c.shield === 30)); assert.equal(known.feeWallet, fee.publicKey.toBase58());
+  /* handing a server a config over HTTP: one it has is there already, one under the wrong numbers is refused with the rows that differ, and what is no config is not found */
+  const taken = await post('/api/config/adopt', { config: fresh.body.config, tax: 500, shield: 30 }); assert.equal(taken.status, 200); assert.deepEqual(taken.body, { done: true, config: fresh.body.config, tax: 500, shield: 30, same: true });
+  const cross = await post('/api/config/adopt', { config: fresh.body.config, tax: 400, shield: 0 }); assert.equal(cross.status, 409); assert.match(cross.body.error, /is not what this server's numbers give/); assert.ok(cross.body.rows.length >= 1 && cross.body.rows.every(r => r.words && r.want !== r.got));
+  assert.equal((await post('/api/config/adopt', { config: owner, tax: 400, shield: 0 })).status, 404); assert.equal((await post('/api/config/adopt', { config: 'x', tax: 400, shield: 0 })).status, 400); assert.equal((await post('/api/config/adopt', { config: fresh.body.config, tax: 123, shield: 0 })).status, 422);
 });
 
 test('a preview server has no chain routes, and says why', async () => {
   const preview = await createApp({ env: { THUS_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-')), THUS_CHAIN: 'preview' } }); await new Promise(r => preview.server.listen(0, r)); const at = `http://127.0.0.1:${preview.server.address().port}`;
   try {
     assert.equal(preview.chain, null); const cfg = await (await fetch(`${at}/api/config`)).json(); assert.equal(cfg.mode, 'preview'); assert.equal(cfg.chain, null);
-    for (const [route, method] of [['/api/launch/prepare', 'POST'], ['/api/config/prepare', 'POST'], ['/api/trade/quote', 'POST'], ['/api/tx/submit', 'POST'], ['/api/fees', 'GET'], ['/api/upload/image', 'POST']]) { const r = await fetch(at + route, { method, ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) }); assert.equal(r.status, 404, route); assert.match((await r.json()).error, /preview: nothing here is on a chain/); }
+    for (const [route, method] of [['/api/launch/prepare', 'POST'], ['/api/config/prepare', 'POST'], ['/api/config/adopt', 'POST'], ['/api/trade/quote', 'POST'], ['/api/tx/submit', 'POST'], ['/api/fees', 'GET'], ['/api/upload/image', 'POST']]) { const r = await fetch(at + route, { method, ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) }); assert.equal(r.status, 404, route); assert.match((await r.json()).error, /preview: nothing here is on a chain/); }
     assert.equal((await fetch(`${at}/media/${'0'.repeat(64)}.png`)).status, 404);
   } finally { preview.server.close(); }
 });

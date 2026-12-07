@@ -19,7 +19,7 @@ import { Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/w
 import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
 import { CpAmm } from '@meteora-ag/cp-amm-sdk';
-import { makeRpc, rpcUrls, clusterOf } from './rpc.mjs';
+import { makeRpc, rpcUrls, clusterOf, rpcDown } from './rpc.mjs';
 import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_PROGRAM, QUOTE_MINT, LAMPORTS } from './params.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
 import { openMedia, MEDIA_MAX } from './meta.mjs';
@@ -221,6 +221,28 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     const after = handed.sim.accounts?.[0]?.lamports; const rent = Number.isFinite(after) && before > after ? before - after : 0;
     return { txId: handed.id, transaction: handed.transaction, expiresAt: handed.expiresAt, config, tax, shield, cost: { rent, networkFee: handed.networkFee, total: rent + handed.networkFee } };
   }
+  /** Take in a config that is on chain already and was made elsewhere: through another THUS server with the same numbers (a server on
+   *  the operator's own machine, before this one was deployed), or by this one before its list was lost. Nothing about it is trusted.
+   *  It is read from the chain and set next to the plan Lean's kernel prints for its tax and Shield with THIS server's numbers, row by
+   *  row, and only a config that is exactly that plan is taken into the list. Nothing is signed, sent or spent, so anyone may ask:
+   *  a config that passes is, by what it holds, the one this server would have made itself. */
+  async function adoptConfig(body) {
+    await ready();
+    const address = String(body?.config || '').trim(); let key; try { key = new PublicKey(address); } catch { throw fail('name the config: its address on chain'); }
+    const tax = Number(body?.tax), shield = Number(body?.shield ?? 0); if (!Number.isInteger(tax) || !Number.isInteger(shield)) throw fail('a config is for one tax and one Shield, both whole numbers');
+    const result = await checkLaunch({ name: 'Pool Config', ticker: 'CONFIG', tax, shield, guard: 0, shares: [1], amount: 1_000_000_000 });
+    if (!result.ok) throw fail('no coin can be launched with these numbers', 422, { check: result });
+    if (result.backend !== 'lean' || result.chain !== true || result.onchain !== true) throw fail('the Lean kernel is not running on this server, so nothing can be taken in', 503);
+    const plan = result.plan; const config = key.toBase58(); const existing = await knownConfig(plan); if (existing) return { done: true, config: existing, tax, shield, same: existing === config };
+    let onChain; try { onChain = await client.state.getPoolConfig(key); } catch (e) { if (rpcDown(e)) throw e; onChain = null; }
+    if (!onChain) throw fail(`no pool config of Meteora's curve program is at ${config} on ${cfg.mode}`, 404);
+    const off = compareConfig(onChain, plan, { feeWallet: cfg.feeWallet }).filter(r => !r.ok);
+    if (off.length) throw fail(`that config is not what this server's numbers give for a tax of ${tax / 100}% ${shield ? `with a ${shield} minute Shield` : 'with Block 0 alone'}: ${off.length} of its rows differ`, 409, { rows: off.map(({ id, words, want, got }) => ({ id, words, want, got })) });
+    registry.push({ key: planKey(plan), config, cluster: cfg.mode, createdAt: new Date().toISOString(), adopted: true, tax, shield, creatorSide: result.launch.creatorSide }); saveRegistry();
+    log(`[thus] the config ${config} was taken into the list (tax ${tax}, Shield ${shield}): it is on chain exactly as its plan says`);
+    return { adopted: true, config, tax, shield };
+  }
+
   /** A config that landed: read it back, set it next to its plan, and only then take it into the list launches are built from. */
   async function registerConfig(p, landed) {
     const d = p.data; let onChain = null; for (let i = 0; i < 8 && !onChain; i++) { onChain = await client.state.getPoolConfig(new PublicKey(d.config)).catch(() => null); if (!onChain) await wait(pollMs); }
@@ -349,5 +371,5 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /** The configs THUS has made on this cluster, for whoever indexes its launches. */
   const configs = () => registry.filter(c => c.cluster === cfg.mode).map(({ key: _k, ...rest }) => rest);
 
-  return { cfg, conn, client, media, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, submit, launchStatus, reconcile, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
+  return { cfg, conn, client, media, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
 }

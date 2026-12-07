@@ -89,3 +89,27 @@ test('the pool configs are made beforehand from a terminal: looked at first, the
   const listed = await (await fetch(`${base}/api/configs`)).json(); assert.deepEqual(listed.configs.map(c => `${c.tax}/${c.shield}`).sort(), ['100/0', '100/10', '200/0', '200/10']); assert.ok(listed.configs.every(c => c.cluster === 'mainnet' && !('key' in c)));
   const again = await run('create-configs.mjs', ['--url', base, '--keypair', keyFile(payer), '--mainnet', ...pick]); assert.equal(again.code, 0, again.out); assert.match(again.out, /0 made for about 0 SOL, 4 there already\./);
 });
+
+test('the configs made through one server are handed to another from a terminal: taken in when its numbers are the same, refused in words when they are not', opts, async () => {
+  /* the server above made four configs. A second one, as on a host after a first deploy: the same chain, fee wallet and numbers, an empty data folder */
+  const list = path.join(dir, 'data', 'configs.json'); assert.equal(JSON.parse(fs.readFileSync(list, 'utf8')).configs.length, 4);
+  const second = async (name, env = {}) => { const a = await createApp({ env: { THUS_DATA_DIR: path.join(dir, name), THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url, ...env }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } }); await new Promise(r => a.server.listen(0, '127.0.0.1', r)); return { app: a, url: `http://127.0.0.1:${a.server.address().port}` }; };
+  const live = await second('live'); const other = await second('other', { THUS_RAISE_FEE_PCT: '10' });
+  try {
+    assert.deepEqual((await (await fetch(`${live.url}/api/configs`)).json()).configs, []);
+    const sentBefore = B.order.length; const r = await run('create-configs.mjs', ['--url', live.url, '--adopt', list]); assert.equal(r.code, 0, r.out);
+    for (const line of [/handing it the 4 configs listed in/, /Nothing is signed, sent or spent/, /This server's numbers: the creator gets 80% of the fees after Meteora's fifth and the platform 20%, a curve opens at 50 SOL and graduates at 450 SOL, and the platform takes 0% of what a curve raised\./, /ok\s+tax\s+1%\s+Block 0 alone\s+taken in\s+[1-9A-HJ-NP-Za-km-z]{32,44}/, /ok\s+tax\s+2%\s+10 min Shield\s+taken in/, /4 taken in, 0 there already\./]) assert.match(r.out, line);
+    assert.equal(B.order.length, sentBefore, 'nothing was sent to the chain');
+    const known = (await (await fetch(`${live.url}/api/configs`)).json()).configs; assert.deepEqual(known.map(c => `${c.tax}/${c.shield}`).sort(), ['100/0', '100/10', '200/0', '200/10']); assert.ok(known.every(c => c.adopted === true));
+    const again = await run('create-configs.mjs', ['--url', live.url, '--adopt', list]); assert.equal(again.code, 0, again.out); assert.match(again.out, /0 taken in, 4 there already\./);
+    /* and making them there now finds nothing left to make */
+    const none = await run('create-configs.mjs', ['--url', live.url, '--payer', fee.publicKey.toBase58(), '--dry', '--tax', '100,200', '--shield', '0,10']); assert.equal(none.code, 0, none.out); assert.match(none.out, /4 there already, 0 missing\./);
+    /* a server with another raise fee takes none of them, and says which number differs */
+    const no = await run('create-configs.mjs', ['--url', other.url, '--adopt', list]); assert.equal(no.code, 1, no.out);
+    for (const line of [/the platform takes 10% of what a curve raised when a coin graduates/, /NO\s+tax\s+1%\s+Block 0 alone\s+that config is not what this server's numbers give/, /The platform's part of the raise at graduation, in percent: this server says 10, the config holds 0/, /0 taken in, 0 there already\. 4 not taken in \(see above\)\. A config that differs was made with other numbers than this server has/]) assert.match(no.out, line);
+    assert.deepEqual((await (await fetch(`${other.url}/api/configs`)).json()).configs, []);
+    /* a file that is no list is said so, and no wallet or cluster flag is asked for */
+    const bad = path.join(dir, 'not-a-list.json'); fs.writeFileSync(bad, '{"hello":1}'); const b = await run('create-configs.mjs', ['--url', live.url, '--adopt', bad]); assert.equal(b.code, 1); assert.match(b.out, /cannot be read as a list of configs \(there is no list of configs in it\)/);
+    const bare = await run('create-configs.mjs', ['--url', live.url, '--adopt']); assert.equal(bare.code, 1); assert.match(bare.out, /name the list to take in: --adopt/);
+  } finally { live.app.server.close(); other.app.server.close(); }
+});

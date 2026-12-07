@@ -191,6 +191,7 @@ What Lean proves is the rule and the numbers THUS writes. The program that runs 
 | `npm run keypair -- --out <file>` | Makes a throwaway keypair file for a devnet rehearsal |
 | `npm run rehearse -- --url <site> --keypair <file>` | Two real launches on a running server, held to what Lean says |
 | `npm run configs:create -- --url <site> --keypair <file>` | Makes the pool configs beforehand, so that every launch is the small transaction. `--dry` only lists what is missing |
+| `npm run configs:create -- --url <site> --adopt <configs.json>` | Hands a server the configs another one made: it takes in those that are exactly what its own numbers give. Nothing is signed or spent |
 | `npm run fees:claim -- --url <site> --keypair <file>` | Claims everything that waits for the fee wallet. `--dry` only lists it |
 | `npm run chain:fixture` | Fetches Meteora's own program builds for the chain tests |
 | `npm run test:chain` | The chain tests alone |
@@ -228,7 +229,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 65 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 67 tests. On Linux or macOS with the chain fixture (`npm run chain:fixture`), the kernel program and Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 
@@ -247,6 +248,7 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - The server refuses every transaction it did not build: another wallet paying, an instruction slipped in, one taken out. Whatever bytes come in as a signed transaction, the answer is a reading or a refusal in words.
 - The wallet signs first: what it is handed carries no signature, and a wallet that adds instructions of its own still launches.
 - A pool config made beforehand is used by the next launch with its numbers, which then creates the coin and its pool only. The largest launch there can be still fits a transaction.
+- A config made through another server is taken in when it is exactly what this server's numbers give, and refused with the rows that differ when it is not.
 - What Lean has not checked never reaches the chain, and a server without the kernel program launches nothing.
 - A launch whose answer was lost is found on chain again, also after a restart.
 - A chain that is out of reach: the site still answers at once, the list still shows, and what needs the chain says so in words.
