@@ -11,6 +11,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { LEAN_DIR } from './kernel.mjs';
+import { officialOf } from '../src/lib/toolchain.mjs';
+
+export { officialOf };
 
 export const ALLOWED_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound'];
 export const MANIFEST_VERSION = 1;
@@ -32,6 +35,12 @@ export const MODULES = [
 ];
 
 export const sha256 = text => createHash('sha256').update(String(text).replace(/\r/g, '')).digest('hex');
+
+/** What THUS Lean's audit walked, as the manifest holds it, or null: a manifest written before there was an audit has none. */
+function libraryOf(man) {
+  const l = man?.library; if (!l || !Number.isInteger(l.declarations) || !Number.isInteger(l.modules)) return null;
+  return { declarations: l.declarations, modules: l.modules, inToolchain: l.inToolchain === true };
+}
 const read = (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r/g, '');
 
 /** Every Lean source, as paths under lean/, sorted. */
@@ -56,6 +65,11 @@ export function stripLeanComments(text) {
   return out;
 }
 
+/** How a line that states a theorem begins: `theorem`, after any attributes (`@[simp] theorem`) and `protected`. Lean's own audit is held
+ *  against what this finds (`npm run lean:build`), so a form it does not know stops the build instead of going uncounted. */
+const THEOREM_HEAD = /^(?:@\[[^\]]*\]\s*)*(?:protected\s+)?theorem\s+/;
+const THEOREM_LINE = new RegExp(`${THEOREM_HEAD.source}([^\\s:({\\[]+)`);
+
 /** The theorems a Lean file states: `[{ name, short, doc, statement, line }]`, names qualified by the namespaces they stand in. */
 export function leanTheorems(text) {
   const lines = text.split('\n'); const out = []; const ns = []; let doc = null;
@@ -64,9 +78,10 @@ export function leanTheorems(text) {
     if ((m = line.match(/^namespace\s+(\S+)/))) { ns.push(m[1]); continue; }
     if ((m = line.match(/^end\s+(\S+)/))) { if (ns[ns.length - 1] === m[1]) ns.pop(); continue; }
     if (line.startsWith('/--')) { const parts = []; let j = i; for (; j < lines.length; j++) { parts.push(lines[j]); if (lines[j].includes('-/')) break; } doc = parts.join(' ').replace(/^\/--\s*/, '').replace(/\s*-\/\s*$/, '').replace(/\s+/g, ' ').trim(); i = j; continue; }
-    if ((m = line.match(/^theorem\s+([^\s:(]+)/))) {
+    if (/^@\[[^\]]*\]\s*$/.test(line)) continue; /* an attribute on a line of its own: the doc comment above it still belongs to what follows */
+    if ((m = line.match(THEOREM_LINE))) {
       const parts = []; let j = i; for (; j < lines.length; j++) { parts.push(lines[j]); if (/:=/.test(lines[j])) break; }
-      const whole = parts.join('\n'); const statement = whole.slice(0, whole.indexOf(':=')).replace(/^theorem\s+/, '').trimEnd();
+      const whole = parts.join('\n'); const statement = whole.slice(0, whole.indexOf(':=')).replace(THEOREM_HEAD, '').trimEnd();
       out.push({ name: [...ns, m[1]].join('.'), short: m[1], doc: doc || '', statement, line: i + 1 }); doc = null; i = j; continue;
     }
     if (line.trim() && !line.startsWith(' ')) doc = null; /* a doc comment belongs to what follows it at once */
@@ -136,7 +151,9 @@ export function proofsView({ dir = LEAN_DIR } = {}) {
   const launchText = read(dir, 'Thus/Launch.lean'); const promises = leanPromises(launchText).map(p => ({ ...p, proven: thusProven }));
   const chainProven = thusProven && proven('Thus.thus_onchain'); const chainPromises = leanPromises(launchText, 'ChainPromises').map(p => ({ ...p, proven: chainProven }));
   return {
-    checked: current ? { lean: man.lean, toolchain: man.toolchain, at: man.checkedAt } : null,
+    /* `official` is the Lean this one is built from, when it is a THUS Lean. `library.inToolchain` says the toolchain carries these very
+       files built in, so a certificate is checked by the toolchain alone: only then may a page print that one command. */
+    checked: current ? { lean: man.lean, toolchain: man.toolchain, at: man.checkedAt, official: officialOf(man.toolchain)?.toolchain ?? null, library: libraryOf(man) } : null,
     problem: !man ? 'Lean has not checked these files yet' : man.problem ? man.problem : stale.length ? `changed since Lean checked it: ${stale.join(', ')}` : null,
     allowedAxioms: ALLOWED_AXIOMS, kernel: usable ? (man.kernel || {}) : {},
     counts: { files: Object.keys(sources).length, theorems: all.length, proven: all.filter(t => t.proven).length, promises: promises.length, promisesProven: promises.filter(p => p.proven).length, chainPromises: chainPromises.length, chainPromisesProven: chainPromises.filter(p => p.proven).length },

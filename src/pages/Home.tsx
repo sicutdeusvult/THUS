@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useConfig, useMode } from '../lib/app'
-import { ago, day, leanVersion, pct, sol } from '../lib/format'
+import { ago, day, leanName, pct, sol } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import * as M from '../lib/mirror.mjs'
 import { Avatar, Facts, Words } from '../components/Bits'
@@ -90,7 +90,7 @@ export function Home() {
           <h1 className="display"><span>Stated.</span><span>Proven.</span><span>Thus, launched.</span></h1>
           <p className="lead">THUS is a launchpad where every rule of a coin is a theorem in Lean. You state the coin, Lean's kernel checks that every promise holds for it, and only then does it launch.</p>
           <div className="cta"><Link to="/launch" className="btn btn-primary btn-lg">Start a launch</Link><Link to="/proofs" className="btn btn-ghost btn-lg">Read the proofs</Link></div>
-          <p className="muted small">{p.checked ? `Lean ${leanVersion(p.checked.lean)} checked all ${p.counts.theorems} theorems on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server yet, so nothing is shown as proven.'}{live ? ` ${mode === 'mainnet' ? 'Live on Solana' : 'Running on Solana devnet'}: a launch is a coin in a pool of Meteora's Dynamic Bonding Curve, built from the plan Lean checked.` : ''}</p>
+          <p className="muted small">{p.checked ? `${leanName(p.checked)} checked all ${p.counts.theorems} theorems on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server yet, so nothing is shown as proven.'}{live ? ` ${mode === 'mainnet' ? 'Live on Solana' : 'Running on Solana devnet'}: a launch is a coin in a pool of Meteora's Dynamic Bonding Curve, built from the plan Lean checked.` : ''}</p>
         </div>
       </section>
 

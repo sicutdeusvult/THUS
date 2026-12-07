@@ -129,7 +129,8 @@ test('a preview server has no chain routes, and says why', async () => {
   try {
     assert.equal(preview.chain, null); const cfg = await (await fetch(`${at}/api/config`)).json(); assert.equal(cfg.mode, 'preview'); assert.equal(cfg.chain, null);
     for (const [route, method] of [['/api/launch/prepare', 'POST'], ['/api/config/prepare', 'POST'], ['/api/config/adopt', 'POST'], ['/api/trade/quote', 'POST'], ['/api/tx/submit', 'POST'], ['/api/fees', 'GET'], ['/api/upload/image', 'POST']]) { const r = await fetch(at + route, { method, ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) }); assert.equal(r.status, 404, route); assert.match((await r.json()).error, /preview: nothing here is on a chain/); }
-    assert.equal((await fetch(`${at}/media/${'0'.repeat(64)}.png`)).status, 404);
+    /* no picture is served either: the address falls through to the site, which has no such file (404), or is not built yet and says so (503) */
+    assert.ok([404, 503].includes((await fetch(`${at}/media/${'0'.repeat(64)}.png`)).status));
   } finally { preview.server.close(); }
 });
 
@@ -156,7 +157,7 @@ test('a chain that is out of reach: the site still answers at once, the list sti
   const asJson = data => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
   try {
     const health = await timed('/api/health'); assert.deepEqual([health.status, health.body.ok, health.body.chain], [200, true, false]); assert.ok(health.ms < 500);
-    assert.equal((await timed('/')).status, 200);
+    const home = await timed('/'); assert.ok([200, 503].includes(home.status), 'the site, or the words that it is not built yet (npm run build)'); assert.ok(home.ms < 1500, `the page took ${home.ms} ms`);
     const list = await timed('/api/coins'); assert.equal(list.status, 200); assert.ok(list.body.coins.some(c => c.id === coin.id), 'the list comes from the folder, not from the chain'); assert.ok(list.ms < 3000, `the list took ${list.ms} ms`);
     assert.equal((await timed(`/api/coins/${coin.id}`)).status, 200);
     await down.started; assert.equal(down.chain.status.ready, false); assert.match(down.chain.status.problem, /127\.0\.0\.1:9 (could not be reached|is not answering)/);

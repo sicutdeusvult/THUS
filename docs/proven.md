@@ -4,10 +4,11 @@ On this site "proven" has one meaning: Lean's kernel checked the proof, and the 
 
 ## How the site decides
 
-Three things decide what a page may say.
+Four things decide what a page may say.
 
 - **The Lean files.** Every definition and every theorem, under `lean/`.
 - **The manifest.** `lean/manifest.json` is written only after Lean has built every file. It records the Lean version, a hash of each source and, theorem by theorem, the axioms it rests on.
+- **The audit.** Before the manifest is written, THUS Lean's audit walks every declaration of the library in Lean's kernel, the definitions too. Every proof must be finished, nothing may be taken from compiled code, and its theorems must be the very ones the site read in the sources, each on the same axioms. If the site's count were off by one, no manifest would be written.
 - **The comparison.** A theorem is shown as proven only when the manifest names it, on nothing but Lean's own axioms, and every source still has the hash that was checked.
 
 Change one character of one file and the whole site stops saying "proven" until Lean has checked the files again. The tools write the manifest only after a build that passed, and `npm run lean:verify` builds again and says whether the manifest that is checked in is still true.
@@ -39,3 +40,7 @@ Of a coin on chain, "proven" asks for one thing more. After its launch has lande
 ## The axioms
 
 Lean's kernel accepts three axioms as part of its logic: `propext`, `Classical.choice` and `Quot.sound`. A proof that leans on anything else, such as `sorry` or a new axiom, is refused here and the build fails.
+
+## Which Lean
+
+The Lean that writes the manifest is THUS Lean, the version named in `lean/lean-toolchain`. It is built from the source of the official Lean with nothing in it changed, so the proof checker is Lean's own code, and it has these theorems built in. The official Lean checks the same files and can hold the manifest to its own build. Both ways are in [Check it yourself](/docs/verify).

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useConfig, useMode, useWallet } from '../lib/app'
-import { day, leanVersion, pct, short } from '../lib/format'
+import { day, leanLabel, leanName, pct, short } from '../lib/format'
 import type { CoinRow } from '../lib/types'
 import { PageBoundary } from './Bits'
 import { Dots, NavIcon } from './Dots'
@@ -33,7 +33,7 @@ function Ticker() {
   const config = useConfig(); const [coins, setCoins] = useState<CoinRow[]>([])
   useEffect(() => { let on = true; api.coins().then(r => { if (on) setCoins(r.coins.slice(0, 8)) }).catch(() => { /* the ticker then carries the facts alone */ }); return () => { on = false } }, [])
   const items = useMemo(() => {
-    const p = config.proofs; const facts = [`Block 0 pays ${pct(config.menu.block0Bps)}`, 'Every rule of a coin is a Lean theorem', p.checked ? `Lean ${leanVersion(p.checked.lean)} checked ${p.counts.proven} of ${p.counts.theorems} theorems` : 'Nothing is shown as proven until Lean has checked it', 'Stated. Proven. Thus, launched.']
+    const p = config.proofs; const facts = [`Block 0 pays ${pct(config.menu.block0Bps)}`, 'Every rule of a coin is a Lean theorem', p.checked ? `${leanName(p.checked)} checked ${p.counts.proven} of ${p.counts.theorems} theorems` : 'Nothing is shown as proven until Lean has checked it', 'Stated. Proven. Thus, launched.']
     const launched = coins.map(c => `${c.name}: ${c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'}${c.sample ? ' (sample)' : ''}`) /* "proven" is said of a launch only when Lean's own program checked it, and of a coin on chain only when its pool is what the plan says */
     const base = [...launched, ...facts]; return [...base, ...base, ...base, ...base]
   }, [coins, config])
@@ -64,7 +64,7 @@ function SideNav() {
         {NAV.map(n => <NavLink key={n.to} to={n.to} end={n.end} className="navlink">{({ isActive }) => <>{isActive ? <Dots size={28} pop className="nav-dots" /> : <NavIcon name={n.icon} />}<span>{n.label}</span></>}</NavLink>)}
         <p>Two premises under one conclusion. That is the whole launchpad.</p>
         <p><strong style={{ color: 'var(--paper)' }}>{standing.strong}</strong> {standing.rest}</p>
-        <p>{config.kernel.backend === 'lean' ? `Kernel: Lean ${config.kernel.lean}` : 'Kernel: the mirror answers here, not Lean'}</p>
+        <p>{config.kernel.backend === 'lean' ? `Kernel: ${leanLabel(config.kernel.lean)}` : 'Kernel: the mirror answers here, not Lean'}</p>
       </div>
     </nav>
   )
@@ -82,7 +82,7 @@ function Footer() {
         <Link to="/docs">Docs</Link><Link to="/proofs">Proofs</Link><Link to="/coins">Launches</Link>{live && <Link to="/fees">Platform fees</Link>}
         {links.x && <a href={links.x} target="_blank" rel="noreferrer">X</a>}{links.telegram && <a href={links.telegram} target="_blank" rel="noreferrer">Telegram</a>}{links.github && <a href={links.github} target="_blank" rel="noreferrer">GitHub</a>}
       </div>
-      <p className="footer-note">{p.checked ? `Every theorem on this site was checked by Lean ${leanVersion(p.checked.lean)} on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server, so nothing here is shown as proven.'} {mode === 'mainnet' ? 'Launches here are coins on Solana, in pools of Meteora\'s Dynamic Bonding Curve program. THUS holds no wallet: every transaction is signed in yours.' : mode === 'devnet' ? 'This site runs on Solana devnet: its coins are tests and its SOL is not real.' : 'This is a preview: launches are checked for real and nothing is sent to a chain.'}</p>
+      <p className="footer-note">{p.checked ? `Every theorem on this site was checked by ${leanName(p.checked)} on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server, so nothing here is shown as proven.'} {mode === 'mainnet' ? 'Launches here are coins on Solana, in pools of Meteora\'s Dynamic Bonding Curve program. THUS holds no wallet: every transaction is signed in yours.' : mode === 'devnet' ? 'This site runs on Solana devnet: its coins are tests and its SOL is not real.' : 'This is a preview: launches are checked for real and nothing is sent to a chain.'}</p>
       <div className="wordmark" aria-hidden="true" /> {/* the word is drawn by the stylesheet: it is decoration, and is not read out or held to the contrast of text */}
     </footer>
   )

@@ -20,8 +20,8 @@ export function ago(iso: string, now = Date.now()) {
   const h = Math.round(m / 60); if (h < 48) return `${h} h ago`; return `${Math.round(h / 24)} days ago`
 }
 export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-/** A Lean version line down to its number: "Lean (version 4.36.0, x86_64…)" is "4.36.0". */
-export const leanVersion = (line: string | null | undefined) => (line?.match(/version ([0-9.]+)/)?.[1] ?? line ?? '')
+/* which Lean checked the files, and the lines that check a certificate with it: read from the toolchain's name, in a file the tests read too */
+export { leanVersion, leanLabel, leanName, toolchainOf, officialOf, certificateFile, checkLines } from './toolchain.mjs'
 /** A tiny stable hash of a string, for things that must look the same every time (an avatar). */
 export function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
 

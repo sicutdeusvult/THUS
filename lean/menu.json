@@ -2,7 +2,7 @@
  "kernel": {
   "name": "thus-kernel",
   "version": "0.2.0",
-  "lean": "4.36.0"
+  "lean": "4.36.0-thus.1"
  },
  "block0Bps": 8800,
  "supply": 1000000000,

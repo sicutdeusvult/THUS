@@ -70,6 +70,10 @@ test('the samples are real checks, marked as samples, and never written to the l
 
 test('proofs: the modules, the promises and a source, and no file outside the list', async () => {
   const { body } = await get('/api/proofs'); assert.ok(body.checked); assert.equal(body.modules[0].id, 'block0'); assert.ok(body.promises.length >= 20);
+  /* which Lean checked, the official one behind it, and whether a certificate is checked by that toolchain alone: the site prints its lines from these, and the config carries the same */
+  assert.match(body.checked.toolchain, /^[\w-]+\/[\w-]+:v\d/); assert.ok(body.checked.official === null || /^leanprover\/lean4:v\d/.test(body.checked.official)); assert.ok(body.checked.library === null || typeof body.checked.library.inToolchain === 'boolean');
+  assert.equal(body.counts.theorems, body.modules.reduce((n, m) => n + m.theorems.length, 0)); assert.ok(body.modules.find(m => m.id === 'basic').theorems.some(t => t.short === 'sumTo_zero' && t.proven && t.words === ''));
+  assert.deepEqual((await get('/api/config')).body.proofs.checked, body.checked);
   const src = await get('/api/proofs/source?file=Thus/Launch.lean'); assert.match(src.body.text, /theorem thus/);
   assert.equal((await get('/api/proofs/source?file=../server.mjs')).status, 404);
 });

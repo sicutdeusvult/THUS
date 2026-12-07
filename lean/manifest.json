@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "toolchain": "leanprover/lean4:v4.36.0",
-  "lean": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
-  "checkedAt": "2026-12-06T21:42:36.744Z",
+  "toolchain": "sicutdeusvult/thus-lean:v4.36.0-thus.1",
+  "lean": "Lean (version 4.36.0-thus.1, x86_64-unknown-linux-gnu, commit 72bbcaea3635ee50396d3c8c39a9fb529e489f82, Release)",
+  "checkedAt": "2026-12-07T15:43:05.946Z",
   "sources": {
     "Main.lean": "94aa9d5ceb965fd75f38c4658df4491fe00d1a2a05229e4ae39c8e89f86d4444",
     "Thus.lean": "c9b1819357bd5883926387bd9412bb65b54f4656a97ea47b725c3dc719453b15",
@@ -373,10 +373,12 @@
       "Quot.sound",
       "propext"
     ],
+    "Thus.sumTo_succ": [],
     "Thus.sumTo_update": [
       "Quot.sound",
       "propext"
     ],
+    "Thus.sumTo_zero": [],
     "Thus.tax_in_range": [
       "Classical.choice",
       "Quot.sound",
@@ -393,10 +395,15 @@
       "propext"
     ]
   },
+  "library": {
+    "declarations": 610,
+    "modules": 11,
+    "inToolchain": true
+  },
   "kernel": {
     "linux-x64": {
-      "sha256": "62ce5d7c1bc58808c1e42b41df28f61ac4709f64c49e62d44d600bdfe058bc1e",
-      "bytes": 3824400,
+      "sha256": "333f6090599bdf60dbff803faca20c8d1987463bd537bf2ca5bd9f17238ec620",
+      "bytes": 3824464,
       "sources": "5db99df4db4a8dbb3dc80301f32bb02ab300f92621e11305c6ae96009db1a337"
     }
   }

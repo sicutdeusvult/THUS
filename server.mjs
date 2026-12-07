@@ -44,6 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { json, send, fail, readJson, readBytes, clientOf, rateLimiter, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
+import { leanLabel, leanName } from './src/lib/toolchain.mjs';
 import { openStore, isWallet, newId, row } from './server/store.mjs';
 import { createChain, chainConfig } from './server/chain/engine.mjs';
 import { MAX_IMAGE } from './server/chain/meta.mjs';
@@ -199,15 +200,15 @@ if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(imp
   try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file: the environment is what it is. What is set already is never replaced by the file. */ }
   let app; try { app = await createApp({ waitForChain: false }); } catch (e) { console.error(String(e?.message || e)); process.exit(1); }
   const { server, config, chain, mode } = app; const k = kernelStatus(); const proofs = proofsViewCached();
-  if (chain && k.backend !== 'lean') { console.error(`THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. ${process.platform === 'win32' ? 'The one in the package is built for Linux. To build it here, install Lean once (README.md, "On Windows"), open a new window and run: npm run lean:build' : 'Run: npm run lean:build'}`); process.exit(1); }
+  if (chain && k.backend !== 'lean') { console.error(`THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. ${process.platform === 'linux' && process.arch === 'x64' ? 'Run: npm run lean:build' : 'The one in the package is built for Linux on x86-64, and so is THUS Lean, which builds it. Run the server there (on Windows that is WSL), where the shipped one works: README.md, "On Windows".'}`); process.exit(1); }
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `THUS cannot start: port ${config.port} is in use. Stop what holds it, or set PORT to another.` : `THUS cannot start: ${e.message}`); process.exit(1); });
   server.listen(config.port, () => {
     console.log(`THUS is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);
     /* the chain is looked at while the server already answers: what it found is said when it is known */
     if (chain) app.started.then(() => console.log(chain.status.ready ? `chain: ${mode} through ${chain.rpcHosts.join(', ')}. Fees to ${chain.cfg.feeWallet}. Coins open at ${chain.cfg.openCap / 1e9} SOL and graduate at ${chain.cfg.gradCap / 1e9} SOL.` : `chain: NOT READY: ${chain.status.problem}. Launches are refused until it is; the server asks again by itself.`));
     if (chain) console.log(`list: ${app.coins.count()} coin${app.coins.count() === 1 ? '' : 's'}, kept in ${config.dataDir}.${String(process.env.THUS_DATA_DIR || '').trim() ? '' : ' THUS_DATA_DIR is not set, so that is a folder inside the code: on a host that makes a fresh copy of the code at every deploy (Render, Railway, Fly) it does NOT survive one. Give the host a disk and set THUS_DATA_DIR to it.'} Coins that are on chain and not in the list are read back from the chain now.`);
-    console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with Lean ${k.lean}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. Run: npm run lean:build${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
-    console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by Lean on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
+    console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with ${leanLabel(k.lean)}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. ${process.platform === 'linux' && process.arch === 'x64' ? 'Run: npm run lean:build' : 'The kernel program is built for Linux on x86-64 (on Windows: WSL).'}${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
+    console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by ${leanName(proofs.checked)} on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
   });
 }
 export { chainConfig, row };

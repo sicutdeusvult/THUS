@@ -6,6 +6,8 @@ Three things are called a kernel on this site. They are different, and the site 
 
 The part of Lean that checks proofs. It is small on purpose: everything else in Lean can be wrong and the kernel still catches a bad proof. It checked every theorem in `lean/` when the files were built, and it checks a certificate when you hand one to Lean.
 
+The Lean that built the files is THUS Lean, the version named in `lean/lean-toolchain`. It is built from the source of the official Lean with nothing in it changed, so this kernel is Lean's own code. The official Lean checks the same files: see [Check it yourself](/docs/verify).
+
 ## The kernel program
 
 `thus-kernel` is a small program compiled from `lean/Main.lean`, which imports the theorems' own library. Given a launch it answers whether the launch is stated well, what goes on chain for it, and what a trade pays.

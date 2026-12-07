@@ -87,19 +87,20 @@ export function kernelStatus({ env = process.env } = {}) {
   return k ? { backend: 'lean', version: k.versions.version, lean: k.versions.lean, sha256: k.sha256, required } : { backend: 'mirror', version: M.MIRROR_VERSION, lean: null, sha256: null, required };
 }
 
-/** A certificate imports the package, and Lean can only import what it has built. On a machine where Lean is installed and the package
- *  was never built (a fresh checkout, a first deploy), it is built here once: a few seconds. Answers '' or why it could not be. */
-let building = null;
+/** A certificate imports the package, and Lean can only import what the Lean that runs has built. So the first certificate a process checks has
+ *  Lake build the package: nothing to do when it is built (a fraction of a second), a few seconds on a fresh checkout, and a rebuild when the
+ *  folder was last built by another Lean (the official one, after a second opinion). Answers '' or why it could not be. */
+const built = new Set(), building = new Map();
 function leanBuilt({ env = process.env, timeoutMs = 600_000 } = {}) {
-  if (fs.existsSync(path.join(LEAN_DIR, '.lake', 'build', 'lib', 'lean', 'Thus.olean'))) return Promise.resolve('');
-  building ||= new Promise(resolve => {
-    let child, text = ''; try { child = spawn(String(env.LAKE || 'lake'), ['build', 'Thus'], { cwd: LEAN_DIR, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { return resolve(String(e?.message || e)); }
+  const lake = String(env.LAKE || 'lake'); if (built.has(lake)) return Promise.resolve('');
+  if (!building.has(lake)) building.set(lake, new Promise(resolve => {
+    let child, text = ''; try { child = spawn(lake, ['build', 'Thus'], { cwd: LEAN_DIR, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { return resolve(String(e?.message || e)); }
     const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('Lean did not finish building the package in time'); }, timeoutMs);
     child.stdout.on('data', d => { text += d; }); child.stderr.on('data', d => { text += d; });
     child.on('error', e => { clearTimeout(timer); resolve(e.code === 'ENOENT' ? 'Lean is not installed here' : String(e.message || e)); });
     child.on('close', code => { clearTimeout(timer); resolve(code === 0 ? '' : `Lean could not build the package: ${text.trim().slice(-300) || `lake stopped with code ${code}`}`); });
-  }).finally(() => { building = null; });
-  return building;
+  }).then(why => { if (!why) built.add(lake); return why; }).finally(() => { building.delete(lake); }));
+  return building.get(lake);
 }
 
 /** Hand a certificate to Lean itself, when Lean is here (THUS_LEAN_CHECK=1, LAKE for the path): the kernel checks this one launch. Answers

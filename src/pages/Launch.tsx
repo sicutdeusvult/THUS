@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError, type LaunchBody } from '../lib/api'
 import { looksLikeAddress, useConfig, useMode, useWallet } from '../lib/app'
-import { coins as wholeCoins, pct, pctOfNumerator, sol, solOf } from '../lib/format'
+import { coins as wholeCoins, leanLabel, pct, pctOfNumerator, sol, solOf } from '../lib/format'
 import { calm, useAsync } from '../lib/hooks'
 import * as M from '../lib/mirror.mjs'
 import type { Check, ConditionId, PreparedLaunch } from '../lib/types'
@@ -224,7 +224,7 @@ export function Launch() {
             </div>
             {fresh && (fresh.ok
               ? (fresh.backend === 'lean'
-                ? <p role="status"><strong>Checked by the Lean kernel program {fresh.kernel.version}, built with Lean {fresh.kernel.lean}.</strong></p>
+                ? <p role="status"><strong>Checked by the Lean kernel program {fresh.kernel.version}, built with {leanLabel(fresh.kernel.lean)}.</strong></p>
                 : <p role="status"><strong>Checked by the JavaScript mirror, not by Lean:</strong> the kernel program is not built on this server. The theorems are proven all the same, and the launch is listed as checked by the mirror. <Link to="/docs/kernel">What the mirror is</Link></p>)
               : <p className="bad" role="alert">Lean does not accept this launch as stated: {[...fresh.problems, ...fresh.conditions.filter(c => !c.ok).map(c => `not yet: ${CONDITION_WORDS[c.id].toLowerCase()}`)].join('; ')}.</p>)}
             {promises.length > 0 && <>

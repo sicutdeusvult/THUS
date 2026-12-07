@@ -42,8 +42,8 @@ The built program is at `lean/.lake/build/bin/thus-kernel` after a build, and a 
 | `npm test` | Runs the tests |
 | `npm run check` | Types, the Lean rules and the tests, in one go |
 | `npm run lean:lint` | Checks the Lean files keep the rules. Needs no Lean |
-| `npm run lean:build` | Builds the proofs and the kernel program, writes the manifest. Needs Lean |
-| `npm run lean:verify` | The same build, changing nothing: is the manifest still true? |
+| `npm run lean:build` | Builds the proofs, runs THUS Lean's audit, builds the kernel program, writes the manifest. Needs THUS Lean: Linux on x86-64, or WSL |
+| `npm run lean:verify` | The same build, changing nothing: is the manifest still true? Also takes the official Lean, as a second opinion |
 | `npm run chain:doctor` | Is this machine ready to launch on chain? Sends nothing |
 | `npm run keypair -- --out <file>` | Makes a throwaway keypair file for a devnet rehearsal |
 | `npm run rehearse -- --url <site> --keypair <file>` | Two real launches on a running server, held to what Lean says |

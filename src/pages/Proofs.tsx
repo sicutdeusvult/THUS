@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { day, leanVersion } from '../lib/format'
+import { count, day, leanName, toolchainOf } from '../lib/format'
 import { useAsync } from '../lib/hooks'
 import { Failed, Loading, Tag, Words } from '../components/Bits'
 import { Dots } from '../components/Dots'
@@ -15,6 +15,7 @@ export function Proofs() {
   if (proofs.error) return <Failed error={proofs.error} retry={proofs.reload} />
   if (!proofs.data) return <Loading what="Loading the proofs" />
   const v = proofs.data; const all = v.counts.proven === v.counts.theorems && v.checked
+  const lean = toolchainOf(v.checked?.toolchain); const walked = v.checked?.library
   return (
     <>
       <header className="stack">
@@ -28,7 +29,10 @@ export function Proofs() {
           <div className="stack" style={{ flex: '1 1 300px', minWidth: 0 }}>
             <h2 className="h2">{v.counts.proven} of {v.counts.theorems} theorems proven.</h2>
             {v.checked
-              ? <p className="muted">Checked by Lean {leanVersion(v.checked.lean)} on {day(v.checked.at)}, and the files on this server are the ones it checked. No theorem rests on anything but Lean's own axioms: {v.allowedAxioms.join(', ')}.</p>
+              ? <>
+                <p className="muted">Checked by {leanName(v.checked)} on {day(v.checked.at)}, and the files on this server are the ones it checked. No theorem rests on anything but Lean's own axioms: {v.allowedAxioms.join(', ')}.</p>
+                {lean?.official && <p className="muted">THUS Lean is built from the source of Lean {lean.official} with nothing in it changed, so the proof checker is Lean's own code. Added to it are these theorems and a tool that checks a file against them. <a href={lean.page} target="_blank" rel="noreferrer">Its release</a> carries the record of that comparison, file by file.{walked ? ` Its audit walked all ${count(walked.declarations)} declarations of the library, the definitions too: every proof is finished and nothing is taken from compiled code.` : ''} The same files can be checked with the official Lean {lean.official} on any machine.</p>}
+              </>
               : <p className="bad" role="alert">Nothing is shown as proven: {v.problem}. The site says "proven" only of files Lean has checked exactly as they are.</p>}
             <div className="row"><Link to="/docs/proven" className="btn btn-ghost">What counts as proven</Link><Link to="/docs/verify" className="btn btn-ghost">Check it yourself</Link></div>
           </div>
@@ -60,7 +64,7 @@ export function Proofs() {
                     <span className="dot" data-on={t.proven} aria-hidden="true" />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="rule-words">{t.words ? <Words text={t.words} /> : <span className="mono">{t.short}</span>}</div>
-                      <div className="rule-meta">{t.tag && <span>{t.tag}</span>}<span className="mono">{t.short}</span><span>{t.proven ? (t.axioms && t.axioms.length ? `proven on ${t.axioms.join(', ')}` : 'proven on no axioms at all') : 'not proven'}</span></div>
+                      <div className="rule-meta">{t.tag && <span>{t.tag}</span>}{t.words && <span className="mono">{t.short}</span>}<span>{t.proven ? (t.axioms && t.axioms.length ? `proven on ${t.axioms.join(', ')}` : 'proven on no axioms at all') : 'not proven'}</span></div>
                       <details className="more"><summary>The statement in Lean</summary><LeanCode code={`theorem ${t.statement}`} label={`Lean statement of ${t.short}`} /></details>
                     </div>
                   </li>

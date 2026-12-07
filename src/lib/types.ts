@@ -35,7 +35,7 @@ export interface ChainInfo {
 }
 export interface Config {
   name: string; mode: Mode; menu: Menu; creatorSideBps: number; kernel: KernelStatus; leanCheck: boolean
-  proofs: { checked: { lean: string; toolchain: string; at: string } | null; problem: string | null; counts: ProofCounts }
+  proofs: { checked: Checked | null; problem: string | null; counts: ProofCounts }
   links: { x: string; github: string; telegram: string }; samples: boolean; chain: ChainInfo | null
 }
 export type Phase = 'curve' | 'complete' | 'graduated'
@@ -92,8 +92,12 @@ export interface FeesView { feeWallet: string; at: string; total: string; coins:
 export interface Theorem { name: string; short: string; tag: string; words: string; statement: string; line: number; axioms: string[] | null; proven: boolean }
 export interface ProofModule { id: string; name: string; file: string; summary: string; sha256: string; theorems: Theorem[] }
 export interface Promise_ { id: string; module: string; words: string; statement: string; proven: boolean }
+/** Which Lean checked the files that are here, and when. `official` is the toolchain of the official Lean it is built from, when it is a THUS
+ *  Lean. `library` is what THUS Lean's audit walked; `inToolchain` says the toolchain carries these very files built in, so a certificate
+ *  is checked by the toolchain alone. A manifest written before there was an audit has no `library`. */
+export interface Checked { lean: string; toolchain: string; at: string; official: string | null; library: { declarations: number; modules: number; inToolchain: boolean } | null }
 export interface Proofs {
-  checked: { lean: string; toolchain: string; at: string } | null; problem: string | null; allowedAxioms: string[]
+  checked: Checked | null; problem: string | null; allowedAxioms: string[]
   kernel: Record<string, { sha256: string; bytes: number }>; counts: ProofCounts; modules: ProofModule[]; promises: Promise_[]; chainPromises: Promise_[]
 }
 export interface Source { file: string; text: string; sha256: string; checked: boolean }

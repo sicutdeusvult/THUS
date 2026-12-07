@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useConfig, useWallet } from '../lib/app'
-import { ago, coins as wholeCoins, day, pct, pctOfNumerator, short, sol } from '../lib/format'
+import { ago, checkLines, coins as wholeCoins, day, leanLabel, pct, pctOfNumerator, short, sol, toolchainOf } from '../lib/format'
 import { useAsync, usePolled } from '../lib/hooks'
 import type { Coin as CoinT, Phase } from '../lib/types'
-import { Address, Avatar, CopyButton, Facts, Failed, Loading, Tag } from '../components/Bits'
+import { Address, Avatar, Command, CopyButton, Facts, Failed, Loading, Tag } from '../components/Bits'
 import { Explorer, Graduate, Live, OnChainTable, Payees, TradePanel } from '../components/Chain'
 import { Dots } from '../components/Dots'
 import { FeeChart } from '../components/FeeChart'
@@ -36,6 +36,17 @@ function OnChain({ coin, onPhase }: { coin: CoinT; onPhase: (p: Phase) => void }
 export function Coin() {
   const { id = '' } = useParams(); const config = useConfig()
   const coin = useAsync(() => api.coin(id), [id]); const proofs = useAsync(() => api.proofs(), []); const [phase, setPhase] = useState<Phase | ''>('')
+  /* a link to a coin's certificate (/coin/<id>#certificate) lands on it once the page has something to land on, and stays on it while the
+     parts above it (the pool, the rows read back from the chain) arrive and push it down: for a few seconds, or until the visitor moves */
+  const { hash } = useLocation(); const loaded = Boolean(coin.data)
+  useEffect(() => {
+    if (!loaded || hash !== '#certificate') return
+    let moved = false; const land = () => { if (!moved) document.getElementById('certificate')?.scrollIntoView({ block: 'start' }) }
+    const stop = () => { moved = true }; const signs = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const
+    land(); const watch = new ResizeObserver(land); watch.observe(document.body); const timer = window.setTimeout(() => watch.disconnect(), 4000)
+    signs.forEach(e => window.addEventListener(e, stop, { passive: true }))
+    return () => { watch.disconnect(); window.clearTimeout(timer); signs.forEach(e => window.removeEventListener(e, stop)) }
+  }, [loaded, hash])
   if (coin.error) return <Failed error={coin.error} retry={coin.reload} />
   if (!coin.data) return <Loading what="Loading the launch" />
   const c = coin.data; const l = c.launch; const p = c.plan; const on = c.chain
@@ -46,6 +57,10 @@ export function Coin() {
   const checked = byLean || Boolean(c.lean?.checked); const sure = checked && (!on || on.verified)
   const leanSaid = c.lean?.checked ? ` Lean itself then checked its certificate, on ${c.lean.axioms?.length ? c.lean.axioms.join(', ') : 'no axioms'}.` : ''
   const links = c.links ? ([['Website', c.links.website], ['X', c.links.x], ['Telegram', c.links.telegram]] as const).filter(([, v]) => v) : []
+  /* the lines that check the certificate with THUS Lean alone are printed only when the Lean that checked the files carries these very files
+     built in: the server's manifest says so, and names the toolchain. Otherwise the certificate is checked next to the sources, as before. */
+  const by = proofs.data?.checked; const lean = toolchainOf(by?.toolchain)
+  const how = by?.library?.inToolchain ? checkLines({ toolchain: by.toolchain, origin: window.location.origin, id: c.id, ticker: c.ticker }) : null
   return (
     <>
       <header className="stack">
@@ -64,9 +79,9 @@ export function Coin() {
           <div className="stack" style={{ flex: '1 1 300px', minWidth: 0 }}>
             <h2 className="h2">{sure ? 'Stated. Proven. Thus, launched.' : on && checked ? 'Stated and proven. Its pool is not what was proven.' : 'Stated, and checked by the mirror.'}</h2>
             {byLean
-              ? <p className="muted">The kernel program {c.kernel.version}, compiled from the Lean files with Lean {c.kernel.lean}, checked this launch{on ? ' before anything was built' : ''}.{leanSaid} {on ? (on.verified ? `Its pool was then read back from the chain and is what the plan says. The ${promises.length} promises below hold for it.` : 'Its pool was then read back from the chain and is NOT what the plan says: see the rows below.') : `The ${promises.length} promises below hold for it.`}</p>
+              ? <p className="muted">The kernel program {c.kernel.version}, compiled from the Lean files with {leanLabel(c.kernel.lean)}, checked this launch{on ? ' before anything was built' : ''}.{leanSaid} {on ? (on.verified ? `Its pool was then read back from the chain and is what the plan says. The ${promises.length} promises below hold for it.` : 'Its pool was then read back from the chain and is NOT what the plan says: see the rows below.') : `The ${promises.length} promises below hold for it.`}</p>
               : <p className="muted">The Lean kernel program was not built on the server that listed this launch, so its JavaScript mirror checked it instead.{leanSaid} {sure ? `The ${promises.length} promises below hold for it.` : `The ${promises.length} promises below are proven for every launch that is stated well, and the certificate lets Lean check that this one is.`}</p>}
-            <div className="row"><a className="btn btn-primary" href={`/api/coins/${c.id}/certificate.lean`} download={`${c.ticker}.lean`}>Download the certificate</a><Link to="/docs/verify" className="btn btn-ghost">Check it yourself</Link></div>
+            <div className="row"><a className="btn btn-primary" href={`/api/coins/${c.id}/certificate.lean`} download={`${c.ticker}.lean`}>Download the certificate</a>{how ? <a href="#certificate" className="btn btn-ghost">Check it yourself</a> : <Link to="/docs/verify" className="btn btn-ghost">Check it yourself</Link>}</div>
           </div>
         </div>
       </section>
@@ -133,10 +148,16 @@ export function Coin() {
         {proofs.error ? <Failed error={proofs.error} retry={proofs.reload} /> : <PromiseList promises={promises} />}
       </section>
 
-      <section className="stack" aria-labelledby="cert-title">
+      <section id="certificate" className="stack" aria-labelledby="cert-title" style={{ scrollMarginTop: 16 }}>
         <h2 id="cert-title" className="h2">The certificate</h2>
-        <p className="lead">A Lean file. Put it next to the THUS sources and run <code className="inline">lake env lean {c.ticker}.lean</code>: Lean's kernel checks this one launch and prints the axioms it rests on.</p>
-        <LeanCode code={c.certificate} title={`${c.ticker}.lean`} label="The certificate of this launch" />
+        {how && lean ? (
+          <>
+            <p className="lead">A Lean file: this one launch as it was stated, and the proof that every promise holds for it. Two lines in a terminal check it on your own machine.</p>
+            <Command lines={[how.save, how.check]} label={`The lines that check the certificate of ${c.ticker}`} />
+            <p className="muted small" style={{ maxWidth: '78ch' }}>The first line saves the certificate. The second hands it to <a href={lean.page} target="_blank" rel="noreferrer">THUS Lean</a>, which has the theorems of the <Link to="/proofs">proofs page</Link> built in. <a href="https://lean-lang.org/install/manual" target="_blank" rel="noreferrer">elan</a>, Lean's version manager, fetches it the first time: about 600 MB, for Linux on x86-64, which on Windows is WSL. The last line it prints starts with <code className="inline">ok:</code> only when Lean's kernel accepts every proof in the file on Lean's own three axioms. <Link to="/docs/verify">What that does and does not check, and the same with the official Lean</Link></p>
+          </>
+        ) : <p className="lead">A Lean file. Put it next to the THUS sources and run <code className="inline">lake env lean {c.ticker}.lean</code>: Lean's kernel checks this one launch and prints the axioms it rests on.</p>}
+        <LeanCode code={c.certificate} title={how?.file ?? `${c.ticker}.lean`} label="The certificate of this launch" />
       </section>
     </>
   )

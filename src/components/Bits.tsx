@@ -52,6 +52,17 @@ export function Words({ text }: { text: string }) {
   return <>{text.split('`').map((part, i) => (i % 2 ? <code className="inline" key={i}>{part}</code> : part))}</>
 }
 
+/** Lines for a terminal, shown as they are typed: never wrapped, scrollable sideways on a phone, and copied whole by one button. */
+export function Command({ lines, title = 'In a terminal', label = 'Lines for a terminal' }: { lines: string[]; title?: string; label?: string }) {
+  const text = lines.join('\n')
+  return (
+    <div className="code">
+      <div className="code-top"><span>{title}</span><CopyButton text={text} className="" /></div>
+      <pre tabIndex={0} aria-label={label}><code>{text}</code></pre>
+    </div>
+  )
+}
+
 /** Pairs of a label and a value, a row each. Every row is laid out on its own, so one long value does not squeeze the labels of all the others. */
 export function Facts({ rows, style }: { rows: (readonly [ReactNode, ReactNode] | null | false | undefined)[]; style?: CSSProperties }) {
   return <dl className="facts" style={style}>{rows.map((r, i) => (r ? <div key={i}><dt>{r[0]}</dt><dd>{r[1]}</dd></div> : null))}</dl>
