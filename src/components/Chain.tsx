@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type TradeBody } from '../lib/api'
 import { STAGE_WORDS, useMode, useSend, useWallet } from '../lib/app'
-import { coinsOf, countShort, moved, parseUnits, pct, pctShort, readWords, solOf, solShort, span, usdOf } from '../lib/format'
+import { coinsOf, countShort, moved, parseUnits, pct, pctShort, solOf, solShort, span, usdOf } from '../lib/format'
 import { useAsync, useDebounced, usePolled } from '../lib/hooks'
 import type { Coin, CoinState, Quote, Usd, WalletView } from '../lib/types'
 import { Address, Facts } from './Bits'
@@ -52,15 +52,15 @@ export function StatStrip({ coin, state, usd, stale }: { coin: Coin; state: Coin
   const waits = s.phase === 'complete'; const pays = done ? pct(coin.launch.tax) : waits ? 'Paused' : pctShort(s.fee.numerator)
   const paysNote = done || (s.fee.settled && s.phase === 'curve') ? 'the tax, on every trade' : waits ? 'until the coin has graduated' : s.fee.unit === 'blocks' ? `the creation block. The next pays ${pct(coin.launch.tax)}` : `the Shield is on. ${pct(coin.launch.tax)} in ${span(s.fee.endsIn)}`
   /* a server that does not read trades from the chain has the pool's own numbers and nothing of the coin's day */
-  const taped = s.volume !== undefined
+  const taped = s.volume !== undefined; const partial = s.reading || s.partial
   return (
     <dl className={taped ? 'stats stats-6' : 'stats stats-3'} aria-label={`${coin.ticker} right now`}>
       <div><dt>Market cap</dt><dd>{solShort(s.marketCap)} SOL</dd><dd className="stat-sub">{usd ? usdOf(s.marketCap, usd.sol) : 'the whole supply at the pool\'s price'}{stale ? '. Not refreshed' : ''}</dd></div>
-      {taped && s.reading && <div><dt>Moved in 24 h</dt><dd><span className="muted">reading</span></dd><dd className="stat-sub">the trades are being read from the chain</dd></div>}
-      {taped && s.reading && <div><dt>Volume, 24 h</dt><dd><span className="muted">reading</span></dd><dd className="stat-sub">{readWords(s.read) || 'it takes a moment the first time'}</dd></div>}
-      {taped && !s.reading && <div><dt>{s.since === 'launch' ? 'Since launch' : 'Moved in 24 h'}</dt><dd>{m ? <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span> : <span className="muted">not known</span>}</dd><dd className="stat-sub">{s.since === 'launch' ? `from ${solShort(coin.plan.openCap)} SOL at launch` : from !== null ? `from ${solShort(from)} SOL a day ago` : 'against a day ago'}</dd></div>}
-      {taped && !s.reading && <div><dt>Volume, 24 h</dt><dd>{solShort(s.volume ?? '0')} SOL</dd><dd className="stat-sub">{trades.toLocaleString('en-US')} {trades === 1 ? 'trade' : 'trades'}{usd && s.volume && s.volume !== '0' ? `, ${usdOf(s.volume, usd.sol)}` : ''}</dd></div>}
-      {taped && <div><dt>Holders</dt><dd>{s.holders === null || s.holders === undefined ? <span className="muted">counting</span> : `${countShort(s.holders)}${s.holdersMore ? '+' : ''}`}</dd><dd className="stat-sub">{s.holdersMore ? 'wallets, at the least' : s.holders === 1 ? 'wallet' : 'wallets'}</dd></div>}
+      {taped && partial && s.since !== 'launch' && <div><dt>Moved in 24 h</dt><dd><span className="muted">{s.historyError ? 'Retrying' : 'Syncing…'}</span></dd><dd className="stat-sub">History incomplete</dd></div>}
+      
+      {taped && (!partial || s.since === 'launch') && <div><dt>{s.since === 'launch' ? 'Since launch' : 'Moved in 24 h'}</dt><dd>{m ? <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span> : <span className="muted">not known</span>}</dd><dd className="stat-sub">{s.since === 'launch' ? `from ${solShort(coin.plan.openCap)} SOL at launch` : from !== null ? `from ${solShort(from)} SOL a day ago` : 'against a day ago'}</dd></div>}
+      {taped && <div><dt>Volume, 24 h</dt><dd>{partial && !trades ? (s.historyError ? 'Retrying' : 'Syncing…') : `${partial ? '≥' : ''}${solShort(s.volume ?? '0')} SOL`}</dd><dd className="stat-sub">{partial ? 'Indexed so far · ' : ''}{trades.toLocaleString('en-US')} {trades === 1 ? 'trade' : 'trades'}{usd && s.volume && s.volume !== '0' ? `, ${usdOf(s.volume, usd.sol)}` : ''}</dd></div>}
+      {taped && <div><dt>Holders</dt><dd>{s.holders === null || s.holders === undefined ? <span className="muted">{s.holdersError ? 'Retrying' : 'Counting…'}</span> : `${countShort(s.holders)}${s.holdersMore ? '+' : ''}`}</dd><dd className="stat-sub">{s.holdersMore ? 'wallets, at the least' : s.holders === 1 ? 'wallet' : 'wallets'}</dd></div>}
       <div><dt>{waits ? 'Trading' : 'A trade pays'}</dt><dd>{pays}</dd><dd className="stat-sub">{paysNote}</dd></div>
       <div><dt>{done ? 'Curve' : 'To graduation'}</dt><dd>{done ? 'Graduated' : `${s.progress > 0 && s.progress < 0.001 ? 'under 0.1' : Math.floor(s.progress * 1000) / 10}%`}</dd>
         {done ? <dd className="stat-sub">its liquidity is locked for good</dd> : <dd className="stat-sub"><Meter share={s.progress} label="How much of the curve is sold" slim />{solOf(s.reserve, 2)} of {solOf(s.threshold, 2)} SOL raised</dd>}</div>

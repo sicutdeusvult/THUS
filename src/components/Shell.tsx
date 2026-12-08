@@ -15,6 +15,7 @@ const NAV = [
   { to: '/', label: 'Markets', plain: 'Launches', short: 'Markets', plainShort: 'Launches', icon: 'coins' as const },
   { to: '/launch', label: 'New launch', plain: 'New launch', short: 'Launch', plainShort: 'Launch', icon: 'launch' as const },
   { to: '/proofs', label: 'Proofs', plain: 'Proofs', short: 'Proofs', plainShort: 'Proofs', icon: 'proofs' as const },
+  { to: '/engine', label: 'Lean Engine', plain: 'Lean Engine', short: 'Engine', plainShort: 'Engine', icon: 'engine' as const },
   { to: '/docs', label: 'Docs', plain: 'Docs', short: 'Docs', plainShort: 'Docs', icon: 'docs' as const },
   { to: '/about', label: 'How it works', plain: 'How it works', short: 'About', plainShort: 'About', icon: 'home' as const },
 ]
@@ -46,8 +47,7 @@ function Ticker() {
        A coin with a market says what it is worth and how far it moved. */
     const launched = coins.map(c => { const standing = c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'
       if (c.cap === undefined) return `${c.name}: ${standing}${c.sample ? ' (sample)' : ''}`
-      /* a coin whose trades are still being read has no move to show yet: what has been read so far would say too little */
-      const m = c.reading ? null : moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
+      const m = moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
     const base = [...launched, ...facts]; return [...base, ...base, ...base, ...base]
   }, [coins, config])
   return (
@@ -93,7 +93,7 @@ function Footer() {
   return (
     <footer className="footer">
       <div className="footer-row">
-        <Link to="/">{live ? 'Markets' : 'Launches'}</Link><Link to="/about">How it works</Link><Link to="/proofs">Proofs</Link><Link to="/docs">Docs</Link>{live && <Link to="/fees">Platform fees</Link>}
+        <Link to="/">{live ? 'Markets' : 'Launches'}</Link><Link to="/about">How it works</Link><Link to="/proofs">Proofs</Link><Link to="/engine">Lean Engine</Link><Link to="/docs">Docs</Link>{live && <Link to="/fees">Platform fees</Link>}
         {links.x && <a href={links.x} target="_blank" rel="noreferrer">X</a>}{links.telegram && <a href={links.telegram} target="_blank" rel="noreferrer">Telegram</a>}{links.github && <a href={links.github} target="_blank" rel="noreferrer">GitHub</a>}
       </div>
       <p className="footer-note">{p.checked ? `Every theorem on this site was checked by ${leanName(p.checked)} on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server, so nothing here is shown as proven.'} {mode === 'mainnet' ? 'Launches here are coins on Solana, in pools of Meteora\'s Dynamic Bonding Curve program. THUS holds no wallet: every transaction is signed in yours.' : mode === 'devnet' ? 'This site runs on Solana devnet: its coins are tests and its SOL is not real.' : 'This is a preview: launches are checked for real and nothing is sent to a chain.'}</p>

@@ -54,7 +54,7 @@ export const span = (seconds: number) => (seconds >= 90 ? `${Math.round(seconds 
 export function solShort(lamports: string | number | bigint) {
   const v = Number(lamports) / 1e9
   if (v >= 100_000) return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, roundingMode: 'trunc' } as Intl.NumberFormatOptions).format(v)
-  return solOf(lamports, v >= 1000 ? 0 : v >= 100 ? 1 : 2)
+  return solOf(lamports, v >= 1000 ? 0 : v >= 100 ? 1 : v >= 1 ? 2 : v >= .01 ? 4 : v >= .0001 ? 6 : 9)
 }
 /** How far something moved, from a fraction: 0.1243 is "12.4%" up, -0.031 is "3.1%" down. Under a twentieth of a percent it has not moved. */
 export function moved(v: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' } | null {
@@ -74,15 +74,6 @@ export function dollars(v: number) {
 export const usdOf = (lamports: string | number | bigint, price: number) => dollars(Number(lamports) / 1e9 * price)
 /** A count for a headline: 41, 1,204, "12.3K". */
 export const countShort = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n))
-/** How far the first reading of a coin's history is, as a sentence: "1,204 of 3,310 transactions read so far." Before the chain has
- *  been asked what there is to read, the coin is waiting for its turn. */
-export const readWords = (r?: { done: number; left: number | null } | null) => {
-  if (!r) return ''; const n = (v: number) => v.toLocaleString('en-US')
-  if (r.left === null) return r.done > 0 ? `${n(r.done)} ${r.done === 1 ? 'transaction' : 'transactions'} read so far.` : 'It is waiting for its turn.'
-  const all = r.done + r.left; return `${n(r.done)} of ${n(all)} ${all === 1 ? 'transaction' : 'transactions'} read so far.`
-}
-/** The same as a share, for where there is room for a number and no more: "36%", or nothing while it is not known. */
-export const readShare = (r?: { done: number; left: number | null } | null) => (!r || r.left === null || r.done + r.left <= 0 ? '' : `${Math.min(99, Math.floor(r.done / (r.done + r.left) * 100))}%`)
 /** A moment given in seconds, as how long ago. */
 export const agoOf = (seconds: number, now = Date.now()) => ago(new Date(seconds * 1000).toISOString(), now)
 /** A moment given in seconds, for the axis of a chart: the time of day, or the day when each step is a day or the day has changed. */
@@ -90,4 +81,9 @@ export function axisTime(seconds: number, step: number, withDay = false) {
   const d = new Date(seconds * 1000); const dayText = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   if (step >= 86400) return dayText
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return withDay ? `${dayText}, ${time}` : time
+}
+
+/** USD is display-only, and never presented after its ten-minute validity window. */
+export function freshUsd<T extends { at: string }>(usd: T | null | undefined): T | null {
+  const age = usd ? Date.now() - Date.parse(usd.at) : Infinity; return usd && age >= -60000 && age < 600000 ? usd : null
 }

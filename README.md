@@ -1,3 +1,5 @@
+> **0.6.0:** Lean Engine, network CLI, proof evidence explorer and multi-provider SOL/USD. See [ENGINE-UPDATE.md](ENGINE-UPDATE.md) and [Solanalib research workspace](research/solanalib/README.md).
+
 # THUS
 
 Stated. Proven. Thus, launched.
@@ -227,7 +229,7 @@ The ones that put a server on chain:
 | `THUS_RAISE_FEE_PCT` | The platform's part of the raise, in percent. 0 if unset |
 | `PINATA_JWT` | Pins pictures and metadata to IPFS. A secret |
 
-And the rest: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN` (all five in `docs/tested.md`), `THUS_TAPE`, `THUS_TAPE_SECONDS`, `THUS_TAPE_RPS`, `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP`, `THUS_TAPE_HOLDERS`, `THUS_USD`, `THUS_USD_URL`, `THUS_PLATFORM_MINT` (all nine in `docs/markets.md`), `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
+And the rest: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN` (all five in `docs/tested.md`), `THUS_TAPE`, `THUS_TAPE_SECONDS`, `THUS_TAPE_RPS`, `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP`, `THUS_USD`, `THUS_USD_URL`, `THUS_PLATFORM_MINT` (all eight in `docs/markets.md`), `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
 
 ## Deploy on Render
 
@@ -243,7 +245,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 128 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 119 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 
@@ -268,7 +270,7 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - What Lean has not checked never reaches the chain, and a server without the kernel program launches nothing.
 - A launch whose answer was lost is found on chain again, also after a restart.
 - A chain that is out of reach: the site still answers at once, the list still shows, and what needs the chain says so in words.
-- The doctor, the rehearsal, the fee claims and the making of configs run as their own processes, the way a terminal runs them. The doctor tries the reading the markets need on the endpoint it is pointed at, and says in which formats the transactions came.
+- The doctor, the rehearsal, the fee claims and the making of configs run as their own processes, the way a terminal runs them.
 - A script pointed at an address where no THUS server runs (a placeholder page, an older THUS, nothing at all) says so in words and signs nothing. These run on Windows too.
 - Random launches and trades: 160 of them from a fixed seed, every number of every trade the same on the chain, in the Lean model and in Meteora's SDK, and the same again on a second run. A model made to answer one lamport wrong is found, and the first difference says which trade.
 - The model program answers in the numbers of the Lean definitions, and the one that is shipped is the one the manifest names.
@@ -278,11 +280,7 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - The tape reads every trade from the chain: who made it, what it paid, its fee and the price it left, each held to the pool's own counters to the lamport. A swap sent without this site is on it like any other, and nothing is read twice.
 - Candles open where the one before closed, and a day is measured from the price a day ago. After graduation the trades are read from the pool's own events.
 - Holders are counted on the chain, the curve's and the pool's coins named and left out. An endpoint that does not search still gives the largest twenty, and the page says "at least".
-- A tape is kept on disk, a line a trade in a file that is only added to, read on from where it stopped, and says when it is not whole: a short reach back, a short memory. An endpoint that does not stop where it is told to is not followed back.
-- A transaction is read whatever format it was sent in: the first one, version 0 with accounts from a lookup table, version 1, and a version newer than any the reader has heard of, once the node names it.
-- No pool keeps another waiting. A transaction the endpoint answers with an error holds back its own pool alone, is passed over after three passes, is asked for again later, and is put on the tape in its place once it is handed out. A pool with a long history takes its share of a pass and no more, and however many long histories there are, a short one is read within a few passes.
-- An endpoint that hands out no transactions at all has nothing passed over. One that is over its limit is left alone until the next pass. Both are said at `/api/tape`, with nothing of the endpoint's address in the words.
-- Trades and holders come a page at a time: every row is on exactly one page.
+- A tape is kept on disk, a line a trade in a file that is only added to, read on from where it stopped, and says when it is not whole: a short reach back, a short memory, a transaction the endpoint will not hand out. An endpoint that stops answering is left alone until the next pass, and one that does not stop where it is told to is not followed back.
 - A coin whose trades are still being read says so, where it would otherwise show a day that is too small.
 - The list comes with the largest market cap first, each coin with its day and the platform's own coin named. A server set not to read trades lists the pools' own prices and says nothing of a coin's day.
 - The price of SOL in dollars comes from one source, is never waited for, and is not shown once it is ten minutes old.

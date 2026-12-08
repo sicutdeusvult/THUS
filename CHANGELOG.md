@@ -1,20 +1,27 @@
+# 0.6.0 — Lean Engine
+
+- Display-only SOL/USD fallback, cooldown, persistent cache and freshness checks.
+- Read-only Engine dashboard, launch evidence explorer, `thusctl` CLI and additional screener sorting.
+- Pinned isolated Solanalib research workspace and build regression workflow.
+- No production Lean, wallet, launch economics or on-chain program changes.
+
+## 0.5.3 — archival RPC diagnostics and Jupiter migration
+
+- Separate history retry state from trading RPC, use read-only raw JSON-parsed archival transactions with v1 opt-in, and expose sanitized per-side RPC failure codes.
+- Migrate the default SOL/USD endpoint to api.jup.ag with an optional server-side key.
+- No change to wallet signing, launch rules, or cached tape format.
+
+## 0.5.2 — strict TypeScript build hotfix
+
+- Narrow caught errors before reading their messages in the polling and async hooks. Fixes TS2339 without relaxing strict TypeScript settings or changing market indexing.
+
+## 0.5.1 — market reliability and compact responsive pages
+
+- Fixed blank tape configuration defaults; independent trade/holder refresh with bounded, fair per-pool retries and read-only RPC fallback.
+- Market, trade and holder pagination; compact four-column desktop cards and adaptive phone layout; sequential polling and explicit partial/stale states.
+- Added `/api/markets/status` and regression coverage. See [market update and deployment notes](MARKET-UPDATE.md).
+
 # Changelog
-
-## 0.5.1
-
-The tape reads mainnet. On its first run there, 0.5.0 stood still at one transaction and showed nothing: this is the fix, with pages for the two long lists.
-
-- **What went wrong.** 0.5.0 could not get past a transaction it could not read. It took any error for an endpoint that was not answering, ended its pass without a word in the log, and started the next pass at the same pool. So one transaction in one pool held back every other coin, and the holders with them: every card said "reading the chain" for good. Seen from outside, the live server had read three coins, then one coin's launch and first buy, and nothing after it. And there is a kind of transaction 0.5.0 could never read. It went through web3.js 1.x and asked by transaction version 0, and mainnet has carried version 1 transactions since September 2026: a node answers such a request for one of them with an error, every time. A local chain that serves one sell as version 1 puts the delivered 0.5.0 in the very state the live server was in.
-- **Every format is read.** `server/chain/txread.mjs` asks the node with the raw JSON-RPC call, as plain JSON, by the newest version there is, and brings what comes back into one shape whatever the format or the encoding: the first format, version 0 with accounts from lookup tables, version 1. If a node answers that it has a newer version still, it is asked again by that one. The list read back from the chain reads a coin's launch the same way. Nothing in the reading of a transaction goes through web3.js's own checks any more.
-- **No pool keeps another waiting.** A pass goes round in turns. Every pool gets a small slice first: the pools that just traded, then the histories still being read, the one that waited longest first. What is left of the pass goes to the pools that have more, the largest market first. So a coin with a short history is read within a pass or two, however many long ones there are. A transaction the node will not hand out holds back its own pool only. After three passes it is passed over: the tape reads on behind it, keeps its signature, asks for it again later (after ten minutes, twenty, forty, up to six hours), and puts it in its place once it has it. While a node hands out no transactions at all, nothing is passed over, so a tape never looks whole and is empty. A swap whose event cannot be read is taken from what the pool's two vaults gained and lost, as before, and a transaction no trade can be made of is logged and never stops the reading.
-- **It says what stands in the way.** `GET /api/tape`: how many coins are still being read, for each coin how far its curve and its pool are, which transaction it waits for, which were passed over, and the words of the last error, with nothing of the endpoint's address in them. The log names a transaction that was passed over, an endpoint that hands out none for a minute, and an endpoint that is over its limit for a minute. A card says "36% read" while its coin is read, and the coin's page says "1,204 of 3,310 transactions read so far".
-- **The doctor tries it on your endpoint.** `npm run chain:doctor` has a new line, `markets`: it asks the endpoint for the newest transactions of Meteora's curve program the way the site asks for a pool's, and says how many it was handed and in which formats (the first one, version 0, version 1).
-- **A first reading does not wait for visitors.** While a history is being read the passes follow one another whether or not anybody is looking. The small coins are read inside the first minute.
-- **Pages.** The Trades tab shows twenty-five trades a page, the Holders tab twenty holders a page, each with Newest or First, one back, one on, and Oldest or Last. The server keeps a coin's largest 1,000 accounts for the list (`THUS_TAPE_HOLDERS`), in a file of their own under `tape/`, and the count of holders is still of all of them. `GET /api/coins/<id>/trades` takes `offset`, `GET /api/coins/<id>/holders` takes `limit` and `offset`.
-- **Nothing to do on the server but deploy.** The tape files 0.5.0 left on the disk are read on from where they stand.
-- The Lean files, the kernel program, the model program and the manifest are those of 0.4.0, byte for byte.
-- Not tried from where this was built: mainnet itself. Version 1 is tested against a local chain that serves it the way a mainnet node is documented to, and the delivered 0.5.0 was run against that chain to see it stand still the way the live server did. Whether the transaction on mainnet is what it looks like is said by `/api/tape` after the deploy.
-- **Tests.** 128.
 
 ## 0.5.0
 

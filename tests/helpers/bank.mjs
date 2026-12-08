@@ -49,10 +49,6 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
   const accountsDir = path.join(FIXTURES, 'accounts'); if (fs.existsSync(accountsDir)) for (const f of fs.readdirSync(accountsDir).filter(n => n.endsWith('.json')).sort()) { const j = JSON.parse(fs.readFileSync(path.join(accountsDir, f), 'utf8')); const a = j.account; svm.setAccount(key(j.pubkey), { lamports: BigInt(a.lamports), data: Buffer.from(a.data[0], 'base64'), owner: new PublicKey(a.owner), executable: Boolean(a.executable), rentEpoch: 0n }); }
   const clockAt = (s, t) => { const c = svm.getClock(); svm.setClock(new Clock(BigInt(s), c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, BigInt(t))); }; svm.warpToSlot(BigInt(slot)); clockAt(slot, now);
   const slotNow = () => Number(svm.getClock().slot); const timeNow = () => Number(svm.getClock().unixTimestamp); const history = new Map(); const order = []; const known = new Set(); const signatureLists = { count: 0 }; const refused = new Set(); /* methods this endpoint does not serve, for a test of what THUS does then */ const programSearches = { count: 0 };
-  /* What a test can make this endpoint do with single transactions: serve one as a later format (`versions`: signature to 0 or 1; `lookups`:
-     signature to how many of its last accounts came from a lookup table), list one and not hand it out (`withheld`), answer one with an
-     error every time (`broken`: signature to { code, message }), and not stop a list of signatures where it is told to (`quirks.ignoreUntil`). */
-  const versions = new Map(); const lookups = new Map(); const withheld = new Set(); const broken = new Map(); const quirks = { ignoreUntil: false, down: new Set() /* methods this endpoint answers 429 to: over its limit */ };
   const acct = address => { const a = svm.getAccount(key(address)); if (!a) return null; const data = Buffer.from(a.data); return { lamports: Number(a.lamports), owner: new PublicKey(a.owner.toBytes ? a.owner.toBytes() : a.owner).toBase58(), data: [data.toString('base64'), 'base64'], executable: a.executable, rentEpoch: 0, space: data.length }; };
   const tokenOf = address => { const a = acct(address); if (!a || !TOKEN_PROGRAMS.has(a.owner) || a.space < 165) return null; const d = Buffer.from(a.data[0], 'base64'); if (a.space > 165 && d[165] !== 2) return null; return { mint: new PublicKey(d.subarray(0, 32)).toBase58(), owner: new PublicKey(d.subarray(32, 64)).toBase58(), amount: d.readBigUInt64LE(64), programId: a.owner }; };
   const decimalsOf = mint => { const a = acct(mint); return a ? Buffer.from(a.data[0], 'base64')[44] : 0; }; const lamports = address => Number(svm.getBalance(key(address)) ?? 0n);
@@ -108,35 +104,19 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
         for (const k of known) { const a = acct(k); if (!a || a.owner !== program) continue; const d = Buffer.from(a.data[0], 'base64'); if ((opt.filters || []).every(f => holds(d, f))) value.push({ pubkey: k, account: cut(a, d) }); }
         programSearches.count++; return ok(opt.withContext ? { context, value } : value); }
       case 'getSignaturesForAddress': { /* newest first; `before` starts after that signature, `until` stops in front of that one, as on a cluster */
-        const lim = Number(params[1]?.limit || 1000); let list = [...order].reverse().filter(s => history.get(s).keys.includes(params[0])); if (params[1]?.before) { const at = list.indexOf(params[1].before); list = at >= 0 ? list.slice(at + 1) : list; } if (params[1]?.until && !quirks.ignoreUntil) { const at = list.indexOf(params[1].until); if (at >= 0) list = list.slice(0, at); } signatureLists.count++;
+        const lim = Number(params[1]?.limit || 1000); let list = [...order].reverse().filter(s => history.get(s).keys.includes(params[0])); if (params[1]?.before) { const at = list.indexOf(params[1].before); list = at >= 0 ? list.slice(at + 1) : list; } if (params[1]?.until) { const at = list.indexOf(params[1].until); if (at >= 0) list = list.slice(0, at); } signatureLists.count++;
         return ok(list.slice(0, lim).map(s => ({ signature: s, slot: history.get(s).slot, err: null, memo: null, blockTime: history.get(s).blockTime, confirmationStatus: 'finalized' }))); }
       case 'getTokenLargestAccounts': { /* a mint's twenty largest token accounts, zero ones among them when there are fewer, as a node answers */
         const value = []; for (const k of known) { const t = tokenOf(k); if (t && t.mint === params[0]) value.push({ address: k, amount: t.amount.toString(), decimals: decimalsOf(t.mint), uiAmount: Number(t.amount) / 10 ** decimalsOf(t.mint), uiAmountString: String(Number(t.amount) / 10 ** decimalsOf(t.mint)) }); }
         value.sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : BigInt(b.amount) < BigInt(a.amount) ? -1 : 0)); return ok({ context, value: value.slice(0, 20) }); }
       case 'getSignatureStatuses': return ok({ context, value: params[0].map(s => { const h = history.get(s); return h ? { slot: h.slot, confirmations: null, err: null, status: { Ok: null }, confirmationStatus: 'finalized' } : null; }) });
-      case 'getTransaction': { const sig = params[0]; const cfg = params[1] || {}; const h = history.get(sig); if (!h || withheld.has(sig)) return ok(null);
-        if (broken.has(sig)) return { jsonrpc: '2.0', id, error: broken.get(sig) };
-        /* a transaction is in the first format unless a test says otherwise; one in a later format is handed out only to a caller that names that version or a higher one, as on a cluster */
-        const version = versions.get(sig) ?? (lookups.has(sig) ? 0 : 'legacy'); const max = cfg.maxSupportedTransactionVersion;
-        if (version !== 'legacy' && !(Number.isInteger(max) && max >= version)) return { jsonrpc: '2.0', id, error: { code: -32015, message: `Transaction version (${version}) is not supported by the requesting client. Please try the request again with the following configuration parameter: "maxSupportedTransactionVersion": ${version}` } };
-        const meta = { err: null, fee: 5000, preBalances: h.pre.lamports, postBalances: h.post.lamports, preTokenBalances: h.pre.tokens, postTokenBalances: h.post.tokens, logMessages: h.logs, innerInstructions: h.inner, computeUnitsConsumed: h.units };
-        if (cfg.encoding === 'json') {
-          /* plain JSON: accounts by their place in the list. `lookups` serves the last n accounts as loaded from a lookup table, the
-             writable before the readonly, which is the order a message's own accounts end in: every index stays what it was. */
-          const cut = h.keys.length - (version === 0 ? Math.min(lookups.get(sig) || 0, h.keys.length - 1) : 0); const at = k => h.keys.indexOf(k);
-          const compiled = ix => ({ programIdIndex: at(ix.programId), accounts: ix.accounts.map(at), data: ix.data, stackHeight: ix.stackHeight ?? null });
-          const loaded = h.keys.slice(cut).map((k, i) => ({ k, w: h.flags[cut + i].writable }));
-          return ok({ slot: h.slot, blockTime: h.blockTime, version, meta: { ...meta, innerInstructions: h.inner.map(g => ({ index: g.index, instructions: g.instructions.map(compiled) })), ...(version === 'legacy' ? {} : { loadedAddresses: { writable: loaded.filter(x => x.w).map(x => x.k), readonly: loaded.filter(x => !x.w).map(x => x.k) } }) },
-            transaction: { signatures: [sig], message: { header: { numRequiredSignatures: h.flags.filter(f => f.signer).length, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 0 }, accountKeys: h.keys.slice(0, cut), instructions: h.top.map(compiled), recentBlockhash: h.blockhash,
-              ...(version === 0 ? { addressTableLookups: [] } : {}), ...(version === 1 ? { transactionConfig: { computeUnitLimit: 200000, heapSize: null, loadedAccountsDataSizeLimit: 200000, priorityFee: 0 } } : {}) } } });
-        }
-        return ok({ slot: h.slot, blockTime: h.blockTime, version, meta,
-          transaction: { signatures: [sig], message: { accountKeys: h.keys.map((pubkey, i) => ({ pubkey, signer: h.flags[i].signer, writable: h.flags[i].writable, source: 'transaction' })), instructions: h.top, recentBlockhash: h.blockhash } } }); }
+      case 'getTransaction': { const h = history.get(params[0]); if (!h) return ok(null);
+        return ok({ slot: h.slot, blockTime: h.blockTime, version: 'legacy', meta: { err: null, fee: 5000, preBalances: h.pre.lamports, postBalances: h.post.lamports, preTokenBalances: h.pre.tokens, postTokenBalances: h.post.tokens, logMessages: h.logs, innerInstructions: h.inner, computeUnitsConsumed: h.units },
+          transaction: { signatures: [params[0]], message: { accountKeys: h.keys.map((pubkey, i) => ({ pubkey, signer: h.flags[i].signer, writable: h.flags[i].writable, source: 'transaction' })), instructions: h.top, recentBlockhash: h.blockhash } } }); }
       default: return { jsonrpc: '2.0', id, error: { code: -32601, message: `the LiteSVM endpoint does not serve ${method}` } };
     }
   }
-  const fetch = async (_url, init) => { const body = JSON.parse(String(init?.body)); if (!Array.isArray(body) && quirks.down.has(body.method)) return new Response('too many requests', { status: 429 });
-    const payload = Array.isArray(body) ? body.map(respond) : respond(body); return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  const fetch = async (_url, init) => { const body = JSON.parse(String(init?.body)); const payload = Array.isArray(body) ? body.map(respond) : respond(body); return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } }); };
   const connection = new Connection('http://127.0.0.1:8899', { commitment: 'confirmed', fetch, disableRetryOnRateLimit: true });
   /** Sign and send. Everything sent before the next nextSlot() lands in the same slot, in the order it was sent. Returns the signature. */
   async function send(tx, signers) { tx.feePayer = signers[0].publicKey; tx.recentBlockhash = svm.latestBlockhash(); tx.sign(...signers); return connection.sendRawTransaction(tx.serialize(), { skipPreflight: true }); }
@@ -145,7 +125,7 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
   /** A stretch of time in which nothing happens: the clock put forward by `seconds`, and the slot with it. */
   const ahead = seconds => { clockAt(slotNow() + Math.round(seconds * 2.5), timeNow() + Math.round(seconds)); svm.expireBlockhash(); return timeNow(); };
   const fund = (pk, sol = 100) => { svm.airdrop(key(pk), BigInt(Math.round(sol * LAMPORTS_PER_SOL))); return pk; };
-  return { svm, connection, send, nextSlot, ahead, fund, slot: slotNow, time: timeNow, history, order, tokenOf, lamports, acct, programSearches, signatureLists, refused, versions, lookups, withheld, broken, quirks, rpc: body => (Array.isArray(body) ? body.map(respond) : respond(body)) };
+  return { svm, connection, send, nextSlot, ahead, fund, slot: slotNow, time: timeNow, history, order, tokenOf, lamports, acct, programSearches, signatureLists, refused, rpc: body => (Array.isArray(body) ? body.map(respond) : respond(body)) };
 }
 /** The bank as an HTTP JSON-RPC endpoint on this machine, for a command that is run as its own process (the doctor): { url, close }. */
 export function serveBank(B) {

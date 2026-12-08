@@ -1,3 +1,4 @@
+import { freshUsd } from '../lib/format'
 // A coin's own page. What it is and how it was launched stand at the top; on chain, six numbers, the chart and the trade stand under
 // that, side by side on a wide screen. Everything else is one tab away: the trades, the holders, the rules, the proof, and the rest.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -206,7 +207,7 @@ function CoinPage({ c, proofs }: { c: CoinT; proofs: Async<Proofs> }) {
   const state = usePolled(() => (live ? api.state(c.id) : Promise.resolve(null)), [c.id, live], live ? 5000 : 0)
   const view = usePolled(() => (live && owner ? api.walletView(c.id, owner) : Promise.resolve(null)), [c.id, owner, live], live ? 15_000 : 0)
   const changed = () => { state.reload(); view.reload() }
-  const s = state.data; const phase: Phase | undefined = s?.phase ?? (on?.graduatedAt ? 'graduated' : undefined); const usd = s?.usd ?? config.usd ?? null
+  const s = state.data; const phase: Phase | undefined = s?.phase ?? (on?.graduatedAt ? 'graduated' : undefined); const usd = freshUsd(s ? s.usd : config.usd)
   /* "proven" is said of this launch only when Lean checked it: its kernel program, or Lean itself on the certificate. Of a coin on chain it
      is said only when, on top of that, its pool was read back and is what the plan says. */
   const checked = c.kernel.backend === 'lean' || Boolean(c.lean?.checked); const sure = checked && (!on || on.verified)
@@ -234,8 +235,8 @@ function CoinPage({ c, proofs }: { c: CoinT; proofs: Async<Proofs> }) {
   useEffect(() => { const el = trade.current; if (!el || typeof IntersectionObserver !== 'function') return; const watch = new IntersectionObserver(([e]) => setTradeSeen(e.isIntersecting), { threshold: 0.15 }); watch.observe(el); return () => watch.disconnect() }, [live, Boolean(s)])
 
   let panel: ReactNode
-  if (tab === 'trades') panel = <section className="panel"><TradesTable key={c.id} coin={c} usd={usd} /></section>
-  else if (tab === 'holders') panel = <section className="panel"><HoldersList key={c.id} coin={c} graduated={phase === 'graduated'} /></section>
+  if (tab === 'trades') panel = <section className="panel"><TradesTable coin={c} usd={usd} /></section>
+  else if (tab === 'holders') panel = <section className="panel"><HoldersList coin={c} graduated={phase === 'graduated'} /></section>
   else if (tab === 'rules') panel = <Rules c={c} row={row} state={s} view={view.data} changed={changed} />
   else if (tab === 'proof') panel = <Proof c={c} proofs={proofs} sure={sure} checked={checked} />
   else panel = <About c={c} state={s} />

@@ -42,8 +42,9 @@ export function Pie({ share, size = 38, on = 'paper' }: { share: number; size?: 
 }
 
 /** The small pictures of the navigation, drawn from the same dots. */
-export function NavIcon({ name, size = 28 }: { name: 'home' | 'launch' | 'coins' | 'proofs' | 'docs'; size?: number }) {
+export function NavIcon({ name, size = 28 }: { name: 'home' | 'launch' | 'coins' | 'proofs' | 'docs' | 'engine'; size?: number }) {
   const p = { width: size, height: size, viewBox: '0 0 28 28', 'aria-hidden': true as const, fill: 'none', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  if (name === 'engine') return <svg {...p}><rect x="6" y="6" width="16" height="16" rx="3" /><path d="M10 2v4m8-4v4M10 22v4m8-4v4M2 10h4m-4 8h4m16-8h4m-4 8h4M10 14l3 3 5-6" /></svg>
   if (name === 'home') return <svg {...p}><circle cx="7" cy="20" r="4.2" fill="currentColor" stroke="none" /><circle cx="21" cy="20" r="4.2" fill="currentColor" stroke="none" /><circle cx="14" cy="7.5" r="4.2" fill="currentColor" stroke="none" /></svg>
   if (name === 'launch') return <svg {...p}><circle cx="14" cy="14" r="10" /><path d="M14 9v10M9 14h10" /></svg>
   if (name === 'coins') return <svg {...p}><circle cx="6" cy="7" r="2.6" fill="currentColor" stroke="none" /><path d="M12 7h11" /><circle cx="6" cy="14" r="2.6" fill="currentColor" stroke="none" /><path d="M12 14h11" /><circle cx="6" cy="21" r="2.6" fill="currentColor" stroke="none" /><path d="M12 21h11" /></svg>

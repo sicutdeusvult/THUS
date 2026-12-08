@@ -9,6 +9,7 @@ import { Coin } from './pages/Coin'
 import { Proofs, Source } from './pages/Proofs'
 import { Docs } from './pages/Docs'
 import { Fees } from './pages/Fees'
+import { Engine } from './pages/Engine'
 
 function NotFound() {
   return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Open the markets</Link></div></div>
@@ -36,6 +37,7 @@ export function App() {
             <Route path="/coins" element={<Markets />} />
             <Route path="/coin/:id" element={<Coin />} />
             <Route path="/proofs" element={<Proofs />} />
+            <Route path="/engine" element={<Engine />} />
             <Route path="/proofs/source/*" element={<Source />} />
             <Route path="/fees" element={<Fees />} />
             <Route path="/docs" element={<Docs />} />

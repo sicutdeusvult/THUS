@@ -62,3 +62,33 @@ test('read-only RPC methods fail over on provider JSON-RPC errors', async () => 
    const tape = fixture(t, { env: { THUS_TAPE_RPS: '', THUS_TAPE_SECONDS: '', THUS_TAPE_BACKFILL: '', THUS_TAPE_KEEP: '' } });
    const s = tape.status(); assert.deepEqual([s.callsASecond, s.everySeconds, s.reach, s.keep], [5, 15, 5000, 20000]);
  });
+
+test('raw archival reader accepts parsed version-1 transactions without the old SDK decoder', async () => {
+  const calls = []; const sig = 'test-signature';
+  const rpc = makeRpc({ urls: ['https://a.example'], fetchImpl: async (_url, init) => {
+    const req = JSON.parse(init.body); calls.push(req);
+    const result = req.method === 'getSignaturesForAddress' ? [{ signature: sig, slot: 100, err: null }] : { version: 1, slot: 100, blockTime: 123, transaction: { signatures: [sig], message: { accountKeys: [{ pubkey: address(5) }], instructions: [] } }, meta: { err: null, innerInstructions: [] } };
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }), { headers: { 'content-type': 'application/json' } });
+  } });
+  assert.equal((await rpc.history.getSignaturesForAddress(new PublicKey(address(1)), { limit: 10 }))[0].signature, sig);
+  assert.equal((await rpc.history.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' })).version, 1);
+  assert.equal(calls[1].params[1].maxSupportedTransactionVersion, 1);
+  assert.equal(calls[1].params[1].encoding, 'jsonParsed');
+});
+
+test('history reports which RPC method failed and never exposes provider error text', async t => {
+  const c = coin(1);
+  const tape = fixture(t, { coins: [c], conn: { getSignaturesForAddress: async () => [{ signature: 'sig', slot: 1, err: null }], getParsedTransaction: async () => { throw Object.assign(new Error('secret api key xyz'), { code: -32015 }); } } });
+  const pass = await tape.pass({ force: true }); assert.equal(pass.read, 1);
+  assert.deepEqual(tape.status().historyFailures, [{ coin: c.id, side: 'curve', method: 'getTransaction', reason: 'unsupported transaction version', code: -32015 }]);
+  assert.equal(tape.trades(c).historyError, true);
+  assert.equal(JSON.stringify(tape.status()).includes('secret'), false);
+});
+
+test('raw archival error codes survive the RPC adapter without leaking provider text', async () => {
+  const rpc = makeRpc({ urls: ['https://a.example/?api-key=SECRET'], fetchImpl: async (_url, init) => {
+    const req = JSON.parse(init.body);
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, error: { code: -32015, message: 'do not disclose SECRET' } }), { headers: { 'content-type': 'application/json' } });
+  } });
+  await assert.rejects(() => rpc.history.getParsedTransaction('test'), e => e.code === -32015 && !e.message.includes('SECRET'));
+});

@@ -14,8 +14,7 @@ import path from 'node:path';
 import { PublicKey } from '@solana/web3.js';
 import { args, loadEnv, ROOT, sol } from './lib/wallet-file.mjs';
 import { chainConfig, createChain, isWalletAddress } from '../server/chain/engine.mjs';
-import { configParams, DBC_PROGRAM } from '../server/chain/params.mjs';
-import { makeReader } from '../server/chain/txread.mjs';
+import { configParams } from '../server/chain/params.mjs';
 import { raiseFee as raiseFeeOf } from '../src/lib/mirror.mjs';
 import { check, cleanSpec, kernelStatus, readMenu } from '../server/kernel.mjs';
 import { proofsView } from '../server/proofs.mjs';
@@ -43,17 +42,6 @@ const t0 = Date.now(); const status = await chain.look();
 say(status.ready, 'cluster', status.ready ? `${status.cluster}, through ${chain.rpcHosts.join(', ')} (${Date.now() - t0} ms). Meteora's curve and pool programs and the graduation config are there.` : status.problem);
 if (!status.ready) { console.log('\nThe cluster cannot be used as it is set up, so nothing further was tried.'); process.exit(1); }
 try { const slot = await chain.conn.getSlot('confirmed'); const time = await chain.conn.getBlockTime(slot).catch(() => null); const lag = time ? Math.round(Date.now() / 1000 - time) : null; say(lag === null || lag < 60, 'clock', lag === null ? `slot ${slot}; the node did not give its time` : `slot ${slot}, ${lag} s behind this machine's clock`); } catch (e) { say(false, 'clock', String(e?.message || e).slice(0, 120)); }
-/* What the markets need of the endpoint: the newest transactions of Meteora's curve program, asked for the way the site asks for
-   a pool's (server/chain/txread.mjs). An endpoint that lists transactions and does not hand them out shows no trades and no chart. */
-try {
-  const reader = makeReader(chain.conn); const newest = (await reader.signatures(DBC_PROGRAM, { limit: 40 })).filter(s => !s.err).slice(0, 12); const formats = {}; const wrong = new Set(); let got = 0;
-  for (const s of newest) {
-    try { const tx = await reader.read(s.signature); if (!tx || tx.bare) { wrong.add('listed and not handed out'); continue; } got++; const f = tx.version === 'legacy' ? 'the first format' : `version ${tx.version}`; formats[f] = (formats[f] || 0) + 1; }
-    catch (e) { wrong.add(String(e?.message || e).slice(0, 100)); }
-  }
-  if (!newest.length) note('markets', 'the endpoint lists no transaction of the curve program yet, so reading one could not be tried');
-  else say(got === newest.length, 'markets', `the endpoint handed out ${got} of the curve program's ${newest.length} newest transactions, asked for the way the site reads trades (${Object.entries(formats).map(([f, n]) => `${n} in ${f}`).join(', ') || 'none'})${wrong.size ? `. Not read: ${[...wrong].join('; ')}` : ''}`);
-} catch (e) { say(false, 'markets', `the endpoint did not list the curve program's transactions: ${String(e?.message || e).slice(0, 160)}`); }
 /* the builds of the programs this cluster holds, next to the builds the tests of this release ran against (server/chain/watch.mjs) */
 try {
   const v = await chain.watch.look(); let other = 0;
