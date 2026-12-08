@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { unpackLeanArchive } from './lean-archive.mjs';
 import { ROOT, LEAN_DIR } from '../server/kernel.mjs';
 import { LEAN_PIN as pin, PACKED_LAKE, sourceProblems, releaseProblems, assertRelease } from '../server/release.mjs';
 const run=(cmd,args,opts={})=>{const r=spawnSync(cmd,args,{cwd:ROOT,stdio:'inherit',...opts}); if(r.error || r.status!==0) throw new Error(`${cmd} failed (${r.error?.code || r.status || r.signal})`);};
@@ -32,8 +33,17 @@ async function main(){
       }
       if(fs.statSync(archive).size!==pin.archiveBytes || await archiveHash(archive)!==pin.archiveSha256) { if(!env.THUS_LEAN_ARCHIVE) fs.rmSync(archive,{force:true}); throw new Error('THUS Lean release archive SHA-256 or length mismatch'); }
       if(truthy(env.THUS_VERIFY_ATTESTATION)) run('gh',['attestation','verify',archive,'--repo','sicutdeusvult/thus-lean','--signer-workflow','sicutdeusvult/thus-lean/.github/workflows/thus-lean.yml','--source-ref',`refs/tags/v${pin.version}`,'--deny-self-hosted-runners']);
-      fs.rmSync(path.dirname(path.dirname(PACKED_LAKE)),{recursive:true,force:true});
-      run('tar',['--zstd','-xf',archive,'-C',cache]);
+      // Stage the verified archive so a failed extraction cannot leave a half-installed toolchain.
+      const target=path.dirname(path.dirname(PACKED_LAKE));
+      const stage=fs.mkdtempSync(path.join(cache,'.unpack-'));
+      try {
+        console.log('[thus-build] extracting verified Lean archive (streaming)');
+        await unpackLeanArchive(archive,stage);
+        const unpacked=path.join(stage,path.basename(target));
+        if(!usable(path.join(unpacked,'bin','lake'))) throw new Error('Extracted toolchain does not report the pinned version and commit');
+        fs.rmSync(target,{recursive:true,force:true});
+        fs.renameSync(unpacked,target);
+      } finally { fs.rmSync(stage,{recursive:true,force:true}); }
       if(!env.THUS_LEAN_ARCHIVE) fs.rmSync(archive,{force:true});
       if(!usable(PACKED_LAKE)) throw new Error('Extracted toolchain does not report the pinned version and commit');
     }
