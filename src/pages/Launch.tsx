@@ -108,7 +108,7 @@ export function Launch() {
       setStep('signing'); const signed = await sign(prepared.transaction)
       setStep('sending'); const sent = await api.submit(prepared.launchId, signed)
       let coin = sent.coin ?? null; if (!coin) { setStep('listing'); coin = await waitListed(prepared.launchId) }
-      if (coin) navigate(`/coin/${coin.id}`); else setError('The launch landed on chain, and this server has not listed it yet. It will appear under Launches by itself: do not launch it again.')
+      if (coin) navigate(`/coin/${coin.id}`); else setError('The launch landed on chain, and this server has not listed it yet. It will appear on the front page by itself: do not launch it again.')
     } catch (e) {
       if (e instanceof ApiError && e.check) setChecked({ key, result: e.check })
       if (e instanceof ApiError && e.signature && prepared) { setStep('listing'); const coin = await waitListed(prepared.launchId); if (coin) { navigate(`/coin/${coin.id}`); return } setError('The chain did not say in time what became of the launch. It may still land: look under Launches in a minute before trying again.') }

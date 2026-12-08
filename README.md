@@ -12,7 +12,7 @@ Block 0 is on for every coin: a swap in the block that creates a coin pays 88%, 
 
 ## Where this build stands
 
-This is version 0.4. A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
+This is version 0.5. A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
 
 | `THUS_CHAIN` | What a launch is |
 |---|---|
@@ -25,14 +25,15 @@ On chain:
 |---|---|
 | The launch: one transaction, checked by Lean first, signed by no wallet but the creator's | The Guard and the Vault as programs on chain. Both are proven as models |
 | Block 0 and the Shield, as the pool's own fee schedule | A fee split between several wallets: on chain the pool pays one, the creator's |
-| The creator's side, paid by the pool itself and claimed by the creator | A price chart, a trade history, a list of holders |
-| Trading on the curve and, after graduation, on the DAMM v2 pool | A price in dollars: the curve is stated in SOL |
+| The creator's side, paid by the pool itself and claimed by the creator | A curve stated in dollars: it is stated in SOL, and the dollars a page shows are a reading aid |
+| Trading on the curve and, after graduation, on the DAMM v2 pool | |
+| The markets: every coin with its market cap, its day, its chart, its trades and its holders, all read from the chain | |
 | Graduation, by Meteora's keeper or by anyone, into liquidity locked for good | |
 | The platform's fees, claimed by the fee wallet from a page or from a terminal | |
 
 **The server holds no private key.** It builds each transaction and hands it over unsigned, a wallet signs it first, and the server sends only what it built. The platform's fee wallet is known to it by its address alone.
 
-**What has been run, and what has not.** Everything above has been run against Meteora's own builds of its programs in a local chain: in the tests, to the lamport against what Lean says, and in a headless browser with a wallet that signs. Nothing has been sent to devnet or to mainnet from where this was built, and no wallet app has signed one of its transactions. `docs/deploy.md` is the way from here to mainnet: a doctor, a rehearsal on devnet, then mainnet.
+**What has been run, and what has not.** Everything above has been run against Meteora's own builds of its programs in a local chain: in the tests, to the lamport against what Lean says, and in a headless browser with a wallet that signs. The markets were run the same way: the tape that reads the trades is held to the pools' own counters to the lamport, and a buy made on a coin's page shows up in its list of trades. Nothing has been sent to devnet or to mainnet from where this was built, and no wallet app has signed one of its transactions. `docs/deploy.md` is the way from here to mainnet: a doctor, a rehearsal on devnet, then mainnet.
 
 ## Run it
 
@@ -137,7 +138,7 @@ lean/                 the Lean package
   menu.json           the menus, as the kernel program prints them
   bin/linux-x64/      the kernel program, built for Linux on x86-64
 server.mjs, server/   the server: the API under /api and the built site
-  chain/              the chain: from Lean's plan to a pool, transactions, trades, claims, graduation
+  chain/              the chain: from Lean's plan to a pool, transactions, trades, claims, graduation, and the tape that reads every trade back
 src/                  the site (React, Vite, TypeScript); src/lib/mirror.mjs is the mirror
 docs/                 the pages under /docs on the site
 tests/                node --test; tests/chain-*.test.mjs run against Meteora's own programs
@@ -226,7 +227,7 @@ The ones that put a server on chain:
 | `THUS_RAISE_FEE_PCT` | The platform's part of the raise, in percent. 0 if unset |
 | `PINATA_JWT` | Pins pictures and metadata to IPFS. A secret |
 
-And the rest: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN` (all five in `docs/tested.md`), `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
+And the rest: `THUS_WATCH`, `THUS_WATCH_MINUTES`, `THUS_WATCH_NOTICE`, `THUS_HOLD_UNTESTED`, `THUS_NIGHTLY_TOKEN` (all five in `docs/tested.md`), `THUS_TAPE`, `THUS_TAPE_SECONDS`, `THUS_TAPE_RPS`, `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP`, `THUS_USD`, `THUS_USD_URL`, `THUS_PLATFORM_MINT` (all eight in `docs/markets.md`), `PORT`, `THUS_DATA_DIR`, `THUS_REQUIRE_KERNEL`, `THUS_LEAN_CHECK`, `THUS_SAMPLES`, `THUS_LINK_X`, `THUS_LINK_TELEGRAM`, `THUS_LINK_GITHUB`, `THUS_PRIORITY_FEE_MICROLAMPORTS`, `THUS_CASHBACK`, `THUS_MEDIA_MAX_MB`, `THUS_KERNEL`, `LAKE`, `SOLANA_RPC_TIMEOUT_MS`.
 
 ## Deploy on Render
 
@@ -242,7 +243,7 @@ The disk matters on chain: it holds the list of coins, the pool configs THUS has
 
 ## Tests
 
-`npm test` runs 102 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
+`npm test` runs 119 tests. On Linux with the chain fixture (`npm run chain:fixture`), the kernel program and THUS Lean, all of them run. Where one of those is missing, the tests that need it skip themselves and say why. On Windows the chain tests skip: the local chain they run on has no Windows build.
 
 The Lean side:
 
@@ -274,12 +275,19 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 - The watch reads a program off the chain once and 45 bytes of it after that, says tested, untested or unread, notes a new deployment, and holds a launch when the server is told to. A night's record is taken only with the token, in order, and only a clean night makes a build a tested one.
 - A launch pins its certificate: the SHA-256 in the metadata file is the certificate's, the pinned copy is served by that number, and a coin read back from the chain says whether the certificate it is given is the one that was pinned.
 - The programs can be read off a cluster into a folder of their own, and the chain tests run on a local chain started from that folder.
+- The tape reads every trade from the chain: who made it, what it paid, its fee and the price it left, each held to the pool's own counters to the lamport. A swap sent without this site is on it like any other, and nothing is read twice.
+- Candles open where the one before closed, and a day is measured from the price a day ago. After graduation the trades are read from the pool's own events.
+- Holders are counted on the chain, the curve's and the pool's coins named and left out. An endpoint that does not search still gives the largest twenty, and the page says "at least".
+- A tape is kept on disk, a line a trade in a file that is only added to, read on from where it stopped, and says when it is not whole: a short reach back, a short memory, a transaction the endpoint will not hand out. An endpoint that stops answering is left alone until the next pass, and one that does not stop where it is told to is not followed back.
+- A coin whose trades are still being read says so, where it would otherwise show a day that is too small.
+- The list comes with the largest market cap first, each coin with its day and the platform's own coin named. A server set not to read trades lists the pools' own prices and says nothing of a coin's day.
+- The price of SOL in dollars comes from one source, is never waited for, and is not shown once it is ten minutes old.
 
 The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Meteora's own toolkit tests with, at a pinned commit, and checks their hashes. They are test builds, not copies of the accounts deployed on mainnet, and nothing here claims the two are the same build. A running server finds that out (the watch), and `npm run nightly -- --rpc` runs the same tests against the builds mainnet holds. That last path reads mainnet, and from where this was built it could only be tried against a local chain standing in for it.
 
 ## Notes
 
-- The only third parties a server on chain talks to are your RPC endpoint and, if you set a key, Pinata. The fonts are bundled.
+- The only third parties a server on chain talks to are your RPC endpoint, the source of the price of SOL (Jupiter's price API, asked about once a minute while somebody is looking, and not at all with `THUS_USD=0`) and, if you set a key, Pinata. The request for the price carries nothing about a visitor. The fonts are bundled, and a visitor's browser talks to this server only.
 - The server writes its files atomically, and will not write over a file it cannot read.
 - The site sets a content security policy that allows only its own origin. It carries no Solana library: a wallet is reached through the Wallet Standard, and a transaction travels as bytes.
 - A keypair file is a wallet. `.gitignore` names the usual ones, and the scripts never send one anywhere.

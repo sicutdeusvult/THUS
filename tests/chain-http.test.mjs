@@ -20,7 +20,7 @@ const opts = { skip, timeout: 120_000 };
 before(async () => {
   if (skip) return;
   B = startBank(); B.fund(creator.publicKey, 20); B.fund(buyer.publicKey, 50); B.fund(fee.publicKey, 1); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_SAMPLES: '1' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => logs.push(m) } });
+  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_SAMPLES: '1' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => logs.push(m) } });
   await new Promise(r => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`;
 });
 after(() => { app?.server.close(); });
@@ -112,7 +112,7 @@ test('the list read back from the chain, over HTTP: what the last reading found,
 
   /* the same site on a new, empty disk: it starts, reads the chain, and the coin is in its list again without anybody asking */
   const lostLogs = []; const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  const again = await createApp({ env: { THUS_DATA_DIR: empty, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => lostLogs.push(m) } });
+  const again = await createApp({ env: { THUS_DATA_DIR: empty, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => lostLogs.push(m) } });
   await new Promise(r => again.server.listen(0, r)); const at = `http://127.0.0.1:${again.server.address().port}`;
   try {
     let report; for (let i = 0; i < 200; i++) { report = await (await fetch(`${at}/api/relist`)).json(); if (report.runs >= 1 && !report.running) break; await new Promise(r => setTimeout(r, 25)); }
@@ -140,7 +140,7 @@ test('a server set up wrongly for the chain does not start, and says everything 
 
 test('a server pointed at the wrong cluster refuses to launch, in words', opts, async () => {
   const other = startBank({ genesis: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG' }); const d = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  const wrong = await createApp({ env: { THUS_DATA_DIR: d, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9' }, chainOptions: { connection: other.connection, log: () => {} } });
+  const wrong = await createApp({ env: { THUS_DATA_DIR: d, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9' }, chainOptions: { connection: other.connection, log: () => {} } });
   await new Promise(r => wrong.server.listen(0, r)); const at = `http://127.0.0.1:${wrong.server.address().port}`;
   try {
     const cfg = await (await fetch(`${at}/api/config`)).json(); assert.equal(cfg.chain.ready, false); assert.match(cfg.chain.problem, /THUS_CHAIN says mainnet and the RPC endpoint is on devnet/);
@@ -151,7 +151,7 @@ test('a server pointed at the wrong cluster refuses to launch, in words', opts, 
 
 test('a chain that is out of reach: the site still answers at once, the list still shows, and what needs the chain says so in words', opts, async () => {
   /* a second server on the same folder (so it knows the coin launched above), whose RPC endpoint refuses every connection */
-  const t0 = Date.now(); const down = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9/?api-key=SECRET' }, waitForChain: false });
+  const t0 = Date.now(); const down = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9/?api-key=SECRET' }, waitForChain: false });
   await new Promise(r => down.server.listen(0, r)); const at = `http://127.0.0.1:${down.server.address().port}`; assert.ok(Date.now() - t0 < 1500, 'the server listens before the chain has answered');
   const timed = async (p, init) => { const t = Date.now(); const r = await fetch(at + p, init); const body = (r.headers.get('content-type') || '').includes('json') ? await r.json() : await r.text(); return { status: r.status, body, ms: Date.now() - t }; };
   const asJson = data => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });

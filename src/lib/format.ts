@@ -48,3 +48,37 @@ export function parseUnits(text: string, decimals: number): string | null {
 export const pctShort = (numerator: number) => `${trim(numerator / 10_000_000, numerator >= 100_000_000 ? 1 : 2)}%`
 /** Seconds as "18 min", "45 s". */
 export const span = (seconds: number) => (seconds >= 90 ? `${Math.round(seconds / 60)} min` : `${Math.max(0, Math.round(seconds))} s`)
+
+/* ---------------------------------------------------------------- a market: amounts for a headline, a move, dollars as a reading aid */
+/** Lamports as SOL for a headline: "64.21", "312.4", "4,512", "1.2M". What is cut off is cut, never rounded up. */
+export function solShort(lamports: string | number | bigint) {
+  const v = Number(lamports) / 1e9
+  if (v >= 100_000) return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, roundingMode: 'trunc' } as Intl.NumberFormatOptions).format(v)
+  return solOf(lamports, v >= 1000 ? 0 : v >= 100 ? 1 : 2)
+}
+/** How far something moved, from a fraction: 0.1243 is "12.4%" up, -0.031 is "3.1%" down. Under a twentieth of a percent it has not moved. */
+export function moved(v: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' } | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null
+  const p = Math.abs(v) * 100; if (p < 0.05) return { text: '0%', dir: 'flat' }
+  return { text: `${p >= 100 ? Math.round(p).toLocaleString('en-US') : trim(p, p >= 10 ? 1 : 2)}%`, dir: v > 0 ? 'up' : 'down' }
+}
+/** An amount of dollars as a reading aid: "$0.42", "$612", "$3.9K", "$1.2M". */
+export function dollars(v: number) {
+  if (!Number.isFinite(v) || v < 0) return ''
+  if (v > 0 && v < 0.01) return 'under $0.01'
+  if (v < 99.995) return `$${v.toFixed(2)}`
+  if (v < 999.5) return `$${Math.round(v)}`
+  return `$${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: v < 100_000 ? 1 : v < 1_000_000 ? 0 : 2 }).format(Math.max(1000, v))}`
+}
+/** Lamports in dollars, at a price of one SOL. */
+export const usdOf = (lamports: string | number | bigint, price: number) => dollars(Number(lamports) / 1e9 * price)
+/** A count for a headline: 41, 1,204, "12.3K". */
+export const countShort = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n))
+/** A moment given in seconds, as how long ago. */
+export const agoOf = (seconds: number, now = Date.now()) => ago(new Date(seconds * 1000).toISOString(), now)
+/** A moment given in seconds, for the axis of a chart: the time of day, or the day when each step is a day or the day has changed. */
+export function axisTime(seconds: number, step: number, withDay = false) {
+  const d = new Date(seconds * 1000); const dayText = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  if (step >= 86400) return dayText
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return withDay ? `${dayText}, ${time}` : time
+}

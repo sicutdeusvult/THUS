@@ -10,6 +10,7 @@ import verify from '../../docs/verify.md?raw'
 import cli from '../../docs/cli.md?raw'
 import preview from '../../docs/preview.md?raw'
 import chain from '../../docs/chain.md?raw'
+import markets from '../../docs/markets.md?raw'
 import deploy from '../../docs/deploy.md?raw'
 
 export const DOCS = [
@@ -17,6 +18,7 @@ export const DOCS = [
   { slug: 'launch', title: 'Write a launch', source: launch },
   { slug: 'modules', title: 'The modules', source: modules },
   { slug: 'chain', title: 'On chain', source: chain },
+  { slug: 'markets', title: 'The markets', source: markets },
   { slug: 'proven', title: 'What counts as proven', source: proven },
   { slug: 'tested', title: 'What is tested', source: tested },
   { slug: 'kernel', title: 'The kernel', source: kernel },

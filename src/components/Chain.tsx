@@ -5,10 +5,10 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type TradeBody } from '../lib/api'
 import { STAGE_WORDS, useMode, useSend, useWallet } from '../lib/app'
-import { coinsOf, parseUnits, pct, pctShort, solOf, span } from '../lib/format'
+import { coinsOf, countShort, moved, parseUnits, pct, pctShort, solOf, solShort, span, usdOf } from '../lib/format'
 import { useAsync, useDebounced, usePolled } from '../lib/hooks'
-import type { Coin, CoinState, Quote, WalletView } from '../lib/types'
-import { Address, Facts, Tag } from './Bits'
+import type { Coin, CoinState, Quote, Usd, WalletView } from '../lib/types'
+import { Address, Facts } from './Bits'
 
 /** An explorer's address for a value: the value goes into the path, in front of the cluster the server names (devnet has one). */
 const explorerUrl = (base: string, value: string) => { const [path, query = ''] = base.split('?'); return `${path}${value}${query ? `?${query}` : ''}` }
@@ -19,9 +19,9 @@ export function Explorer({ kind, value, children }: { kind: 'tx' | 'account' | '
 }
 
 /** How far a curve is: a bar, and the two numbers under it. */
-export function Meter({ share, label }: { share: number; label: string }) {
+export function Meter({ share, label, slim = false }: { share: number; label: string; slim?: boolean }) {
   const p = Math.max(0, Math.min(1, share))
-  return <div className="meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} aria-label={label}><i style={{ width: `${p * 100}%` }} /></div>
+  return <div className={slim ? 'meter meter-slim' : 'meter'} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} aria-label={label}><i style={{ width: `${p * 100}%` }} /></div>
 }
 
 /** Where a transaction stands, and what went wrong when it did. */
@@ -42,23 +42,29 @@ export function feeWords(s: CoinState, tax: number) {
   return `A trade pays ${pctShort(f.numerator)} right now. It falls every minute and reaches the tax in ${span(f.endsIn)}.`
 }
 
-/** The pool right now. */
-export function Live({ coin, state, stale }: { coin: Coin; state: CoinState; stale: boolean }) {
-  const s = state; const raised = solOf(s.reserve, 3), goal = solOf(s.threshold, 3)
-  const title = s.phase === 'graduated' ? 'Graduated.' : s.phase === 'complete' ? 'The curve is complete.' : s.fee.settled ? 'On its curve.' : `Paying ${pctShort(s.fee.numerator)} right now.`
+/** A coin right now, in six numbers: what it is worth, how far it moved, what traded, who holds it, what a trade pays, and how far its
+ *  curve is. The amounts are the pool's own and the tape's; dollars stand beside SOL as a reading aid when the server knows a price. */
+export function StatStrip({ coin, state, usd, stale }: { coin: Coin; state: CoinState; usd: Usd | null; stale: boolean }) {
+  const s = state; const m = moved(s.change); const done = s.phase === 'graduated'; const trades = s.trades ?? 0
+  /* where the move is measured from: the price a day ago, worked back from the price now and how far it moved */
+  const from = s.change !== null && s.change !== undefined && s.change > -0.999 ? Math.round(Number(s.marketCap) / (1 + s.change)) : null
+  /* a complete curve trades nothing until it has graduated: the cell says that, and no fee */
+  const waits = s.phase === 'complete'; const pays = done ? pct(coin.launch.tax) : waits ? 'Paused' : pctShort(s.fee.numerator)
+  const paysNote = done || (s.fee.settled && s.phase === 'curve') ? 'the tax, on every trade' : waits ? 'until the coin has graduated' : s.fee.unit === 'blocks' ? `the creation block. The next pays ${pct(coin.launch.tax)}` : `the Shield is on. ${pct(coin.launch.tax)} in ${span(s.fee.endsIn)}`
+  /* a server that does not read trades from the chain has the pool's own numbers and nothing of the coin's day */
+  const taped = s.volume !== undefined
   return (
-    <section className="panel stack-lg" aria-labelledby="live-title">
-      <div className="row between"><h2 id="live-title" className="h2">{title}</h2>{stale && <Tag>not refreshed</Tag>}</div>
-      {s.phase !== 'graduated' && <div className="stack"><Meter share={s.progress} label="How much of the curve is sold" /><p className="muted">{raised} of {goal} SOL raised. At {goal} SOL the coin graduates into a pool whose liquidity is locked for good.</p></div>}
-      <Facts rows={[
-        ['The whole supply is worth', `${solOf(s.marketCap, 2)} SOL`],
-        ['One coin costs', `${s.price.toFixed(12).replace(/0+$/, '').replace(/\.$/, '')} SOL`],
-        s.phase === 'complete' ? null : ['A trade pays', s.phase === 'graduated' ? pct(coin.launch.tax) : pctShort(s.fee.numerator)], /* a complete curve trades nothing until it has graduated */
-        !s.fee.settled && s.phase === 'curve' ? [s.fee.unit === 'blocks' ? 'It pays the tax from' : 'It reaches the tax in', s.fee.unit === 'blocks' ? 'the next block' : span(s.fee.endsIn)] : null,
-        ['Fees collected for the creator and the platform', `${solOf(s.fees.trading)} SOL`],
-        s.phase === 'graduated' ? ['It trades on', <Explorer key="p" kind="account" value={s.pool}>its DAMM v2 pool</Explorer>] : null,
-      ]} />
-    </section>
+    <dl className={taped ? 'stats stats-6' : 'stats stats-3'} aria-label={`${coin.ticker} right now`}>
+      <div><dt>Market cap</dt><dd>{solShort(s.marketCap)} SOL</dd><dd className="stat-sub">{usd ? usdOf(s.marketCap, usd.sol) : 'the whole supply at the pool\'s price'}{stale ? '. Not refreshed' : ''}</dd></div>
+      {taped && s.reading && <div><dt>Moved in 24 h</dt><dd><span className="muted">reading</span></dd><dd className="stat-sub">the trades are being read from the chain</dd></div>}
+      {taped && s.reading && <div><dt>Volume, 24 h</dt><dd><span className="muted">reading</span></dd><dd className="stat-sub">it takes a moment the first time</dd></div>}
+      {taped && !s.reading && <div><dt>{s.since === 'launch' ? 'Since launch' : 'Moved in 24 h'}</dt><dd>{m ? <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span> : <span className="muted">not known</span>}</dd><dd className="stat-sub">{s.since === 'launch' ? `from ${solShort(coin.plan.openCap)} SOL at launch` : from !== null ? `from ${solShort(from)} SOL a day ago` : 'against a day ago'}</dd></div>}
+      {taped && !s.reading && <div><dt>Volume, 24 h</dt><dd>{solShort(s.volume ?? '0')} SOL</dd><dd className="stat-sub">{trades.toLocaleString('en-US')} {trades === 1 ? 'trade' : 'trades'}{usd && s.volume && s.volume !== '0' ? `, ${usdOf(s.volume, usd.sol)}` : ''}</dd></div>}
+      {taped && <div><dt>Holders</dt><dd>{s.holders === null || s.holders === undefined ? <span className="muted">counting</span> : `${countShort(s.holders)}${s.holdersMore ? '+' : ''}`}</dd><dd className="stat-sub">{s.holdersMore ? 'wallets, at the least' : s.holders === 1 ? 'wallet' : 'wallets'}</dd></div>}
+      <div><dt>{waits ? 'Trading' : 'A trade pays'}</dt><dd>{pays}</dd><dd className="stat-sub">{paysNote}</dd></div>
+      <div><dt>{done ? 'Curve' : 'To graduation'}</dt><dd>{done ? 'Graduated' : `${s.progress > 0 && s.progress < 0.001 ? 'under 0.1' : Math.floor(s.progress * 1000) / 10}%`}</dd>
+        {done ? <dd className="stat-sub">its liquidity is locked for good</dd> : <dd className="stat-sub"><Meter share={s.progress} label="How much of the curve is sold" slim />{solOf(s.reserve, 2)} of {solOf(s.threshold, 2)} SOL raised</dd>}</div>
+    </dl>
   )
 }
 

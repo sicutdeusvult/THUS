@@ -38,8 +38,13 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` when it st
 | `THUS_WATCH_NOTICE` | When every page says "Untested build on chain": `changes` (after a new deployment the watch saw, the default), `always` or `never`. The proofs page says it either way |
 | `THUS_HOLD_UNTESTED` | `1` refuses new launches while the curve or the pool program is a build the tests have not run against, and every page says why. Unset, launches go on |
 | `THUS_NIGHTLY_TOKEN` | A long random text the nightly tests' job shares with this server, so that it can hand in its record. A secret. Unset, the site shows no nightly tests |
+| `THUS_TAPE` | `0` stops the server from reading trades and holders from the chain. The pages then show each coin's market cap and curve and no volume, trades, holders or chart. On if unset |
+| `THUS_TAPE_SECONDS`, `THUS_TAPE_RPS` | How often the pools are read while somebody is looking, in seconds (15 if unset), and the most calls a second that reading makes to the RPC endpoint (5 if unset) |
+| `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP` | How many transactions of a pool the first reading reaches back (5000 if unset), and how many trades of a coin are kept (20000 if unset) |
+| `THUS_USD`, `THUS_USD_URL` | `0` shows no dollars anywhere. The address is where the price of SOL is asked: Jupiter's price API if unset |
+| `THUS_PLATFORM_MINT` | The mint of the platform's own coin, which gets the "Platform token" badge. Unset, it is the first coin the fee wallet launched with the ticker THUS |
 
-The curve is stated in SOL, not in dollars: THUS reads no price. 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
+The curve is stated in SOL, not in dollars, and no price plays a part in a launch. (The dollars a page shows beside an amount of SOL are a reading aid: [The markets](/docs/markets).) 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
 
 A curve from 50 to 450 SOL raises 112.5 SOL before it graduates. Keep what a curve raises at 10 SOL or more: on mainnet Meteora's keeper graduates only those by itself, and a smaller one waits until someone presses the button on the coin's page. The doctor says what your numbers raise.
 
@@ -144,17 +149,19 @@ For the nightly tests, add `THUS_NIGHTLY_TOKEN` under Environment, a secret like
 
 ## Running it
 
-**The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files). Back it up.
+**The data folder is the site's memory.** It holds `coins.json` (the list), `configs.json` (the pool configs THUS has made), `pending.json` (launches and configs waiting for a signature, without any key), `media/` and `meta/` (pictures and metadata files), and `tape/` (the trades the server has read from the chain, two files a coin). Back it up. `tape/` is the one part that needs no backup: the server reads it from the chain again.
 
 **What a lost data folder costs.** The coins are on chain and lose nothing. The list and the configs are read back from the chain when the server starts: it finds its configs by the fee wallet, every pool made from them, checks each coin against Lean's plan as at launch, and lists it again. Its log says how many coins it listed, and `GET /api/relist` says what the last reading found. What the chain does not hold is what a coin's metadata file held: its description, its links, its picture and the address its page had. With `PINATA_JWT` set those are on IPFS and come back too. Without it they were in `media/` and `meta/` on the lost disk: the coin is listed without them, under an address made from its mint, and its record on chain points at a file this server no longer has, so wallets and explorers show the coin without its picture. That is the reason to set `PINATA_JWT` before real launches, and to back the folder up when it is not set.
 
-A coin that is on chain and not in the list can also be looked for by anyone: on the Launches page, put its mint's address in the search box. That reads one pool and needs no search over the program.
+A coin that is on chain and not in the list can also be looked for by anyone: on the front page, put its mint's address in the search box. That reads one pool and needs no search over the program.
 
 **A launch that lands is never lost by a restart.** A launch that was sent is written down before it is sent. If the server stops before the chain answers, it asks the chain again when it starts and lists what landed. A launch that was built and not yet sent when the server restarted has to be built again, and the page says so: the key of a coin's new address lives in memory only, for the minute between building and sending.
 
 **Pictures.** A picture is kept when it is uploaded and belongs to a coin once a launch is built with it. Pictures nobody launched with are removed after six hours. The store stops taking pictures at `THUS_MEDIA_MAX_MB`, or earlier when the disk is nearly full, so that the list of coins can always be written. Uploads are limited for each address, and a limit like that only slows a visitor who means harm: if someone fills the store on purpose, put the site behind a proxy that can turn them away.
 
 **When the RPC endpoint is down.** The site keeps answering. Pages, the list and every coin's own page come from the data folder. What needs the chain (a coin's live numbers, a quote, a launch) says at once that the chain cannot be reached, and the server asks again by itself every 20 seconds. A second endpoint in `SOLANA_RPC_URLS` rides out one provider's bad hour. `/api/health` answers 200 either way and says `"chain": false`, so a host does not restart a server whose only trouble is its RPC provider.
+
+**The markets.** The front page and every coin's chart are made of trades the server reads from the chain ([The markets](/docs/markets)). The first time a server starts with coins that have already traded, it reads their history back: no more than `THUS_TAPE_RPS` calls a second, so a coin with thousands of trades takes some minutes, and its page says "still being read" until it is done. After that a trade costs two calls, and a pass that finds nothing new costs one or two. If the endpoint is on a small plan and the site's own quotes start to wait, lower `THUS_TAPE_RPS`. `THUS_TAPE=0` switches the reading off, and the pages then show the pools' own numbers alone. `GET /api/health` is not touched by any of this.
 
 **Fees.** The platform's side waits in each pool for the fee wallet. Claim it on the fees page, one click a coin, or all at once from your own machine. Where the fee wallet launched a coin itself, both sides are its own: the coin's page claims them one after the other, and the fees page and the script below claim the platform's alone:
 
@@ -172,5 +179,7 @@ The script reads each transaction before it signs, and signs only when the fee w
 Tested, on Meteora's own builds of its programs running in a local chain: the whole road of a coin through this code, from the launch to the claims on its graduated pool, in the tests and in a browser with a wallet that signs.
 
 Not tested from where this was built: a real cluster. No transaction of this build has been sent to devnet or to mainnet from there, and no wallet app has signed one. Whether the program on a cluster is the same build as the one in the tests is not something a package can know. The server finds it out when it runs: it reads the programs off the chain and says whether the tests have run against them, and the nightly tests run against whatever mainnet holds ([What is tested](/docs/tested)). The part of that which reads mainnet has itself only been tried against a local chain standing in for it: the first night on GitHub is its first run against the real one.
+
+The same holds for the markets: the tape reads Meteora's own events on the local chain, to the lamport. It has not read mainnet from where this was built, so the first start on a real endpoint is its first run there. What to look for: the server's log names a coin whose trades or holders it could not read, and says so once when the endpoint does not serve the search the holders take.
 
 Phantom's guidance to developers also names two things this build does not do yet: the newer v1 transaction format, and an explicit limit on the account data a transaction loads. Both need a real cluster to try.

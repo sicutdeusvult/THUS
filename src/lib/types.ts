@@ -31,6 +31,10 @@ export type Mode = 'preview' | 'mainnet' | 'devnet'
 export interface ChainInfo {
   cluster: 'mainnet' | 'devnet'; ready: boolean; problem: string | null; program: string; quote: 'SOL'; feeWallet: string; publicUrl: string
   openCap: number; gradCap: number; raiseFee: number; creatorSideBps: number; cashback: boolean; pinned: boolean; leanCheck: boolean
+  /** The mint of the platform's own coin, or '' when it has none. */
+  platformMint?: string
+  /** Whether the server reads trades from the chain: a coin then has a day, a chart, trades and holders. */
+  tape?: boolean
   /** Whether the builds of Meteora's programs on chain are ones THUS's tests have run against, in short (the whole of it: Programs). */
   watch?: WatchNotice
   explorer: { tx: string; account: string; token: string; suffix: string }
@@ -58,11 +62,36 @@ export interface Nightly { enabled: boolean; latest: NightRecord | null; nights:
 export interface Config {
   name: string; mode: Mode; menu: Menu; creatorSideBps: number; kernel: KernelStatus; leanCheck: boolean
   proofs: { checked: Checked | null; problem: string | null; counts: ProofCounts }
-  links: { x: string; github: string; telegram: string }; samples: boolean; chain: ChainInfo | null
+  links: { x: string; github: string; telegram: string }; samples: boolean; chain: ChainInfo | null; usd?: Usd | null
 }
+/** The price of one SOL in dollars as the server last heard it, when, and from which host. A reading aid: nothing on chain is counted in dollars. */
+export interface Usd { sol: number; at: string; source: string }
 export type Phase = 'curve' | 'complete' | 'graduated'
 export interface CoinRow { id: string; name: string; ticker: string; description: string; creator: string; createdAt: string; mode: Mode; sample: boolean; tax: number; shield: number; guard: number; wallets: number; backend: string
-  mint?: string; image?: string; verified?: boolean; graduated?: boolean; phase?: Phase; progress?: number }
+  mint?: string; image?: string; verified?: boolean; graduated?: boolean; phase?: Phase; progress?: number
+  /** On chain, from the coin's pool and its tape. `cap`: the whole supply at the pool's price, in lamports. `change`: how far that moved
+   *  over the last day, as a fraction, or since the coin opened when it is younger than a day (`since` says which). `volume`: the SOL
+   *  traded in the last day, in lamports, in `trades` trades. `holders`: the wallets that hold it (null until they were counted;
+   *  `holdersMore`: at least that many). `spark`: the market cap over the same stretch, in SOL, oldest first. */
+  cap?: string; change?: number | null; since?: 'day' | 'launch'; volume?: string; trades?: number; lastTrade?: number | null; holders?: number | null; holdersMore?: boolean; spark?: number[]
+  /** The coin's trades are still being read from the chain for the first time: its move, its volume and its line are not known yet. */
+  reading?: boolean
+  /** Whether the coin's record on chain names its certificate by SHA-256, and whether it is the platform's own coin. */
+  pinned?: boolean; platform?: boolean }
+/** The list of launches. On chain it comes with the totals of the whole list and the price of SOL in dollars. */
+export interface Markets { total: number; coins: CoinRow[]; sort?: 'cap' | 'new' | 'volume' | 'trades' | 'holders'; stats?: { coins: number; graduated: number; launched: number; volume?: string; trades?: number; reading?: boolean }; usd?: Usd | null }
+/** One trade as the chain shows it. `sol` is what a buy paid, or what a sell got, in lamports; `units` the coins, in raw units; `cap` the
+ *  whole supply at the price the trade left; `on` says whether it was on the curve or in the graduated pool. */
+export interface TapeTrade { key: string; t: number; slot: number; side: 'buy' | 'sell'; sol: string; units: string; cap: string; fee: string; by: string; signature: string; on: 'curve' | 'pool'; approx?: boolean }
+/** `whole`: the tape reaches back to the coin's first trade. `synced`: everything on the chain so far has been read. */
+export interface Trades { trades: TapeTrade[]; more: boolean; total: number; since: number | null; whole: boolean; synced: boolean; now: number }
+/** A candle of the market cap, in SOL: when it starts (seconds), where it opened, its highest, its lowest, where it closed, the SOL traded in it, and its trades. */
+export type Candle = [start: number, open: number, high: number, low: number, close: number, volume: number, trades: number]
+/** `now` is the server's clock in seconds: the chart ends there, whatever the clock of the visitor's device says. */
+export interface Candles { step: number; open: number; candles: Candle[]; since: number | null; whole: boolean; synced: boolean; now: number }
+export type HolderKind = '' | 'curve' | 'pool' | 'creator' | 'platform' | 'creator and platform'
+/** Who holds a coin: how many wallets (`more`: at least that many), and the largest twenty. `share` is of the whole supply. */
+export interface Holders { at: number; now: number; count: number; more?: boolean; top: { owner: string; amount: string; share: number; what: HolderKind }[] }
 /** One thing read from the chain, set next to what Lean's plan says it must be. */
 export interface ChainRow { id: string; words: string; want: string; got: string; ok: boolean }
 /** Where a coin is on chain. */
@@ -92,6 +121,8 @@ export interface FeeNow { numerator: number; period: number; periods: number; se
 export interface CoinState {
   id: string; phase: Phase; slot: number; time: number; reserve: string; threshold: string; progress: number; marketCap: string; price: number; fee: FeeNow
   fees: { creator: string; platform: string; trading: string; protocol: string }; pool: string; graduatedAt: string | null
+  /** The coin's last day, as on the list (CoinRow), and the price of SOL in dollars. */
+  change?: number | null; since?: 'day' | 'launch'; volume?: string; trades?: number; holders?: number | null; holdersMore?: boolean; reading?: boolean; usd?: Usd | null
 }
 export interface Quote {
   phase: Phase; side: 'buy' | 'sell'; amountIn: string; used: string; refund: string; out: string; minOut: string

@@ -2,16 +2,16 @@ import { Link, Route, Routes } from 'react-router-dom'
 import { ConfigProvider, WalletProvider } from './lib/app'
 import { Shell } from './components/Shell'
 import { Dots } from './components/Dots'
-import { Home } from './pages/Home'
+import { About } from './pages/About'
 import { Launch } from './pages/Launch'
-import { Coins } from './pages/Coins'
+import { Markets } from './pages/Markets'
 import { Coin } from './pages/Coin'
 import { Proofs, Source } from './pages/Proofs'
 import { Docs } from './pages/Docs'
 import { Fees } from './pages/Fees'
 
 function NotFound() {
-  return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Go home</Link></div></div>
+  return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Open the markets</Link></div></div>
 }
 
 /** What stands in for the site until the server has said how it is set up, and when it does not answer at all. */
@@ -30,9 +30,10 @@ export function App() {
       <WalletProvider>
         <Shell>
           <Routes>
-            <Route path="/" element={<Home />} />
+            <Route path="/" element={<Markets />} />
+            <Route path="/about" element={<About />} />
             <Route path="/launch" element={<Launch />} />
-            <Route path="/coins" element={<Coins />} />
+            <Route path="/coins" element={<Markets />} />
             <Route path="/coin/:id" element={<Coin />} />
             <Route path="/proofs" element={<Proofs />} />
             <Route path="/proofs/source/*" element={<Source />} />

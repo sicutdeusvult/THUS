@@ -21,7 +21,7 @@ const run = (script, argv = [], env = {}) => new Promise(resolve => { const c = 
 before(async () => {
   if (skip) return;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-scripts-')); B = startBank({ blockhashCheck: false, now: Math.floor(Date.now() / 1000) }); /* on this machine's time, as a cluster is: the doctor holds the two clocks to each other */ B.fund(creator.publicKey, 5); B.fund(fee.publicKey, 0.5); rpc = await serveBank(B);
-  app = await createApp({ env: { THUS_DATA_DIR: path.join(dir, 'data'), THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } });
+  app = await createApp({ env: { THUS_DATA_DIR: path.join(dir, 'data'), THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${app.server.address().port}`; tick = setInterval(() => B.nextSlot(1), 200);
 });
 after(async () => { clearInterval(tick); app?.server.close(); await rpc?.close(); });
@@ -39,9 +39,9 @@ test('a keypair file is read here, and signs only what this wallet pays for and 
 });
 
 test('the doctor: says what is missing, and with a funded address has the cluster run two launches without sending them', opts, async () => {
-  const env = { THUS_CHAIN: 'mainnet', SOLANA_RPC_URL: rpc.url, THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', THUS_DATA_DIR: path.join(dir, 'doctor-data') };
+  const env = { THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', SOLANA_RPC_URL: rpc.url, THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', THUS_DATA_DIR: path.join(dir, 'doctor-data') };
   const off = await run('chain-doctor.mjs', [], {}); assert.equal(off.code, 0); assert.match(off.out, /THUS_CHAIN is not set, so this server is a preview/);
-  const wrong = await run('chain-doctor.mjs', [], { THUS_CHAIN: 'mainnet', SOLANA_RPC_URL: rpc.url }); assert.equal(wrong.code, 1); assert.match(wrong.out, /NO\s+settings\s+THUS_FEE_WALLET is not set/); assert.match(wrong.out, /THUS_PUBLIC_URL is not set/);
+  const wrong = await run('chain-doctor.mjs', [], { THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', SOLANA_RPC_URL: rpc.url }); assert.equal(wrong.code, 1); assert.match(wrong.out, /NO\s+settings\s+THUS_FEE_WALLET is not set/); assert.match(wrong.out, /THUS_PUBLIC_URL is not set/);
   const other = await run('chain-doctor.mjs', [], { ...env, THUS_CHAIN: 'devnet' }); assert.equal(other.code, 1); assert.match(other.out, /THUS_CHAIN says devnet and the RPC endpoint is on mainnet/);
   const before = (await B.connection.getSignaturesForAddress(creator.publicKey)).length;
   const ok = await run('chain-doctor.mjs', ['--payer', creator.publicKey.toBase58()], env); assert.equal(ok.code, 0, ok.out);
@@ -95,7 +95,7 @@ test('the configs made through one server are handed to another from a terminal:
      Left to itself it would find them on chain by the fee wallet when it starts (tests/chain-relist.test.mjs); here that reading is
      off, as on a host whose RPC plan does not allow searches over a program, so that they are handed to it. */
   const list = path.join(dir, 'data', 'configs.json'); assert.equal(JSON.parse(fs.readFileSync(list, 'utf8')).configs.length, 4);
-  const second = async (name, env = {}) => { const a = await createApp({ env: { THUS_DATA_DIR: path.join(dir, name), THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url, THUS_READ_BACK: '0', ...env }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } }); await new Promise(r => a.server.listen(0, '127.0.0.1', r)); return { app: a, url: `http://127.0.0.1:${a.server.address().port}` }; };
+  const second = async (name, env = {}) => { const a = await createApp({ env: { THUS_DATA_DIR: path.join(dir, name), THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: rpc.url, THUS_READ_BACK: '0', ...env }, chainOptions: { connection: B.connection, pollMs: 100, log: () => {} } }); await new Promise(r => a.server.listen(0, '127.0.0.1', r)); return { app: a, url: `http://127.0.0.1:${a.server.address().port}` }; };
   const live = await second('live'); const other = await second('other', { THUS_RAISE_FEE_PCT: '10' });
   try {
     assert.deepEqual((await (await fetch(`${live.url}/api/configs`)).json()).configs, []);

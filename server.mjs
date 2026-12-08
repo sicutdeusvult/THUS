@@ -6,7 +6,7 @@
 //   GET  /api/health                       is it up
 //   GET  /api/config                       the mode, the menus as the Lean files state them, which kernel answers, the links
 //   POST /api/check                        a launch, checked: stated well or not, its plan, what a trade pays, its certificate
-//   GET  /api/coins                        the launches, newest first (?q= searches name and ticker)
+//   GET  /api/coins                        the launches: on chain the largest market cap first (?q= searches name, ticker and address, ?sort=cap|new|volume|trades|holders, ?phase=curve|graduated)
 //   GET  /api/coins/<id>                   one launch with everything that was checked
 //   GET  /api/coins/<id>/certificate.lean  its certificate, a Lean file anyone can hand to Lean
 //   GET  /api/proofs                       the modules, their theorems and the promises, with what Lean said of each
@@ -26,6 +26,9 @@
 //   GET  /api/coins/<id>/state             the pool right now: the curve, the fee this block pays, what waits to be claimed
 //   GET  /api/coins/<id>/onchain           the pool's config and the coin's mint, read again and set next to Lean's plan
 //   GET  /api/coins/<id>/wallet?owner=     what a wallet holds of it and can claim
+//   GET  /api/coins/<id>/trades            its trades as the chain shows them, newest first (?limit=, ?before=)
+//   GET  /api/coins/<id>/candles           its market cap in candles (?step= 60, 300, 900, 3600, 14400 or 86400 seconds)
+//   GET  /api/coins/<id>/holders           how many wallets hold it, and the largest twenty
 //   POST /api/trade/quote                  what a buy or a sell would give
 //   POST /api/trade/prepare                a trade, built for a wallet to sign
 //   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet (`as` asks for one side of a wallet that is both)
@@ -54,6 +57,7 @@ import { createChain, chainConfig } from './server/chain/engine.mjs';
 import { MAX_IMAGE } from './server/chain/meta.mjs';
 import { rpcDown } from './server/chain/rpc.mjs';
 import { openNightly } from './server/nightly.mjs';
+import { openUsd } from './server/usd.mjs';
 
 const truthy = v => /^(1|true|yes|on)$/i.test(String(v || '').trim());
 const link = v => { const s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : ''; };
@@ -84,7 +88,7 @@ const OPEN = { 'Access-Control-Allow-Origin': '*' }; /* a coin's metadata and pi
  *  once, so that an RPC endpoint that is slow or down never keeps the site itself from coming up. */
 export async function createApp({ env = process.env, store = null, chainOptions = {}, waitForChain = true } = {}) {
   const menu = readMenu(); const config = readConfig(env, menu); const coins = store || openStore({ dir: config.dataDir });
-  const nightly = openNightly({ dataDir: config.dataDir, env });
+  const nightly = openNightly({ dataDir: config.dataDir, env }); const usd = openUsd({ env, fetchImpl: chainOptions.fetchImpl || fetch });
   const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, testedBuilds: () => nightly.testedBuilds(), ...chainOptions });
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
@@ -111,13 +115,28 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/config' && method === 'GET') {
       const proofs = proofsViewCached();
       return json(res, 200, { name: 'THUS', mode, menu, creatorSideBps, kernel: kernelStatus({ env }), leanCheck: config.leanCheck,
-        proofs: { checked: proofs.checked, problem: proofs.problem, counts: proofs.counts }, links: config.links, samples: config.samples && !chain, chain: chain ? chain.info() : null });
+        proofs: { checked: proofs.checked, problem: proofs.problem, counts: proofs.counts }, links: config.links, samples: config.samples && !chain, chain: chain ? chain.info() : null, usd: chain ? usd.view() : null });
     }
     if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return json(res, 200, await checked(await readJson(req))); }
     if (p === '/api/coins' && method === 'GET') {
-      const list = coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60 });
-      if (chain && list.coins.some(c => c.mint)) { const now = await chain.progress({ wait: 1200 }).catch(() => ({})); list.coins = list.coins.map(c => (now[c.id] ? { ...c, phase: now[c.id].phase, progress: now[c.id].progress } : c)); } /* the list never waits long for the chain: it shows the last reading */
-      return json(res, 200, list);
+      if (!chain) return json(res, 200, coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60 }));
+      /* On chain: every coin with where its pool stands and what its tape says of the last day, the largest market cap first. The
+         list never waits long for the chain: it shows the last reading. */
+      chain.tape.touch(); const q = String(url.searchParams.get('q') || '').trim(); const needle = q.toLowerCase(); const sort = String(url.searchParams.get('sort') || 'cap'); const phase = String(url.searchParams.get('phase') || '');
+      const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit')) || 100)); const now = await chain.progress({ wait: 1200 }).catch(() => ({})); const platform = chain.platformMint();
+      const taped = chain.tape.enabled;
+      const all = coins.all().map(c => { const r = row(c); if (!c.chain) return r; const s = now[c.id]; const here = { ...r, ...(s ? { phase: s.phase, progress: s.progress } : {}), pinned: Boolean(c.chain.certificate?.held), ...(c.chain.mint === platform ? { platform: true } : {}) };
+        /* with the tape switched off a coin still has its pool's own price, and nothing is said of its day */
+        if (!taped) return s?.cap ? { ...here, cap: s.cap } : here; const m = chain.tape.stats(c, s?.cap ?? null);
+        /* a coin whose trades are still being read from the chain says so: its day is not known until they are */
+        return { ...here, cap: m.cap, change: m.change, since: m.since, volume: m.volume, trades: m.trades, lastTrade: m.lastTrade, holders: m.holders, ...(m.holdersMore ? { holdersMore: true } : {}), spark: m.spark, ...(m.synced ? {} : { reading: true }) }; });
+      const big = v => { try { return BigInt(v ?? 0); } catch { return 0n; } }; const by = { cap: c => big(c.cap), volume: c => big(c.volume), trades: c => BigInt(c.trades || 0), holders: c => BigInt(c.holders || 0) }[sort];
+      const newest = (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
+      const day = Date.now() - 86_400_000; const onChain = all.filter(c => c.mint);
+      const stats = { ...(onChain.some(c => c.reading) ? { reading: true } : {}), coins: onChain.length, graduated: onChain.filter(c => c.phase === 'graduated' || c.graduated).length, launched: onChain.filter(c => new Date(c.createdAt).getTime() > day).length, ...(taped ? { volume: onChain.reduce((a, c) => a + big(c.volume), 0n).toString(), trades: onChain.reduce((a, c) => a + (c.trades || 0), 0) } : {}) };
+      const rows = all.filter(c => (!needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || c.mint === q) && (phase === 'graduated' ? c.phase === 'graduated' : phase === 'curve' ? c.mint && c.phase !== 'graduated' : true))
+        .sort((a, b) => { if (!by) return newest(a, b); const x = by(a), y = by(b); return x > y ? -1 : x < y ? 1 : newest(a, b); });
+      return json(res, 200, { total: rows.length, coins: rows.slice(0, limit), sort: by ? sort : 'new', stats, usd: usd.view() });
     }
     if (p === '/api/coins' && method === 'POST') {
       if (chain) throw fail('this server launches on chain: a launch is prepared, signed in the wallet and sent (POST /api/launch/prepare)', 409);
@@ -134,12 +153,16 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       return json(res, 201, coins.add(coinOf(result, { description: clean(body.description, 280), creator, wallets, lean })));
     }
     /* by its id, or by its mint or its pool: a coin that was read back from the chain may have a new id, and its mint never changes */
-    const m = p.match(/^\/api\/coins\/([A-Za-z0-9-]{3,44})(\/certificate\.lean|\/state|\/onchain|\/wallet)?$/);
+    const m = p.match(/^\/api\/coins\/([A-Za-z0-9-]{3,44})(\/certificate\.lean|\/state|\/onchain|\/wallet|\/trades|\/candles|\/holders)?$/);
     if (m && method === 'GET') {
       const coin = coins.get(m[1]) || (isWallet(m[1]) ? coins.find(m[1]) : null); if (!coin) throw fail('no such launch', 404);
       if (m[2] === '/certificate.lean') return send(res, 200, coin.certificate, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${coin.ticker}.lean"`, 'Cache-Control': 'no-store', ...OPEN });
       if (m[2]) { within('read', req, 'requests'); const c = onChain();
-        if (m[2] === '/state') return json(res, 200, await c.state(coin.id));
+        if (m[2] === '/state') { c.tape.touch(); const s = await c.state(coin.id); if (!c.tape.enabled) return json(res, 200, { ...s, usd: usd.view() }); const t = c.tape.stats(coin, s.marketCap, 2); return json(res, 200, { ...s, change: t.change, since: t.since, volume: t.volume, trades: t.trades, holders: t.holders, ...(t.holdersMore ? { holdersMore: true } : {}), ...(t.synced ? {} : { reading: true }), usd: usd.view() }); }
+        if ((m[2] === '/trades' || m[2] === '/candles' || m[2] === '/holders') && !c.tape.enabled) throw fail('this server does not read trades from the chain (THUS_TAPE is 0)', 404);
+        if (m[2] === '/trades') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.trades(coin, { limit: url.searchParams.get('limit') || 50, before: url.searchParams.get('before') || '' })); }
+        if (m[2] === '/candles') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.candles(coin, { step: url.searchParams.get('step') || 300, limit: url.searchParams.get('limit') || 300 })); }
+        if (m[2] === '/holders') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); const h = await c.tape.holders(coin).catch(e => { throw fail(`the holders could not be read just now: ${String(e?.message || e).slice(0, 120)}`, 502); }); return json(res, 200, { ...h, now: c.tape.now() }); }
         if (m[2] === '/onchain') return json(res, 200, await c.onchain(coin.id));
         return json(res, 200, await c.walletView(coin.id, url.searchParams.get('owner') || '')); }
       return json(res, 200, coin);
@@ -207,7 +230,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
   });
   server.on('close', () => chain?.stop());
-  return { server, config, coins, chain, mode, started, nightly };
+  return { server, config, coins, chain, mode, started, nightly, usd };
 }
 
 /* started directly (node server.mjs), not imported. On Windows a path is the same path whatever its letters' case. */
@@ -223,6 +246,7 @@ if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(imp
     /* the chain is looked at while the server already answers: what it found is said when it is known */
     if (chain) app.started.then(() => console.log(chain.status.ready ? `chain: ${mode} through ${chain.rpcHosts.join(', ')}. Fees to ${chain.cfg.feeWallet}. Coins open at ${chain.cfg.openCap / 1e9} SOL and graduate at ${chain.cfg.gradCap / 1e9} SOL.` : `chain: NOT READY: ${chain.status.problem}. Launches are refused until it is; the server asks again by itself.`));
     if (chain) console.log(`list: ${app.coins.count()} coin${app.coins.count() === 1 ? '' : 's'}, kept in ${config.dataDir}.${String(process.env.THUS_DATA_DIR || '').trim() ? '' : ' THUS_DATA_DIR is not set, so that is a folder inside the code: on a host that makes a fresh copy of the code at every deploy (Render, Railway, Fly) it does NOT survive one. Give the host a disk and set THUS_DATA_DIR to it.'} Coins that are on chain and not in the list are read back from the chain now.`);
+    if (chain) { const t = chain.tape.status(); console.log(t.enabled ? `markets: trades and holders are read from the chain, every ${t.everySeconds} s while somebody is looking and at most ${t.callsASecond} calls a second. A coin's history is read back the first time, ${t.reach} transactions a pool at the most.${app.usd.enabled ? ` Dollars: one price of SOL from ${app.usd.source}.` : ' Dollars are switched off.'}` : 'markets: THUS_TAPE is 0, so trades and holders are not read: the pages show each pool\'s own price and no volume, trades, holders or chart.'); }
     console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with ${leanLabel(k.lean)}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. ${process.platform === 'linux' && process.arch === 'x64' ? 'Run: npm run lean:build' : 'The kernel program is built for Linux on x86-64 (on Windows: WSL).'}${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
     console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by ${leanName(proofs.checked)} on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
   });

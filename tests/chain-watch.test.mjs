@@ -27,7 +27,7 @@ const night = (over = {}, set = {}) => ({ v: 1, at: new Date(Date.now() - 3_600_
 before(async () => {
   if (skip) return;
   B = startBank(); B.fund(fee.publicKey, 1); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_NIGHTLY_TOKEN: TOKEN }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: () => undefined } });
+  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_NIGHTLY_TOKEN: TOKEN }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: () => undefined } });
   await new Promise(r => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`;
 });
 after(() => { app?.server.close(); });

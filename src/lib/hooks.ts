@@ -33,11 +33,13 @@ export async function copy(text: string): Promise<boolean> {
 }
 
 /** Like useAsync, and asked again every `ms` while the page is in front. What was read stays on the page while the next answer is on its
- *  way, and a failed refresh keeps the last good reading (the error is still given, so the page can say that it is stale). */
-export function usePolled<T>(fn: () => Promise<T>, deps: unknown[], ms: number): Async<T> {
+ *  way, and a failed refresh keeps the last good reading (the error is still given, so the page can say that it is stale).
+ *  When `deps` change the page starts empty again, unless `keep` is set: a list that is sorted another way keeps its rows on the page
+ *  until the new order has arrived. */
+export function usePolled<T>(fn: () => Promise<T>, deps: unknown[], ms: number, keep = false): Async<T> {
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true })
   const [tick, setTick] = useState(0); const latest = useRef(0); const key = JSON.stringify(deps)
-  useEffect(() => { setState({ data: null, error: null, loading: true }) }, [key])
+  useEffect(() => { setState(s => (keep ? { ...s, loading: true } : { data: null, error: null, loading: true })) }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const mine = ++latest.current
     fn().then(data => { if (mine === latest.current) setState({ data, error: null, loading: false }) })

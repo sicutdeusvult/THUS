@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+The front page is the markets: every coin with what it is worth, how it was launched and what its day was, all read from the chain. A coin's own page fits on a screen, with a chart.
+
+- **The front page lists the coins.** `/` opens on every coin launched here, the largest market cap first, as cards or as rows. A coin shows its picture, what it is, its badges, its market cap, how far it moved in a day, the SOL traded, its holders and how far its curve is. There is a search, "on the curve" and "graduated", and three orders. The totals of the list stand above it. What THUS is and how a launch goes moved to `/about`, and `/coins` still opens the list.
+- **Badges say how a coin was launched.** Proven, the tax, the Shield, graduated, and "Platform token" on the platform's own coin: the first one the fee wallet launched with the ticker THUS, or the one `THUS_PLATFORM_MINT` names. "Proven" is said as before, only when Lean's kernel program checked the launch and the pool read back from the chain is what the plan says. A key under the list says what each badge means, and a coin's Rules tab says it with the coin's own numbers.
+- **A coin's page: six numbers, a chart, the trade, and tabs.** Market cap, the move of the day, volume, holders, what a trade pays and how far the curve is. Under them the chart, with the trade beside it on a wide screen. Everything else is one tab away, and the tab is in the address: Trades, Holders, Rules, Proof, About. A link to `#certificate` still lands on the certificate. On a phone a bar above the navigation leads to the trade. Nothing a page said before is gone: it is in a tab now.
+- **The tape: every trade, read from the chain.** `server/chain/tape.mjs`. The server reads all of its pools in one call. For each pool that moved it reads the new transactions and takes every swap from the program's own event: who traded, how much SOL, how many coins, the fee, and the price the trade left. Nothing is counted from what the site sent, so a trade made through any site or bot is on it, and one made here is on it once the chain shows it. Two files a coin under `tape/` in the data folder: where the reading stands, and the trades, a line each, in a file that is only added to.
+- **The chart.** Candles of the market cap with the SOL traded under them, in a panel and on a scale of their own. The site draws it itself, with no chart library. A rise and a fall are two colors that people who do not see red and green apart can still tell apart, and a mark or a word says the direction as well. A crosshair, the arrow keys, six steps from a minute to a day, and the same trades as a table under it.
+- **Holders, counted on the chain.** The curve's unsold coins and the graduated pool's are named and left out of the count. Where an endpoint does not serve the search this takes, the twenty largest accounts are read and the page says "at least".
+- **Dollars as a reading aid.** One price of SOL from one source, asked about once a minute, named on the page, never waited for, and not shown once it is ten minutes old. The curve, the fees and every rule of a coin stay in SOL.
+- **Routes.** On chain `GET /api/coins` answers with each coin's market cap, day, holders and line, with `?sort=cap|new|volume|trades|holders` and `?phase=curve|graduated`, the totals of the list and the price of SOL. New: `GET /api/coins/<id>/trades`, `/candles` and `/holders`. `GET /api/coins/<id>/state` carries the coin's day too.
+- **Settings.** `THUS_TAPE`, `THUS_TAPE_SECONDS`, `THUS_TAPE_RPS`, `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP`, `THUS_USD`, `THUS_USD_URL`, `THUS_PLATFORM_MINT`. None is needed for the site to run. `docs/markets.md` says where every number on these pages comes from and what the reading asks of an RPC endpoint.
+- **The nightly job's link.** The workflow put a link to its run into the record when the event did not say whether the repository is public. It now leaves the link out unless the event says it is.
+- The Lean files, the kernel program, the model program and the manifest are those of 0.4.0, byte for byte.
+- Not tried from where this was built: the tape on mainnet. It was run against Meteora's own programs on a local chain, and held to the pools' counters to the lamport. The first start on a real endpoint is its first run there: it reads each coin's history back, at no more than five calls a second.
+- **Tests.** 119.
+
 ## 0.4.0
 
 What is tested, said and shown: random tests every night against the programs mainnet holds, a watch on those programs, and a certificate pinned by its hash.

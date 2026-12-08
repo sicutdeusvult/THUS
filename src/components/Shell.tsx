@@ -1,22 +1,25 @@
 // The frame every page sits in: the ticker, the header, the navigation (a side column on a wide screen, a bar under the thumb on a
 // phone) and the footer.
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useConfig, useMode, useWallet } from '../lib/app'
-import { day, leanLabel, leanName, pct, short } from '../lib/format'
+import { day, leanLabel, leanName, moved, pct, short, solShort } from '../lib/format'
 import type { CoinRow } from '../lib/types'
 import { PageBoundary } from './Bits'
 import { Dots, NavIcon } from './Dots'
 import { WalletSheet } from './WalletSheet'
 
+/* The front page is the list of coins. What THUS is and how a launch goes is a page of its own, read once. */
 const NAV = [
-  { to: '/', label: 'Home', short: 'Home', icon: 'home' as const, end: true },
-  { to: '/launch', label: 'New launch', short: 'Launch', icon: 'launch' as const, end: false },
-  { to: '/coins', label: 'Launches', short: 'Launches', icon: 'coins' as const, end: false },
-  { to: '/proofs', label: 'Proofs', short: 'Proofs', icon: 'proofs' as const, end: false },
-  { to: '/docs', label: 'Docs', short: 'Docs', icon: 'docs' as const, end: false },
+  { to: '/', label: 'Markets', plain: 'Launches', short: 'Markets', plainShort: 'Launches', icon: 'coins' as const },
+  { to: '/launch', label: 'New launch', plain: 'New launch', short: 'Launch', plainShort: 'Launch', icon: 'launch' as const },
+  { to: '/proofs', label: 'Proofs', plain: 'Proofs', short: 'Proofs', plainShort: 'Proofs', icon: 'proofs' as const },
+  { to: '/docs', label: 'Docs', plain: 'Docs', short: 'Docs', plainShort: 'Docs', icon: 'docs' as const },
+  { to: '/about', label: 'How it works', plain: 'How it works', short: 'About', plainShort: 'About', icon: 'home' as const },
 ]
+/** Whether a page belongs to an entry of the navigation: the list of coins is the front page, its old address, and every coin's own page. */
+const under = (to: string, pathname: string) => (to === '/' ? pathname === '/' || pathname === '/coins' || pathname.startsWith('/coin/') : pathname === to || pathname.startsWith(`${to}/`))
 
 /** What every page says about where this site stands: a preview, live on Solana, on devnet, or cut off from its chain. */
 function useStanding(): { strong: string; rest: string } {
@@ -39,7 +42,11 @@ function Ticker() {
   useEffect(() => { let on = true; api.coins().then(r => { if (on) setCoins(r.coins.slice(0, 8)) }).catch(() => { /* the ticker then carries the facts alone */ }); return () => { on = false } }, [])
   const items = useMemo(() => {
     const p = config.proofs; const facts = [`Block 0 pays ${pct(config.menu.block0Bps)}`, 'Every rule of a coin is a Lean theorem', p.checked ? `${leanName(p.checked)} checked ${p.counts.proven} of ${p.counts.theorems} theorems` : 'Nothing is shown as proven until Lean has checked it', 'Stated. Proven. Thus, launched.']
-    const launched = coins.map(c => `${c.name}: ${c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'}${c.sample ? ' (sample)' : ''}`) /* "proven" is said of a launch only when Lean's own program checked it, and of a coin on chain only when its pool is what the plan says */
+    /* "proven" is said of a launch only when Lean's own program checked it, and of a coin on chain only when its pool is what the plan says.
+       A coin with a market says what it is worth and how far it moved. */
+    const launched = coins.map(c => { const standing = c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'
+      if (c.cap === undefined) return `${c.name}: ${standing}${c.sample ? ' (sample)' : ''}`
+      const m = moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
     const base = [...launched, ...facts]; return [...base, ...base, ...base, ...base]
   }, [coins, config])
   return (
@@ -51,22 +58,22 @@ function Ticker() {
 
 function Header() {
   const { wallet, openSheet } = useWallet(); const navigate = useNavigate(); const { pathname } = useLocation(); const [q, setQ] = useState('')
-  const search = (e: FormEvent) => { e.preventDefault(); navigate(`/coins${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); setQ('') }
+  const search = (e: FormEvent) => { e.preventDefault(); navigate(`/${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); setQ('') }
   return (
     <header className="header">
       <Link to="/" className="brand" aria-label="THUS, home"><Dots size={38} pop /><span>THUS</span></Link>
-      {pathname !== '/coins' && <form className="search" role="search" onSubmit={search}><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search launches" aria-label="Search launches" /></form>} {/* the list of launches has its own search */}
+      {pathname !== '/' && pathname !== '/coins' && <form className="search" role="search" onSubmit={search}><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search launches" aria-label="Search launches" /></form>} {/* the list of launches has its own search */}
       <div className="header-grow"><button type="button" className="btn btn-primary btn-wallet" onClick={openSheet} aria-label={wallet ? `Wallet ${short(wallet.address)}` : 'Connect wallet'}>{wallet ? short(wallet.address) : <><span className="at-wide">Connect wallet</span><span className="at-narrow">Connect</span></>}</button></div>
     </header>
   )
 }
 
 function SideNav() {
-  const config = useConfig(); const standing = useStanding()
+  const config = useConfig(); const standing = useStanding(); const { pathname } = useLocation(); const { live } = useMode()
   return (
     <nav className="sidenav" aria-label="Main">
       <div className="sidenav-inner">
-        {NAV.map(n => <NavLink key={n.to} to={n.to} end={n.end} className="navlink">{({ isActive }) => <>{isActive ? <Dots size={28} pop className="nav-dots" /> : <NavIcon name={n.icon} />}<span>{n.label}</span></>}</NavLink>)}
+        {NAV.map(n => { const on = under(n.to, pathname); return <Link key={n.to} to={n.to} className="navlink" aria-current={on ? 'page' : undefined}>{on ? <Dots size={28} pop className="nav-dots" /> : <NavIcon name={n.icon} />}<span>{live ? n.label : n.plain}</span></Link> })}
         <p>Two premises under one conclusion. That is the whole launchpad.</p>
         <p><strong style={{ color: 'var(--paper)' }}>{standing.strong}</strong> {standing.rest}</p>
         <p>{config.kernel.backend === 'lean' ? `Kernel: ${leanLabel(config.kernel.lean)}` : 'Kernel: the mirror answers here, not Lean'}</p>
@@ -76,7 +83,8 @@ function SideNav() {
 }
 
 function BottomBar() {
-  return <nav className="bottombar" aria-label="Main">{NAV.map(n => <NavLink key={n.to} to={n.to} end={n.end}><NavIcon name={n.icon} size={24} /><span>{n.short}</span></NavLink>)}</nav>
+  const { pathname } = useLocation(); const { live } = useMode()
+  return <nav className="bottombar" aria-label="Main">{NAV.map(n => <Link key={n.to} to={n.to} aria-current={under(n.to, pathname) ? 'page' : undefined}><NavIcon name={n.icon} size={24} /><span>{live ? n.short : n.plainShort}</span></Link>)}</nav>
 }
 
 function Footer() {
@@ -84,7 +92,7 @@ function Footer() {
   return (
     <footer className="footer">
       <div className="footer-row">
-        <Link to="/docs">Docs</Link><Link to="/proofs">Proofs</Link><Link to="/coins">Launches</Link>{live && <Link to="/fees">Platform fees</Link>}
+        <Link to="/">{live ? 'Markets' : 'Launches'}</Link><Link to="/about">How it works</Link><Link to="/proofs">Proofs</Link><Link to="/docs">Docs</Link>{live && <Link to="/fees">Platform fees</Link>}
         {links.x && <a href={links.x} target="_blank" rel="noreferrer">X</a>}{links.telegram && <a href={links.telegram} target="_blank" rel="noreferrer">Telegram</a>}{links.github && <a href={links.github} target="_blank" rel="noreferrer">GitHub</a>}
       </div>
       <p className="footer-note">{p.checked ? `Every theorem on this site was checked by ${leanName(p.checked)} on ${day(p.checked.at)}.` : 'Lean has not checked the files on this server, so nothing here is shown as proven.'} {mode === 'mainnet' ? 'Launches here are coins on Solana, in pools of Meteora\'s Dynamic Bonding Curve program. THUS holds no wallet: every transaction is signed in yours.' : mode === 'devnet' ? 'This site runs on Solana devnet: its coins are tests and its SOL is not real.' : 'This is a preview: launches are checked for real and nothing is sent to a chain.'}</p>

@@ -48,7 +48,7 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
   /* the accounts Meteora's own tests start their validator with: the DAMM v2 configs a curve graduates under among them */
   const accountsDir = path.join(FIXTURES, 'accounts'); if (fs.existsSync(accountsDir)) for (const f of fs.readdirSync(accountsDir).filter(n => n.endsWith('.json')).sort()) { const j = JSON.parse(fs.readFileSync(path.join(accountsDir, f), 'utf8')); const a = j.account; svm.setAccount(key(j.pubkey), { lamports: BigInt(a.lamports), data: Buffer.from(a.data[0], 'base64'), owner: new PublicKey(a.owner), executable: Boolean(a.executable), rentEpoch: 0n }); }
   const clockAt = (s, t) => { const c = svm.getClock(); svm.setClock(new Clock(BigInt(s), c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, BigInt(t))); }; svm.warpToSlot(BigInt(slot)); clockAt(slot, now);
-  const slotNow = () => Number(svm.getClock().slot); const timeNow = () => Number(svm.getClock().unixTimestamp); const history = new Map(); const order = []; const known = new Set(); const programSearches = { count: 0 };
+  const slotNow = () => Number(svm.getClock().slot); const timeNow = () => Number(svm.getClock().unixTimestamp); const history = new Map(); const order = []; const known = new Set(); const signatureLists = { count: 0 }; const refused = new Set(); /* methods this endpoint does not serve, for a test of what THUS does then */ const programSearches = { count: 0 };
   const acct = address => { const a = svm.getAccount(key(address)); if (!a) return null; const data = Buffer.from(a.data); return { lamports: Number(a.lamports), owner: new PublicKey(a.owner.toBytes ? a.owner.toBytes() : a.owner).toBase58(), data: [data.toString('base64'), 'base64'], executable: a.executable, rentEpoch: 0, space: data.length }; };
   const tokenOf = address => { const a = acct(address); if (!a || !TOKEN_PROGRAMS.has(a.owner) || a.space < 165) return null; const d = Buffer.from(a.data[0], 'base64'); if (a.space > 165 && d[165] !== 2) return null; return { mint: new PublicKey(d.subarray(0, 32)).toBase58(), owner: new PublicKey(d.subarray(32, 64)).toBase58(), amount: d.readBigUInt64LE(64), programId: a.owner }; };
   const decimalsOf = mint => { const a = acct(mint); return a ? Buffer.from(a.data[0], 'base64')[44] : 0; }; const lamports = address => Number(svm.getBalance(key(address)) ?? 0n);
@@ -66,6 +66,7 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
   };
   function respond({ id, method, params = [] }) {
     const ok = result => ({ jsonrpc: '2.0', id, result }); const context = { slot: slotNow() };
+    if (refused.has(method)) return { jsonrpc: '2.0', id, error: { code: -32010, message: `${method} is not available on this plan` } };
     switch (method) {
       case 'getAccountInfo': return ok({ context, value: acct(params[0]) });
       case 'getMultipleAccounts': return ok({ context, value: params[0].map(acct) });
@@ -98,9 +99,16 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
       case 'getProgramAccounts': { /* over the accounts this bank has seen in a transaction, like getTokenAccountsByOwner below: every account a test makes was in one */
         const [program, opt = {}] = params; const value = [];
         const holds = (d, f) => { if (f.dataSize !== undefined) return d.length === Number(f.dataSize); if (!f.memcmp) return true; const want = f.memcmp.encoding === 'base64' ? Buffer.from(f.memcmp.bytes, 'base64') : Buffer.from(bs58.decode(f.memcmp.bytes)); const at = Number(f.memcmp.offset); return d.length >= at + want.length && d.subarray(at, at + want.length).equals(want); };
-        for (const k of known) { const a = acct(k); if (!a || a.owner !== program) continue; const d = Buffer.from(a.data[0], 'base64'); if ((opt.filters || []).every(f => holds(d, f))) value.push({ pubkey: k, account: a }); }
+        /* dataSlice gives back only that part of each account's data, as a cluster does: the filters still read the whole of it */
+        const cut = (a, d) => { if (!opt.dataSlice) return a; const part = d.subarray(Number(opt.dataSlice.offset), Number(opt.dataSlice.offset) + Number(opt.dataSlice.length)); return { ...a, data: [part.toString('base64'), 'base64'], space: d.length }; };
+        for (const k of known) { const a = acct(k); if (!a || a.owner !== program) continue; const d = Buffer.from(a.data[0], 'base64'); if ((opt.filters || []).every(f => holds(d, f))) value.push({ pubkey: k, account: cut(a, d) }); }
         programSearches.count++; return ok(opt.withContext ? { context, value } : value); }
-      case 'getSignaturesForAddress': { const lim = Number(params[1]?.limit || 1000); let list = [...order].reverse().filter(s => history.get(s).keys.includes(params[0])); if (params[1]?.before) { const at = list.indexOf(params[1].before); list = at >= 0 ? list.slice(at + 1) : list; } return ok(list.slice(0, lim).map(s => ({ signature: s, slot: history.get(s).slot, err: null, memo: null, blockTime: history.get(s).blockTime, confirmationStatus: 'finalized' }))); }
+      case 'getSignaturesForAddress': { /* newest first; `before` starts after that signature, `until` stops in front of that one, as on a cluster */
+        const lim = Number(params[1]?.limit || 1000); let list = [...order].reverse().filter(s => history.get(s).keys.includes(params[0])); if (params[1]?.before) { const at = list.indexOf(params[1].before); list = at >= 0 ? list.slice(at + 1) : list; } if (params[1]?.until) { const at = list.indexOf(params[1].until); if (at >= 0) list = list.slice(0, at); } signatureLists.count++;
+        return ok(list.slice(0, lim).map(s => ({ signature: s, slot: history.get(s).slot, err: null, memo: null, blockTime: history.get(s).blockTime, confirmationStatus: 'finalized' }))); }
+      case 'getTokenLargestAccounts': { /* a mint's twenty largest token accounts, zero ones among them when there are fewer, as a node answers */
+        const value = []; for (const k of known) { const t = tokenOf(k); if (t && t.mint === params[0]) value.push({ address: k, amount: t.amount.toString(), decimals: decimalsOf(t.mint), uiAmount: Number(t.amount) / 10 ** decimalsOf(t.mint), uiAmountString: String(Number(t.amount) / 10 ** decimalsOf(t.mint)) }); }
+        value.sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : BigInt(b.amount) < BigInt(a.amount) ? -1 : 0)); return ok({ context, value: value.slice(0, 20) }); }
       case 'getSignatureStatuses': return ok({ context, value: params[0].map(s => { const h = history.get(s); return h ? { slot: h.slot, confirmations: null, err: null, status: { Ok: null }, confirmationStatus: 'finalized' } : null; }) });
       case 'getTransaction': { const h = history.get(params[0]); if (!h) return ok(null);
         return ok({ slot: h.slot, blockTime: h.blockTime, version: 'legacy', meta: { err: null, fee: 5000, preBalances: h.pre.lamports, postBalances: h.post.lamports, preTokenBalances: h.pre.tokens, postTokenBalances: h.post.tokens, logMessages: h.logs, innerInstructions: h.inner, computeUnitsConsumed: h.units },
@@ -114,8 +122,10 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
   async function send(tx, signers) { tx.feePayer = signers[0].publicKey; tx.recentBlockhash = svm.latestBlockhash(); tx.sign(...signers); return connection.sendRawTransaction(tx.serialize(), { skipPreflight: true }); }
   /** The next block: one slot on, and a second on the cluster clock every 2.5 slots. */
   let frac = 0; const nextSlot = (n = 1) => { for (let i = 0; i < n; i++) { frac += 0.4; const add = Math.floor(frac); frac -= add; clockAt(slotNow() + 1, timeNow() + add); } svm.expireBlockhash(); return slotNow(); };
+  /** A stretch of time in which nothing happens: the clock put forward by `seconds`, and the slot with it. */
+  const ahead = seconds => { clockAt(slotNow() + Math.round(seconds * 2.5), timeNow() + Math.round(seconds)); svm.expireBlockhash(); return timeNow(); };
   const fund = (pk, sol = 100) => { svm.airdrop(key(pk), BigInt(Math.round(sol * LAMPORTS_PER_SOL))); return pk; };
-  return { svm, connection, send, nextSlot, fund, slot: slotNow, time: timeNow, history, order, tokenOf, lamports, acct, programSearches, rpc: body => (Array.isArray(body) ? body.map(respond) : respond(body)) };
+  return { svm, connection, send, nextSlot, ahead, fund, slot: slotNow, time: timeNow, history, order, tokenOf, lamports, acct, programSearches, signatureLists, refused, rpc: body => (Array.isArray(body) ? body.map(respond) : respond(body)) };
 }
 /** The bank as an HTTP JSON-RPC endpoint on this machine, for a command that is run as its own process (the doctor): { url, close }. */
 export function serveBank(B) {

@@ -1,4 +1,4 @@
-import type { Check, Coin, CoinRow, CoinState, Config, FeesView, LaunchStatus, Nightly, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Programs, Proofs, Quote, Sent, Side, Source, WalletView, Relist } from './types'
+import type { Candles, Check, Coin, CoinState, Config, FeesView, Holders, LaunchStatus, Markets, Nightly, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Programs, Proofs, Quote, Sent, Side, Source, Trades, WalletView, Relist } from './types'
 
 /** An answer the server gave in words. `check` is there when a launch was refused for not being stated well; `signature` when a
  *  transaction was sent and the chain did not say in time what became of it. */
@@ -27,7 +27,8 @@ export const api = {
   config: () => call<Config>('/api/config'),
   check: (body: LaunchBody) => post<Check>('/api/check', body),
   launch: (body: LaunchBody) => post<Coin>('/api/coins', body),
-  coins: (q = '') => call<{ total: number; coins: CoinRow[] }>(`/api/coins${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  /** The launches. On chain the largest market cap comes first unless another order is asked for, and `phase` leaves out the rest. */
+  coins: (q = '', o: { sort?: string; phase?: string; limit?: number } = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (o.sort && o.sort !== 'cap') p.set('sort', o.sort); if (o.phase) p.set('phase', o.phase); if (o.limit) p.set('limit', String(o.limit)); const s = p.toString(); return call<Markets>(`/api/coins${s ? `?${s}` : ''}`) },
   coin: (id: string) => call<Coin>(`/api/coins/${encodeURIComponent(id)}`),
   proofs: () => call<Proofs>('/api/proofs'),
   source: (file: string) => call<Source>(`/api/proofs/source?file=${encodeURIComponent(file)}`),
@@ -37,6 +38,10 @@ export const api = {
   launchStatus: (id: string) => call<LaunchStatus>(`/api/launch/${encodeURIComponent(id)}`),
   state: (id: string) => call<CoinState>(`/api/coins/${encodeURIComponent(id)}/state`),
   onchain: (id: string) => call<OnChain>(`/api/coins/${encodeURIComponent(id)}/onchain`),
+  /** A coin's trades as the chain shows them, newest first; its market cap in candles; and who holds it. */
+  trades: (id: string, o: { limit?: number; before?: string } = {}) => call<Trades>(`/api/coins/${encodeURIComponent(id)}/trades?limit=${o.limit ?? 50}${o.before ? `&before=${encodeURIComponent(o.before)}` : ''}`),
+  candles: (id: string, step: number, limit = 300) => call<Candles>(`/api/coins/${encodeURIComponent(id)}/candles?step=${step}&limit=${limit}`),
+  holders: (id: string) => call<Holders>(`/api/coins/${encodeURIComponent(id)}/holders`),
   walletView: (id: string, owner: string) => call<WalletView>(`/api/coins/${encodeURIComponent(id)}/wallet?owner=${encodeURIComponent(owner)}`),
   quote: (body: TradeBody) => post<Quote>('/api/trade/quote', body),
   prepareTrade: (body: TradeBody) => post<PreparedTrade>('/api/trade/prepare', body),

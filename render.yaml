@@ -31,6 +31,9 @@ services:
       - { key: THUS_OPEN_CAP_SOL, sync: false }
       - { key: THUS_GRAD_CAP_SOL, sync: false }
       - { key: THUS_RAISE_FEE_PCT, sync: false }
+      # The markets (docs/markets.md): all of these may stay unset.
+      - { key: THUS_PLATFORM_MINT, sync: false } # the mint of the platform's own coin. Unset: the coin the fee wallet launched as THUS
+      - { key: THUS_TAPE_RPS, sync: false }      # the most calls a second the reading of trades makes to the RPC endpoint. 5 if unset
       # Links for the footer (https only).
       - { key: THUS_LINK_X, sync: false }
       - { key: THUS_LINK_TELEGRAM, sync: false }

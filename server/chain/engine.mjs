@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
-import { CpAmm } from '@meteora-ag/cp-amm-sdk';
+import { CpAmm, derivePoolAuthority } from '@meteora-ag/cp-amm-sdk';
 import { makeRpc, rpcUrls, clusterOf, rpcDown } from './rpc.mjs';
 import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_PROGRAM, QUOTE_MINT, LAMPORTS } from './params.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
@@ -27,6 +27,7 @@ import { proofsViewCached } from '../proofs.mjs';
 import { openMarket } from './market.mjs';
 import { openRelist } from './relist.mjs';
 import { openWatch } from './watch.mjs';
+import { openTape } from './tape.mjs';
 import { DAMM_V2_PROGRAM } from './builds.mjs';
 import { isWallet, newId } from '../store.mjs';
 
@@ -62,10 +63,11 @@ export function chainConfig(env = process.env, menu) {
   if (creatorSideBps % 100 !== 0) problems.push("THUS_CREATOR_SIDE_BPS must be a whole percent (a multiple of 100) on chain: the pool holds the creator's side in percent");
   const priorityFee = whole('THUS_PRIORITY_FEE_MICROLAMPORTS', 100_000, 0, 50_000_000);
   const mediaMaxMb = whole('THUS_MEDIA_MAX_MB', MEDIA_MAX / 1024 ** 2, 1, 1_000_000);
+  const platformMint = String(env.THUS_PLATFORM_MINT || '').trim(); if (platformMint && !isWallet(platformMint)) problems.push("THUS_PLATFORM_MINT is not an address: it is the mint of the platform's own coin, or it is left out");
   return { mode, problems, feeWallet, publicUrl, openCap, gradCap, raiseFee, creatorSideBps, priorityFee, mediaMax: mediaMaxMb * 1024 ** 2, cashback: !/^(0|false|off|no)$/i.test(String(env.THUS_CASHBACK ?? '1').trim()),
     leanCheck: /^(1|true|yes|on)$/i.test(String(env.THUS_LEAN_CHECK || '').trim()), pinataJwt: String(env.PINATA_JWT || '').trim(), timeoutMs: Math.max(2000, Number(env.SOLANA_RPC_TIMEOUT_MS) || 10_000),
     /* the list is read back from the chain when the server starts and every six hours, unless this says not to */
-    readBack: !/^(0|false|off|no)$/i.test(String(env.THUS_READ_BACK ?? '1').trim()) };
+    readBack: !/^(0|false|off|no)$/i.test(String(env.THUS_READ_BACK ?? '1').trim()), platformMint };
 }
 
 const explorer = cluster => (kind, value) => `https://solscan.io/${kind}/${value}${cluster === 'devnet' ? '?cluster=devnet' : ''}`;
@@ -89,7 +91,7 @@ function explainer(client) {
 
 /** Start the engine. Answers null in preview mode. `connection` is the chain (tests hand in their own); `check` and `leanCheck` are the
  *  kernel's (server/kernel.mjs); `store` is the list of launches. */
-export async function createChain({ env = process.env, menu, dataDir, store, check, leanCheck = null, connection = null, fetchImpl = fetch, log = console.log, wait = sleep, pollMs = 1500, clockMs = 400, stateMs = 2500, testedBuilds = () => [] } = {}) {
+export async function createChain({ env = process.env, menu, dataDir, store, check, leanCheck = null, connection = null, fetchImpl = fetch, log = console.log, wait = sleep, pollMs = 1500, clockMs = 400, stateMs = 2500, testedBuilds = () => [], now = Date.now, tape: tapeOptions = {} } = {}) {
   const cfg = chainConfig(env, menu); if (cfg.mode === 'preview') return null;
   if (cfg.problems.length) throw new Error(`THUS cannot go on chain as it is set up:\n${cfg.problems.map(p => `  - ${p}`).join('\n')}`);
   const rpc = connection ? { connection, hosts: ['handed in'], stats: () => [] } : makeRpc({ urls: rpcUrls(env), timeoutMs: cfg.timeoutMs, fetchImpl });
@@ -161,6 +163,10 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   }
 
   const market = openMarket({ conn, client, cp, cfg, store, hand, fail, log, clockMs, stateMs });
+  /* every trade of every coin, read from the chain, and who holds each coin (tape.mjs) */
+  const tape = openTape({ ...tapeOptions, conn, client, cp, cfg, store, dataDir, env, log, now, overview: opts => market.api.progress(opts), poolAuthorities: { curve: S.deriveDbcPoolAuthority().toBase58(), pool: derivePoolAuthority().toBase58() } });
+  /** The platform's own coin: the one THUS_PLATFORM_MINT names, else the coin called THUS that the platform's fee wallet launched itself. */
+  const platformMint = () => cfg.platformMint || store.all().filter(c => c.chain && c.mode === cfg.mode && c.creator === cfg.feeWallet && c.ticker === 'THUS').sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0]?.chain.mint || '';
 
   /* ------------------------------------------------------------ a launch */
   /** Check a launch as one that goes on chain. Everything the server decides (the creator's side, the curve, the raise fee) is put in
@@ -337,6 +343,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
       return { kind: p.kind, signature: landed.signature, slot: landed.slot, config: p.data.config, tax: p.data.tax, shield: p.data.shield, verified: made ? made.verified : null, explorer: link('tx', landed.signature) };
     }
     pending.delete(p.id); market.forget(p.data?.pool); if (p.kind === 'graduate' && p.data?.step === 'migrate') await market.graduated(p.data.coin, landed).catch(e => log(`[thus] graduation of ${p.data.coin} is not recorded yet: ${e.message}`));
+    if (p.kind === 'trade' || p.kind === 'graduate') tape.nudge(); /* the tape reads it from the chain, like any other trade */
     return { kind: p.kind, signature: landed.signature, slot: landed.slot, ...(p.data?.step ? { step: p.data.step } : {}), explorer: link('tx', landed.signature) };
   };
   /** Send what the wallet signed for a prepared transaction, and answer when the chain has said what became of it. Asking twice for the
@@ -394,18 +401,18 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     catch (e) { log(`[thus] unused pictures could not be removed: ${String(e?.message || e).slice(0, 120)}`); }
   };
   /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
-  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) await reconcile(); readBack(); };
+  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) { tape.start(); await reconcile(); } readBack(); };
   /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
   const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
     /* the builds on chain are looked at in the background too: a megabyte or two a program, once, and 45 bytes every few minutes after */
-    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } return status; };
-  const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); };
+    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } if (status.ready) tape.start(); return status; };
+  const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); tape.stop(); };
 
   /** What the site is told about the chain. */
   const info = () => ({ cluster: cfg.mode, ready: status.ready, problem: status.problem, program: DBC_PROGRAM, quote: 'SOL', feeWallet: cfg.feeWallet, publicUrl: cfg.publicUrl, openCap: cfg.openCap, gradCap: cfg.gradCap, raiseFee: cfg.raiseFee,
-    creatorSideBps: cfg.creatorSideBps, cashback: cfg.cashback, pinned: media.pinned, leanCheck: cfg.leanCheck, watch: watch.notice(), explorer: { tx: link('tx', ''), account: link('account', ''), token: link('token', ''), suffix: cfg.mode === 'devnet' ? '?cluster=devnet' : '' } });
+    creatorSideBps: cfg.creatorSideBps, cashback: cfg.cashback, pinned: media.pinned, leanCheck: cfg.leanCheck, watch: watch.notice(), platformMint: platformMint(), tape: tape.enabled, explorer: { tx: link('tx', ''), account: link('account', ''), token: link('token', ''), suffix: cfg.mode === 'devnet' ? '?cluster=devnet' : '' } });
   /** The configs THUS has made on this cluster, for whoever indexes its launches. */
   const configs = () => registry.filter(c => c.cluster === cfg.mode).map(({ key: _k, ...rest }) => rest);
 
-  return { cfg, conn, client, media, watch, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
+  return { cfg, conn, client, media, watch, tape, platformMint, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, rpcHosts: rpc.hosts, ...market.api, _pending: pending };
 }

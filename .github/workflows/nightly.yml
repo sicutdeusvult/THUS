@@ -49,8 +49,9 @@ jobs:
           SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
           THUS_SITE: ${{ vars.THUS_SITE }}
           THUS_NIGHTLY_TOKEN: ${{ secrets.THUS_NIGHTLY_TOKEN }}
-          # the link to this run goes into the record only when anyone can open it
-          THUS_NIGHTLY_RUN_URL: ${{ github.event.repository.private == false && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || '' }}
+          # The link to this run goes into the record only when anyone can open it: when the event says the repository is public.
+          # An event that does not say (it carries no repository) puts no link in, which is the safe way round for a private one.
+          THUS_NIGHTLY_RUN_URL: ${{ github.event.repository.visibility == 'public' && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || '' }}
         run: |
           if [[ ! "$MINUTES" =~ ^[0-9]{1,3}$ ]]; then echo "::error::minutes is a whole number"; exit 2; fi
           npm run nightly -- --minutes "$MINUTES" --post --out nightly-record/record.json
