@@ -234,8 +234,8 @@ function CoinPage({ c, proofs }: { c: CoinT; proofs: Async<Proofs> }) {
   useEffect(() => { const el = trade.current; if (!el || typeof IntersectionObserver !== 'function') return; const watch = new IntersectionObserver(([e]) => setTradeSeen(e.isIntersecting), { threshold: 0.15 }); watch.observe(el); return () => watch.disconnect() }, [live, Boolean(s)])
 
   let panel: ReactNode
-  if (tab === 'trades') panel = <section className="panel"><TradesTable coin={c} usd={usd} /></section>
-  else if (tab === 'holders') panel = <section className="panel"><HoldersList coin={c} graduated={phase === 'graduated'} /></section>
+  if (tab === 'trades') panel = <section className="panel"><TradesTable key={c.id} coin={c} usd={usd} /></section>
+  else if (tab === 'holders') panel = <section className="panel"><HoldersList key={c.id} coin={c} graduated={phase === 'graduated'} /></section>
   else if (tab === 'rules') panel = <Rules c={c} row={row} state={s} view={view.data} changed={changed} />
   else if (tab === 'proof') panel = <Proof c={c} proofs={proofs} sure={sure} checked={checked} />
   else panel = <About c={c} state={s} />

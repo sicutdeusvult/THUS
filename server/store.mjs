@@ -31,7 +31,7 @@ export function openStore({ dir, max = 5000 } = {}) {
     count: () => coins.length,
     setSamples: list => { samples = list; },
     /* by name or ticker, or by a coin's own address: its mint or its pool, to the letter */
-    list({ q = '', limit = 60, offset = 0 } = {}) { const exact = String(q).trim(); const needle = exact.toLowerCase(); const rows = all().filter(c => !needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || (c.chain && (c.chain.mint === exact || c.chain.pool === exact))); const start = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(offset)) || 0)); const size = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 60)); return { total: rows.length, coins: rows.slice(start, start + size).map(row) }; },
+    list({ q = '', limit = 60 } = {}) { const exact = String(q).trim(); const needle = exact.toLowerCase(); const rows = all().filter(c => !needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || (c.chain && (c.chain.mint === exact || c.chain.pool === exact))); return { total: rows.length, coins: rows.slice(0, Math.max(1, Math.min(200, Number(limit) || 60))).map(row) }; },
     get: id => all().find(c => c.id === id) || null,
     /** A coin on chain by its mint, its pool or its id. */
     find: key => all().find(c => c.id === key || c.chain?.mint === key || c.chain?.pool === key) || null,

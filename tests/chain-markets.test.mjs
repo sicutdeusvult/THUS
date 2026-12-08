@@ -64,11 +64,20 @@ test('a coin\'s trades, candles and holders are served by its id or by its mint'
     const c = (await get(`/api/coins/${key}/candles?step=60`)).body; assert.deepEqual([c.step, c.open, c.whole], [60, 50, true]); assert.equal(c.candles.reduce((sum, k) => sum + k[6], 0), 2); assert.equal(c.candles[0][1], 50);
     assert.equal((await get(`/api/coins/${key}/candles?step=7`)).body.step, 300);
     const h = (await get(`/api/coins/${key}/holders`)).body; assert.equal(h.count, 1); assert.deepEqual(h.top.map(r => r.what), ['curve', '']); assert.ok(h.top[1].share > 0 && h.top[1].share < 0.05);
+    /* both lists a page at a time: so many rows, so far down the list */
+    const pg = (await get(`/api/coins/${key}/trades?limit=1&offset=1`)).body; assert.deepEqual([pg.trades.map(x => x.side), pg.offset, pg.limit, pg.more, pg.total], [['buy'], 1, 1, false, 2]); assert.deepEqual([t.offset, t.limit], [0, 50]);
+    assert.deepEqual([h.holders, h.total, h.listed, h.offset, h.limit], [h.top, 2, 2, 0, 20]); assert.deepEqual(h.holders.map(r => r.rank), [1, 2]);
+    const hp = (await get(`/api/coins/${key}/holders?limit=1&offset=1`)).body; assert.deepEqual([hp.holders.length, hp.holders[0].rank, hp.holders[0].what, hp.total, hp.offset, hp.limit, hp.top.length, hp.count], [1, 2, '', 2, 1, 1, 2, 1]);
   }
+  /* where the reading of trades stands, for anybody who asks: every coin, each side of it, and nothing of the endpoint's address */
+  const tape = (await get('/api/tape')).body; assert.deepEqual([tape.enabled, tape.reading, tape.passedOver, tape.endpoint.trouble, tape.transactionVersion], [true, 0, 0, null, 1]); assert.deepEqual(tape.pools.map(x => x.ticker).sort(), ['HERON', 'OWL', 'THUS']);
+  const mine = tape.pools.find(x => x.id === heron.id); assert.deepEqual([mine.mint, mine.trades, mine.curve.synced, mine.curve.read, mine.curve.left, mine.curve.full, mine.pool, mine.holders.count], [heron.chain.mint, 2, true, 3, 0, true, undefined, 1]); assert.ok(mine.curve.last && tape.lastPass && tape.lastHandedOut);
+  assert.equal(JSON.stringify(tape).includes('127.0.0.1:9'), false);
   for (const part of ['trades', 'candles', 'holders']) { const r = await get(`/api/coins/nothing-here/${part}`); assert.equal(r.status, 404); assert.match(r.body.error, /no such launch/); }
   /* a graduated coin: counted among the graduated, listed first, and still found among the others by where it stands */
   await H.graduate(owl); B.nextSlot(20); await app.chain.tape.pass({ force: true }); const list = (await get('/api/coins')).body; assert.equal(list.coins[0].ticker, 'OWL'); assert.deepEqual([list.coins[0].phase, list.coins[0].progress, list.stats.graduated], ['graduated', 1, 1]);
   assert.ok(BigInt(list.coins[0].cap) > 400n * SOL); assert.deepEqual([(await get('/api/coins?phase=graduated')).body.coins.map(c => c.ticker), (await get('/api/coins?phase=curve')).body.coins.map(c => c.ticker)], [['OWL'], ['HERON', 'THUS']]);
+  const graduated = (await get('/api/tape')).body.pools.find(x => x.ticker === 'OWL'); assert.deepEqual([graduated.curve.synced, graduated.pool.synced, graduated.pool.left], [true, true, 0], 'a graduated coin has two sides, and each says how far it is');
   assert.deepEqual(logs.filter(l => /tape|could not be read/.test(l)), []);
 });
 
@@ -91,6 +100,7 @@ test('a server set not to read trades still lists each coin at its pool\'s price
     assert.deepEqual(list.coins.map(c => c.platform), [undefined, undefined, true]);
     const s = (await ask(`/api/coins/${heron.id}/state`)).body; assert.equal(s.phase, 'curve'); assert.equal(s.volume, undefined); assert.equal(s.change, undefined);
     for (const part of ['trades', 'candles', 'holders']) { const r = await ask(`/api/coins/${heron.id}/${part}`); assert.equal(r.status, 404); assert.match(r.body.error, /does not read trades from the chain/); }
+    const st = (await ask('/api/tape')).body; assert.deepEqual([st.enabled, st.trades, st.transactionVersion], [false, 0, null]);
     assert.equal(fs.existsSync(path.join(dir, 'tape')), false, 'and it keeps no tape');
   } finally { off.server.close(); }
 });
@@ -102,8 +112,9 @@ test('a server that has not read a coin\'s trades yet says so, where it would ot
   await new Promise(r => slow.server.listen(0, r)); const at = `http://127.0.0.1:${slow.server.address().port}`; const ask = async p => (await fetch(at + p)).json();
   try {
     await slow.chain.tape.pass(); const list = await ask('/api/coins'); assert.equal(list.stats.reading, true); const unread = list.coins.filter(c => c.reading); assert.ok(unread.length >= 2, 'most coins are not read yet');
-    for (const c of unread) { assert.equal((await ask(`/api/coins/${c.id}/state`)).reading, true); assert.equal((await ask(`/api/coins/${c.id}/trades`)).synced, false); assert.equal((await ask(`/api/coins/${c.id}/candles`)).synced, false); assert.ok(BigInt(c.cap) > 50n * SOL, 'its market cap is its pool\'s own all the same'); }
-    await slow.chain.tape.pass({ force: true }); const read = await ask('/api/coins'); assert.equal(read.stats.reading, undefined); assert.deepEqual(read.coins.map(c => c.reading), [undefined, undefined, undefined]);
+    assert.ok(list.coins.some(c => c.read && c.read.done >= 1 && c.read.done <= 2), 'what it has read so far is counted: a transaction a pass'); assert.equal((await ask('/api/tape')).reading, unread.length);
+    for (const c of unread) { assert.deepEqual(Object.keys(c.read).sort(), ['done', 'left']); assert.deepEqual((await ask(`/api/coins/${c.id}/state`)).read, c.read); assert.deepEqual((await ask(`/api/coins/${c.id}/trades`)).read, c.read); assert.equal((await ask(`/api/coins/${c.id}/state`)).reading, true); assert.equal((await ask(`/api/coins/${c.id}/trades`)).synced, false); assert.equal((await ask(`/api/coins/${c.id}/candles`)).synced, false); assert.ok(BigInt(c.cap) > 50n * SOL, 'its market cap is its pool\'s own all the same'); }
+    await slow.chain.tape.pass({ force: true }); const read = await ask('/api/coins'); assert.equal(read.stats.reading, undefined); assert.deepEqual(read.coins.map(c => c.reading), [undefined, undefined, undefined]); assert.deepEqual(read.coins.map(c => c.read), [undefined, undefined, undefined]);
     assert.deepEqual(read.coins.map(c => [c.ticker, c.volume, c.trades]), (await get('/api/coins')).body.coins.map(c => [c.ticker, c.volume, c.trades]), 'and once it has read them, it says what the first server says');
   } finally { slow.server.close(); }
 });
@@ -113,5 +124,6 @@ test('a preview server has no market to show', async () => {
   try {
     const list = await (await fetch(`${at}/api/coins`)).json(); assert.equal(list.total, 4); assert.equal(list.stats, undefined); assert.equal(list.coins[0].cap, undefined); assert.equal((await (await fetch(`${at}/api/config`)).json()).usd, null);
     for (const part of ['trades', 'candles', 'holders']) { const r = await fetch(`${at}/api/coins/${list.coins[0].id}/${part}`); assert.equal(r.status, 404); assert.match((await r.json()).error, /preview/); }
+    const r = await fetch(`${at}/api/tape`); assert.equal(r.status, 404); assert.match((await r.json()).error, /preview/);
   } finally { preview.server.close(); }
 });

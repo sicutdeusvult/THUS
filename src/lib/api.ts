@@ -8,9 +8,10 @@ export class ApiError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response; let body: any
-  const read = !init?.method || init.method === 'GET'; const controller = read ? new AbortController() : null; const timer = controller ? setTimeout(() => controller.abort(), 25_000) : undefined
-  try { res = await fetch(path, { ...init, ...(controller ? { signal: controller.signal } : {}) }); const type = res.headers.get('content-type') || ''; body = type.includes('json') ? await res.json().catch(() => null) : null } catch { throw new ApiError('The server did not answer. Check your connection and try again.', 0) } finally { clearTimeout(timer) }
+  let res: Response
+  try { res = await fetch(path, init) } catch { throw new ApiError('The server did not answer. Check your connection and try again.', 0) }
+  const type = res.headers.get('content-type') || ''
+  const body = type.includes('json') ? await res.json().catch(() => null) : null
   if (!res.ok) throw new ApiError(sentence(body?.error || `the server answered ${res.status}`), res.status, body?.check, body?.signature)
   if (body === null) throw new ApiError('The server answered with something that is not JSON.', res.status)
   return body as T
@@ -27,7 +28,7 @@ export const api = {
   check: (body: LaunchBody) => post<Check>('/api/check', body),
   launch: (body: LaunchBody) => post<Coin>('/api/coins', body),
   /** The launches. On chain the largest market cap comes first unless another order is asked for, and `phase` leaves out the rest. */
-  coins: (q = '', o: { sort?: string; phase?: string; limit?: number; offset?: number } = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (o.sort && o.sort !== 'cap') p.set('sort', o.sort); if (o.phase) p.set('phase', o.phase); if (o.limit) p.set('limit', String(o.limit)); if (o.offset) p.set('offset', String(o.offset)); const s = p.toString(); return call<Markets>(`/api/coins${s ? `?${s}` : ''}`) },
+  coins: (q = '', o: { sort?: string; phase?: string; limit?: number } = {}) => { const p = new URLSearchParams(); if (q) p.set('q', q); if (o.sort && o.sort !== 'cap') p.set('sort', o.sort); if (o.phase) p.set('phase', o.phase); if (o.limit) p.set('limit', String(o.limit)); const s = p.toString(); return call<Markets>(`/api/coins${s ? `?${s}` : ''}`) },
   coin: (id: string) => call<Coin>(`/api/coins/${encodeURIComponent(id)}`),
   proofs: () => call<Proofs>('/api/proofs'),
   source: (file: string) => call<Source>(`/api/proofs/source?file=${encodeURIComponent(file)}`),
@@ -38,9 +39,9 @@ export const api = {
   state: (id: string) => call<CoinState>(`/api/coins/${encodeURIComponent(id)}/state`),
   onchain: (id: string) => call<OnChain>(`/api/coins/${encodeURIComponent(id)}/onchain`),
   /** A coin's trades as the chain shows them, newest first; its market cap in candles; and who holds it. */
-  trades: (id: string, o: { limit?: number; before?: string; offset?: number } = {}) => call<Trades>(`/api/coins/${encodeURIComponent(id)}/trades?limit=${o.limit ?? 50}${o.before ? `&before=${encodeURIComponent(o.before)}` : ''}${o.offset ? `&offset=${o.offset}` : ''}`),
+  trades: (id: string, o: { limit?: number; before?: string; offset?: number } = {}) => call<Trades>(`/api/coins/${encodeURIComponent(id)}/trades?limit=${o.limit ?? 50}${o.offset ? `&offset=${o.offset}` : ''}${o.before ? `&before=${encodeURIComponent(o.before)}` : ''}`),
   candles: (id: string, step: number, limit = 300) => call<Candles>(`/api/coins/${encodeURIComponent(id)}/candles?step=${step}&limit=${limit}`),
-  holders: (id: string, offset = 0, limit = 20) => call<Holders>(`/api/coins/${encodeURIComponent(id)}/holders?offset=${offset}&limit=${limit}`),
+  holders: (id: string, o: { limit?: number; offset?: number } = {}) => call<Holders>(`/api/coins/${encodeURIComponent(id)}/holders?limit=${o.limit ?? 20}${o.offset ? `&offset=${o.offset}` : ''}`),
   walletView: (id: string, owner: string) => call<WalletView>(`/api/coins/${encodeURIComponent(id)}/wallet?owner=${encodeURIComponent(owner)}`),
   quote: (body: TradeBody) => post<Quote>('/api/trade/quote', body),
   prepareTrade: (body: TradeBody) => post<PreparedTrade>('/api/trade/prepare', body),

@@ -48,6 +48,7 @@ test('the doctor: says what is missing, and with a funded address has the cluste
   for (const line of [/ok\s+settings\s+fees to /, /ok\s+kernel\s+the Lean program 0\.2\.0/, /ok\s+proofs\s+\d+ of \d+ theorems proven, 7 of 7 promises of a coin on chain/, /ok\s+cluster\s+mainnet, through 127\.0\.0\.1/, /ok\s+dry launch\s+Block 0 alone: the cluster's pool program accepts the launch as THUS builds it \(\d+ bytes, config and pool in one transaction/, /ok\s+dry launch\s+with a 20 minute Shield/, /Ready\. Rehearse on devnet first/]) assert.match(ok.out, line);
   assert.equal((await B.connection.getSignaturesForAddress(creator.publicKey)).length, before, 'the doctor sent nothing');
   assert.match(ok.out, /graduation\s+a curve from 50 to 450 SOL raises 112\.5 SOL\. Meteora's keeper graduates such a curve by itself/);
+  assert.match(ok.out, /markets\s+the endpoint lists no transaction of the curve program yet/, 'on a chain nobody has launched on, there is nothing to try the reading on, and that is not an error');
   const poor = await run('chain-doctor.mjs', ['--payer', Keypair.generate().publicKey.toBase58()], env); assert.equal(poor.code, 0); assert.match(poor.out, /dry launch\s+skipped: .* holds 0 SOL/);
   /* a curve that raises less than Meteora's keeper asks for is said so, and is not an error */
   const small = await run('chain-doctor.mjs', [], { ...env, THUS_OPEN_CAP_SOL: '2', THUS_GRAD_CAP_SOL: '20' }); assert.equal(small.code, 0, small.out); assert.match(small.out, /graduation\s+a curve from 2 to 20 SOL raises [\d.]+ SOL\. That is under the 10 SOL Meteora's keeper asks for/);
@@ -63,6 +64,16 @@ test('the rehearsal: two launches signed from a keypair file, and the pool charg
   for (const line of [/ok\s+the server's kernel is the Lean program 0\.2\.0/, /ok\s+RH\w+S launched for 0\.0\d+ SOL \(with a new pool config\): its pool was read back and all 43 rows are what Lean's plan says/, /ok\s+RH\w+S: the fee on a 0\.0123 SOL buy was quoted at 88%/, /ok\s+RH\w+S: the pool kept 0\.0086592 SOL for the creator and the platform \(0\.00692736 and 0\.00173184\); Lean says 0\.0086592 /,
     /ok\s+RH\w+B launched/, /ok\s+RH\w+B: the fee on a 0\.0123 SOL buy was quoted at 1%/, /ok\s+RH\w+B: the pool kept 0\.0000984 SOL/, /ok\s+RH\w+B: sold half/, /ok\s+RH\w+S: the creator's side, 0\.00692736 SOL, was claimed from the pool by this wallet/, /Everything went as Lean says/]) assert.match(r.out, line);
   coins = app.coins.list().coins; assert.equal(coins.length, 2); assert.ok(coins.every(c => c.verified && c.creator === creator.publicKey.toBase58()));
+  /* the doctor, now that the curve program has transactions: it asks for the newest the way the site reads trades, and says in which formats they came */
+  const env = { THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', SOLANA_RPC_URL: rpc.url, THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', THUS_DATA_DIR: path.join(dir, 'doctor-data') };
+  const curve = 'dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN'; const newest = [...B.order].reverse().filter(sig => B.history.get(sig).keys.includes(curve)); assert.ok(newest.length >= 4);
+  const plain = await run('chain-doctor.mjs', [], env); assert.equal(plain.code, 0, plain.out); const n = Math.min(12, newest.length); assert.match(plain.out, new RegExp(`ok\\s+markets\\s+the endpoint handed out ${n} of the curve program's ${n} newest transactions, asked for the way the site reads trades \\(${n} in the first format\\)`));
+  B.versions.set(newest[0], 1); B.lookups.set(newest[1], 3);
+  try {
+    const mixed = await run('chain-doctor.mjs', [], env); assert.equal(mixed.code, 0, mixed.out); assert.match(mixed.out, new RegExp(`ok\\s+markets\\s+the endpoint handed out ${n} of the curve program's ${n} newest`)); assert.match(mixed.out, /1 in version 1/); assert.match(mixed.out, /1 in version 0/);
+    /* an endpoint that lists a transaction and does not hand it out is a thing to mend: the site would show no trade of it */
+    B.withheld.add(newest[2]); const short = await run('chain-doctor.mjs', [], env); assert.equal(short.code, 1); assert.match(short.out, new RegExp(`NO\\s+markets\\s+the endpoint handed out ${n - 1} of the curve program's ${n} newest.*Not read: listed and not handed out`));
+  } finally { B.versions.clear(); B.lookups.clear(); B.withheld.clear(); }
 });
 
 test('the fee wallet claims every coin from a terminal, and no other keypair can', opts, async () => {

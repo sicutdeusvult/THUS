@@ -27,6 +27,7 @@ import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
 import { compareConfig, DBC_PROGRAM, QUOTE_MINT } from './params.mjs';
 import { MAX_IMAGE, certificateHash } from './meta.mjs';
+import { makeReader } from './txread.mjs';
 
 const METAPLEX = new PublicKey('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s');
 const b58 = v => (v && typeof v.toBase58 === 'function' ? v.toBase58() : String(v || ''));
@@ -280,9 +281,9 @@ export function openRelist({ scan, cfg, menu, store, media, checkLaunch, checkWi
    *  the config among its accounts. For a coin whose config this server does not know yet. A config found this way is taken into
    *  the list like any other: only when it pays the fee wallet and is, to the row, a plan of Lean's kernel. */
   async function configOfLaunch(mintPk) {
-    const first = (await conn.getSignaturesForAddress(recordAddress(mintPk), { limit: 25 }, 'confirmed')).filter(x => !x.err).pop(); if (!first) return null;
-    const tx = await conn.getParsedTransaction(first.signature, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' });
-    const keys = (tx?.transaction?.message?.accountKeys || []).map(k => b58(k?.pubkey ?? k)).slice(0, 100); if (!keys.length) return null;
+    /* asked for the plain way, so that a launch is read whatever transaction format it was sent in (txread.mjs) */
+    const reader = makeReader(conn); const first = (await reader.signatures(recordAddress(mintPk), { limit: 25 })).filter(x => !x.err).pop(); if (!first) return null;
+    const tx = await reader.read(first.signature); const keys = (tx?.keys || []).slice(0, 100); if (!keys.length) return null;
     const infos = await conn.getMultipleAccountsInfo(keys.map(k => new PublicKey(k)), 'confirmed');
     for (let i = 0; i < infos.length; i++) {
       if (!infos[i] || b58(infos[i].owner) !== DBC_PROGRAM) continue;

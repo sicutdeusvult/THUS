@@ -19,7 +19,7 @@ import { Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/w
 import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
 import { CpAmm, derivePoolAuthority } from '@meteora-ag/cp-amm-sdk';
-import { makeRpc, rpcUrls, clusterOf, rpcDown } from './rpc.mjs';
+import { makeRpc, rpcUrls, clusterOf, rpcDown, withoutEndpoint } from './rpc.mjs';
 import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_PROGRAM, QUOTE_MINT, LAMPORTS } from './params.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
 import { openMedia, MEDIA_MAX, certificateHash } from './meta.mjs';
@@ -164,7 +164,9 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
 
   const market = openMarket({ conn, client, cp, cfg, store, hand, fail, log, clockMs, stateMs });
   /* every trade of every coin, read from the chain, and who holds each coin (tape.mjs) */
-  const tape = openTape({ ...tapeOptions, conn, client, cp, cfg, store, dataDir, env, log, now, overview: opts => market.api.progress(opts), poolAuthorities: { curve: S.deriveDbcPoolAuthority().toBase58(), pool: derivePoolAuthority().toBase58() } });
+  /* nothing the tape logs or shows carries the endpoint's address: what a node or a library says back may quote it */
+  const scrub = text => rpcUrls(env).reduce((s, u) => withoutEndpoint(s, u), String(text ?? ''));
+  const tape = openTape({ ...tapeOptions, conn, client, cp, cfg, store, dataDir, env, log, now, scrub, overview: opts => market.api.progress(opts), poolAuthorities: { curve: S.deriveDbcPoolAuthority().toBase58(), pool: derivePoolAuthority().toBase58() } });
   /** The platform's own coin: the one THUS_PLATFORM_MINT names, else the coin called THUS that the platform's fee wallet launched itself. */
   const platformMint = () => cfg.platformMint || store.all().filter(c => c.chain && c.mode === cfg.mode && c.creator === cfg.feeWallet && c.ticker === 'THUS').sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0]?.chain.mint || '';
 
@@ -401,11 +403,11 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     catch (e) { log(`[thus] unused pictures could not be removed: ${String(e?.message || e).slice(0, 120)}`); }
   };
   /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
-  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.cluster === cfg.mode) tape.start(); else tape.stop(); if (status.ready) await reconcile(); readBack(); };
+  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) { tape.start(); await reconcile(); } readBack(); };
   /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
-  const start = async () => { tidy(); await look(); if (status.cluster === cfg.mode) tape.start(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
+  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
     /* the builds on chain are looked at in the background too: a megabyte or two a program, once, and 45 bytes every few minutes after */
-    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } return status; };
+    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } if (status.ready) tape.start(); return status; };
   const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); tape.stop(); };
 
   /** What the site is told about the chain. */

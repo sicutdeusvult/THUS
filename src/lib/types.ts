@@ -74,8 +74,9 @@ export interface CoinRow { id: string; name: string; ticker: string; description
    *  traded in the last day, in lamports, in `trades` trades. `holders`: the wallets that hold it (null until they were counted;
    *  `holdersMore`: at least that many). `spark`: the market cap over the same stretch, in SOL, oldest first. */
   cap?: string; change?: number | null; since?: 'day' | 'launch'; volume?: string; trades?: number; lastTrade?: number | null; holders?: number | null; holdersMore?: boolean; spark?: number[]
-  /** The coin's trades are still being read from the chain for the first time: its move, its volume and its line are not known yet. */
-  reading?: boolean; partial?: boolean; historyError?: boolean; holdersError?: boolean; capEstimated?: boolean
+  /** The coin's trades are still being read from the chain for the first time: its move, its volume and its line are not known yet.
+   *  `read` says how far that reading is. */
+  reading?: boolean; read?: Reading
   /** Whether the coin's record on chain names its certificate by SHA-256, and whether it is the platform's own coin. */
   pinned?: boolean; platform?: boolean }
 /** The list of launches. On chain it comes with the totals of the whole list and the price of SOL in dollars. */
@@ -83,15 +84,25 @@ export interface Markets { total: number; coins: CoinRow[]; sort?: 'cap' | 'new'
 /** One trade as the chain shows it. `sol` is what a buy paid, or what a sell got, in lamports; `units` the coins, in raw units; `cap` the
  *  whole supply at the price the trade left; `on` says whether it was on the curve or in the graduated pool. */
 export interface TapeTrade { key: string; t: number; slot: number; side: 'buy' | 'sell'; sol: string; units: string; cap: string; fee: string; by: string; signature: string; on: 'curve' | 'pool'; approx?: boolean }
-/** `whole`: the tape reaches back to the coin's first trade. `synced`: everything on the chain so far has been read. */
-export interface Trades { trades: TapeTrade[]; more: boolean; total: number; since: number | null; whole: boolean; synced: boolean; historyError?: boolean; now: number }
+/** How far the first reading of a coin's history is: transactions gone through, and how many are listed and still to be read (null
+ *  until the chain has been asked for the list). */
+export interface Reading { done: number; left: number | null }
+/** A page of a coin's trades, newest first: `limit` of them, `offset` trades down from the newest, out of `total` on the tape.
+ *  `whole`: the tape reaches back to the coin's first trade. `synced`: everything on the chain so far has been read (`read`: how far
+ *  that is, until it has). `missing`: transactions the endpoint would not hand out, which are asked for again. */
+export interface Trades { trades: TapeTrade[]; more: boolean; total: number; offset?: number; limit?: number; since: number | null; whole: boolean; synced: boolean; read?: Reading; missing?: number; now: number }
 /** A candle of the market cap, in SOL: when it starts (seconds), where it opened, its highest, its lowest, where it closed, the SOL traded in it, and its trades. */
 export type Candle = [start: number, open: number, high: number, low: number, close: number, volume: number, trades: number]
 /** `now` is the server's clock in seconds: the chart ends there, whatever the clock of the visitor's device says. */
-export interface Candles { step: number; open: number; candles: Candle[]; since: number | null; whole: boolean; synced: boolean; historyError?: boolean; now: number }
+export interface Candles { step: number; open: number; candles: Candle[]; since: number | null; whole: boolean; synced: boolean; read?: Reading; missing?: number; now: number }
 export type HolderKind = '' | 'curve' | 'pool' | 'creator' | 'platform' | 'creator and platform'
-/** Who holds a coin: how many wallets (`more`: at least that many), and one page ordered by balance. `share` is of the whole supply. */
-export interface Holders { at: number; now: number; count: number | null; more?: boolean; total: number; offset: number; pending?: boolean; holdersError?: boolean; top: { owner: string; amount: string; share: number; what: HolderKind }[] }
+/** One account that holds a coin: its place in the list, the wallet, what it holds in raw units, that as a share of the whole supply,
+ *  and what the wallet is where that is known. */
+export interface HolderRow { rank?: number; owner: string; amount: string; share: number; what: HolderKind }
+/** Who holds a coin: how many wallets (`more`: at least that many), and a page of the list, the largest first: `limit` rows from
+ *  `offset` on, out of `total` that are kept. `listed` is how many accounts hold the coin, which is more than `total` where only the
+ *  largest are kept. `top` is the first twenty, whatever page was asked for. */
+export interface Holders { at: number; now: number; count: number; more?: boolean; listed?: number; total?: number; offset?: number; limit?: number; holders?: HolderRow[]; top: HolderRow[] }
 /** One thing read from the chain, set next to what Lean's plan says it must be. */
 export interface ChainRow { id: string; words: string; want: string; got: string; ok: boolean }
 /** Where a coin is on chain. */
@@ -122,7 +133,7 @@ export interface CoinState {
   id: string; phase: Phase; slot: number; time: number; reserve: string; threshold: string; progress: number; marketCap: string; price: number; fee: FeeNow
   fees: { creator: string; platform: string; trading: string; protocol: string }; pool: string; graduatedAt: string | null
   /** The coin's last day, as on the list (CoinRow), and the price of SOL in dollars. */
-  change?: number | null; since?: 'day' | 'launch'; volume?: string; trades?: number; holders?: number | null; holdersMore?: boolean; reading?: boolean; partial?: boolean; historyError?: boolean; holdersError?: boolean; usd?: Usd | null
+  change?: number | null; since?: 'day' | 'launch'; volume?: string; trades?: number; holders?: number | null; holdersMore?: boolean; reading?: boolean; read?: Reading; usd?: Usd | null
 }
 export interface Quote {
   phase: Phase; side: 'buy' | 'sell'; amountIn: string; used: string; refund: string; out: string; minOut: string

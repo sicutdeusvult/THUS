@@ -46,7 +46,8 @@ function Ticker() {
        A coin with a market says what it is worth and how far it moved. */
     const launched = coins.map(c => { const standing = c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'
       if (c.cap === undefined) return `${c.name}: ${standing}${c.sample ? ' (sample)' : ''}`
-      const m = moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
+      /* a coin whose trades are still being read has no move to show yet: what has been read so far would say too little */
+      const m = c.reading ? null : moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
     const base = [...launched, ...facts]; return [...base, ...base, ...base, ...base]
   }, [coins, config])
   return (

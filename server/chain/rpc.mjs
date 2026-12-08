@@ -51,37 +51,22 @@ export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch } = {}) {
   /* the first endpoint that is not resting; when all rest, the one that wakes soonest */
   const pick = now => eps.find(e => e.coolUntil <= now) || [...eps].sort((a, b) => a.coolUntil - b.coolUntil)[0];
   async function rpcFetch(_url, init) {
-    let method = ''; try { method = JSON.parse(String(init?.body || '')).method || ''; } catch { /* batch or unknown request */ }
-    const historyRead = ['getTransaction', 'getSignaturesForAddress', 'getProgramAccounts', 'getTokenLargestAccounts'].includes(method);
-    const triedForMethod = new Set(); let methodResponse;
     let last; const tries = Math.max(3, eps.length * 2);
     for (let attempt = 0; attempt < tries; attempt++) {
-      const choices = historyRead ? eps.filter(e => !triedForMethod.has(e)) : eps;
-      if (!choices.length) break;
-      const e = historyRead ? (choices.find(e => e.coolUntil <= Date.now()) || [...choices].sort((a,b) => a.coolUntil - b.coolUntil)[0]) : pick(Date.now()); const rest = e.coolUntil - Date.now();
+      const e = pick(Date.now()); const rest = e.coolUntil - Date.now();
       /* all of them rest: a short rest is waited out, a long one is not */
       if (rest > 0) { if (rest > WAIT_AT_MOST) { last ||= new Error(`the RPC node ${e.host} is not answering`); break; } await sleep(rest); }
       const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
         const res = await fetchImpl(e.url, { ...init, signal: ac.signal }); e.calls++;
-        if ([429, 500, 502, 503, 504].includes(res.status)) { e.limited++; cool(e, 15_000); last = new Error(`the RPC node ${e.host} answered ${res.status}`); continue; }
-        if (historyRead && res.status === 403) { e.errors++; if (eps.length === 1) return res; triedForMethod.add(e); methodResponse = res; continue; }
+        if ([429, 502, 503, 504].includes(res.status)) { e.limited++; cool(e, 15_000); last = new Error(`the RPC node ${e.host} answered ${res.status}`); continue; }
         if (res.status === 401 || res.status === 403) { e.errors++; cool(e, 60_000); last = new Error(`the RPC node ${e.host} refused the key (${res.status})`); continue; }
-        // Some Solana providers refuse history/indexed methods in JSON-RPC errors despite HTTP 200.
-        // Try another configured provider for these read-only methods, without cooling healthy quote/send endpoints.
-        if (historyRead && res.ok && eps.length > 1) {
-          let body; try { body = await res.clone().json(); } catch { /* let web3 report malformed data */ }
-          if (body?.error || (method === 'getTransaction' && body?.result === null)) {
-            e.errors++; triedForMethod.add(e); methodResponse = res; continue;
-          }
-        }
         e.fails = 0; return res;
       } catch (err) {
         e.errors++; const silent = err?.name === 'AbortError'; /* it took the whole timeout and said nothing: it rests longer than one that refused at once */
         cool(e, silent ? 30_000 : 15_000, silent ? 5000 : 1500); last = new Error(silent ? `the RPC node ${e.host} did not answer in ${timeoutMs} ms` : `the RPC node ${e.host} could not be reached`);
       } finally { clearTimeout(timer); }
     }
-    if (methodResponse) return methodResponse;
     throw Object.assign(last || new Error('no RPC node answered'), { statusCode: 503 });
   }
   const connection = new Connection(eps[0].url, { commitment: 'confirmed', fetch: rpcFetch, disableRetryOnRateLimit: true });
