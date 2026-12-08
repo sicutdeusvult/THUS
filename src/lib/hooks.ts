@@ -9,7 +9,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
   useEffect(() => {
     const mine = ++latest.current; setState(s => ({ ...s, loading: true, error: null }))
     fn().then(data => { if (mine === latest.current) setState({ data, error: null, loading: false }) })
-      .catch(e => { if (mine === latest.current) setState({ data: null, error: String(e?.message || e), loading: false }) })
+      .catch(e => { if (mine === latest.current) setState({ data: null, error: e instanceof Error ? e.message : String(e), loading: false }) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick])
   const reload = useCallback(() => setTick(t => t + 1), [])
@@ -46,7 +46,7 @@ export function usePolled<T>(fn: () => Promise<T>, deps: unknown[], ms: number, 
       if (stopped || busy) return
       busy = true
       try { const data = await latestFn.current(); if (!stopped) setState({ data, error: null, loading: false }) }
-      catch (e) { if (!stopped) setState(s => ({ data: s.data, error: String(e?.message || e), loading: false })) }
+      catch (e) { if (!stopped) setState(s => ({ data: s.data, error: e instanceof Error ? e.message : String(e), loading: false })) }
       finally { busy = false; if (!stopped && ms > 0) timer = setTimeout(() => { if (document.visibilityState === 'visible') void run() }, ms) }
     }
     const seen = () => { if (document.visibilityState === 'visible' && !busy) { clearTimeout(timer); void run() } }

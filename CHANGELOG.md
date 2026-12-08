@@ -1,3 +1,7 @@
+## 0.5.2 — strict TypeScript build hotfix
+
+- Narrow caught errors before reading their messages in the polling and async hooks. Fixes TS2339 without relaxing strict TypeScript settings or changing market indexing.
+
 ## 0.5.1 — market reliability and compact responsive pages
 
 - Fixed blank tape configuration defaults; independent trade/holder refresh with bounded, fair per-pool retries and read-only RPC fallback.

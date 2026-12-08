@@ -1,4 +1,6 @@
-# THUS 0.5.1 — market data and responsive UI
+# THUS 0.5.2 — market data and responsive UI
+
+Version 0.5.2 fixes the strict TypeScript build error in the 0.5.1 polling hook. All market and pagination changes are retained.
 
 This update changes the market reader and UI, not Lean's rules, launch economics, wallet signing, or deployed programs. Keep the existing persistent `THUS_DATA_DIR` (including `coins.json`, `configs.json`, proofs, and media).
 
