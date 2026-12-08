@@ -10,6 +10,8 @@ import type { CoinRow, Usd } from '../lib/types'
 import { Avatar, Failed, Loading } from '../components/Bits'
 import { Badges, badgesOf } from '../components/Badges'
 import { Spark } from '../components/Spark'
+import { Pagination } from '../components/Pagination'
+const PAGE_SIZE = 24
 
 type Sort = 'cap' | 'volume' | 'new'
 type Show = '' | 'curve' | 'graduated'
@@ -26,17 +28,16 @@ export function Move({ change }: { change: number | null | undefined }) {
   return <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span>
 }
 /** How many wallets hold a coin, as far as the server has counted. */
-export const holdersText = (c: { holders?: number | null; holdersMore?: boolean }) => (c.holders === null || c.holders === undefined ? 'counting' : `${countShort(c.holders)}${c.holdersMore ? '+' : ''}`)
-const stretch = (c: CoinRow) => (c.since === 'launch' ? 'Since launch' : '24 h')
+export const holdersText = (c: { holders?: number | null; holdersMore?: boolean; holdersError?: boolean }) => (c.holders === null || c.holders === undefined ? (c.holdersError ? 'Retrying' : 'Counting…') : `${countShort(c.holders)}${c.holdersMore ? '+' : ''}`)
 /** Where a coin on chain stands on its way to graduation, in a few words. */
 const standing = (c: CoinRow) => (c.phase === 'graduated' || c.graduated ? 'Graduated' : c.phase === 'complete' ? 'Graduating' : typeof c.progress === 'number' ? `${c.progress > 0 && c.progress < 0.001 ? 'under 0.1' : (Math.floor(c.progress * 1000) / 10).toString()}% to graduation` : '')
 
 function Card({ c, usd, block0 }: { c: CoinRow; usd: Usd | null; block0: number }) {
-  const market = Boolean(c.mint) && c.cap !== undefined; const done = c.phase === 'graduated' || Boolean(c.graduated); const day = c.volume !== undefined /* the coin's day is known: the server reads its trades */
+  const market = Boolean(c.mint); const partial = c.reading || c.partial; const done = c.phase === 'graduated' || Boolean(c.graduated); const day = c.volume !== undefined /* the coin's day is known: the server reads its trades */
   return (
     <Link to={`/coin/${c.id}`} className={`card${c.platform ? ' card-platform' : ''}`}>
       <div className="card-top">
-        <Avatar ticker={c.ticker} image={c.image} size={48} />
+        <Avatar ticker={c.ticker} image={c.image} size={40} />
         <div className="card-id"><span className="card-name">{c.name}</span><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span></div>
       </div>
       {c.description && <p className="card-what">{c.description}</p>}
@@ -44,13 +45,15 @@ function Card({ c, usd, block0 }: { c: CoinRow; usd: Usd | null; block0: number 
       {market && (
         <>
           <dl className="card-stats">
-            <div><dt>Market cap</dt><dd>{solShort(c.cap!)} SOL</dd>{usd && <dd className="card-usd">{usdOf(c.cap!, usd.sol)}</dd>}</div>
+            <div><dt>Market cap</dt><dd>{c.cap !== undefined ? `${c.capEstimated ? '≈' : ''}${solShort(c.cap)} SOL` : 'Unavailable'}</dd>{usd && c.cap !== undefined && <dd className="card-usd">{usdOf(c.cap, usd.sol)}{c.capEstimated ? ' · est.' : ''}</dd>}</div>
             {/* a coin whose trades are still being read for the first time has no day to show yet */}
-            {day && <div><dt>{c.reading ? '24 h' : stretch(c)}</dt>{c.reading ? <dd className="card-reading">reading the chain</dd> : <><dd><Move change={c.change} /></dd><dd className="card-spark"><Spark values={c.spark} width={120} height={26} label={`The market cap of ${c.ticker} ${c.since === 'launch' ? 'since it launched' : 'over the last day'}`} /></dd></>}</div>}
-            {day && <div><dt>Volume, 24 h</dt>{c.reading ? <dd className="card-reading">reading the chain</dd> : <dd>{solShort(c.volume ?? '0')} SOL</dd>}</div>}
+            {day && <div><dt>{c.since === 'launch' ? 'Since launch' : '24 h change'}</dt>{partial && c.since !== 'launch' ? <dd className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</dd> : <dd><Move change={c.change} /></dd>}</div>}
+            {day && <div><dt>Volume, 24 h</dt><dd>{partial && !c.trades ? <span className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</span> : `${partial ? '≥' : ''}${solShort(c.volume ?? '0')} SOL`}</dd></div>}
             {day && <div><dt>Holders</dt><dd>{holdersText(c)}</dd></div>}
+            {day && <div><dt>Trades, 24 h</dt><dd>{partial && !c.trades ? '—' : `${partial ? '≥' : ''}${countShort(c.trades ?? 0)}`}</dd></div>}
+            {day && <div className="card-spark-cell"><dt>{partial ? 'History syncing' : 'Price trend'}</dt>{c.trades ? <dd className="card-spark"><Spark values={c.spark} width={100} height={20} label={`Market cap trend for ${c.ticker}`} /></dd> : <dd className="card-reading">{partial ? '—' : 'No trades'}</dd>}</div>}
           </dl>
-          <div className="card-curve">{!done && <span className="meter meter-slim" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(1, c.progress ?? 0)) * 100}%` }} /></span>}<span>{done ? 'Graduated: it trades in a pool whose liquidity is locked for good' : standing(c)}</span></div>
+          <div className="card-curve">{!done && <span className="meter meter-slim" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(1, c.progress ?? 0)) * 100}%` }} /></span>}<span>{done ? 'Graduated · locked liquidity' : standing(c)}</span></div>
         </>
       )}
     </Link>
@@ -69,9 +72,9 @@ function Rows({ coins, usd, block0, market }: { coins: CoinRow[]; usd: Usd | nul
             <span className="mcoin" role="cell"><Avatar ticker={c.ticker} image={c.image} size={40} /><span className="mcoin-text"><Link to={`/coin/${c.id}`} className="mname">{c.name}</Link><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span></span></span>
             {market && <>
               {/* on a phone a row has room for two columns: how far the coin moved then stands under its market cap */}
-              <span role="cell" className="num">{has ? <><strong>{solShort(c.cap!)} SOL</strong>{usd && <span className="card-usd m-usd">{usdOf(c.cap!, usd.sol)}</span>}{day && !c.reading && <span className="m-narrow"><Move change={c.change} /></span>}</> : null}</span>
+              <span role="cell" className="num">{has ? <><strong>{c.capEstimated ? '≈' : ''}{solShort(c.cap!)} SOL</strong>{usd && <span className="card-usd m-usd">{usdOf(c.cap!, usd.sol)}</span>}{day && !c.reading && <span className="m-narrow"><Move change={c.change} /></span>}</> : null}</span>
               {day && <><span role="cell" className="num m-move">{has ? (c.reading ? <span className="card-reading">reading</span> : <><Move change={c.change} />{c.since === 'launch' && <span className="card-usd">since launch</span>}</>) : null}</span>
-              <span role="cell" className="num m-wide">{has ? (c.reading ? <span className="card-reading">reading</span> : `${solShort(c.volume ?? '0')} SOL`) : null}</span>
+              <span role="cell" className="num m-wide">{has ? ((c.reading || c.partial) && !c.trades ? <span className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</span> : `${c.reading || c.partial ? '≥' : ''}${solShort(c.volume ?? '0')} SOL`) : null}</span>
               <span role="cell" className="num m-wide">{has ? holdersText(c) : null}</span></>}
               <span role="cell" className={day ? 'm-wider' : 'm-curve'}>{has ? standing(c) : null}</span>
               {day && <span role="cell" className="m-wider">{has && !c.reading && <Spark values={c.spark} width={96} height={32} label={`The market cap of ${c.ticker} ${c.since === 'launch' ? 'since it launched' : 'over the last day'}`} />}</span>}
@@ -107,13 +110,14 @@ export function Markets() {
   const [params, setParams] = useSearchParams(); const config = useConfig(); const { live, where } = useMode(); const navigate = useNavigate(); const block0 = config.menu.block0Bps
   const [q, setQ] = useState(params.get('q') || ''); const wanted = useDebounced(q.trim(), 250); const [layout, setLayout] = useState<Layout>(savedLayout)
   const sortParam = params.get('sort'); const sort: Sort = sortParam === 'volume' || sortParam === 'new' ? sortParam : 'cap'; const showParam = params.get('show'); const show: Show = showParam === 'curve' || showParam === 'graduated' ? showParam : ''
-  const put = (next: { q?: string; sort?: Sort; show?: Show }) => { const v = { q: wanted, sort, show, ...next }; const p = new URLSearchParams(); if (v.q) p.set('q', v.q); if (v.sort !== 'cap') p.set('sort', v.sort); if (v.show) p.set('show', v.show); setParams(p, { replace: true }) }
+  const page = Math.max(0, Math.min(100000, Math.trunc(Number(params.get('page'))) - 1 || 0));
+  const put = (next: { q?: string; sort?: Sort; show?: Show; page?: number }) => { const v = { q: wanted, sort, show, page: 0, ...next }; const p = new URLSearchParams(); if (v.q) p.set('q', v.q); if (v.sort !== 'cap') p.set('sort', v.sort); if (v.show) p.set('show', v.show); if (v.page > 0) p.set('page', String(v.page + 1)); setParams(p, { replace: true }) }
   /* the address bar and the search box follow each other: what is typed goes into the address once typing rests, and an address that
      arrives from elsewhere (the header's search) fills the box */
-  useEffect(() => { const from = params.get('q') || ''; if (from !== wanted) setQ(from) }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const from = params.get('q') || ''; if (from !== wanted) setQ(from) }, [params.get('q')]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (wanted !== (params.get('q') || '')) put({ q: wanted }) }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (v: Layout) => { setLayout(v); try { window.localStorage.setItem(LAYOUT_KEY, v) } catch { /* a browser that keeps nothing: the choice lasts for this visit */ } }
-  const list = usePolled(() => api.coins(wanted, live ? { sort, phase: show } : {}), [wanted, sort, show, live], live ? 12_000 : 0, true)
+  const list = usePolled(() => api.coins(wanted, { ...(live ? { sort, phase: show } : {}), limit: PAGE_SIZE, offset: page * PAGE_SIZE }), [wanted, sort, show, live, page], live && page === 0 ? 10_000 : 0, false)
   /* On chain, a list that was lost is read back from the chain by the server. While that runs, or while the page is empty, the page
      asks how far it is, and shows the coins as they are found. */
   const empty = Boolean(list.data && list.data.coins.length === 0); const [busy, setBusy] = useState(false)
@@ -125,7 +129,7 @@ export function Markets() {
   const address = live && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wanted); const [look, setLook] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   useEffect(() => { setLook({ busy: false, error: null }) }, [wanted])
   const find = async () => { setLook({ busy: true, error: null }); try { const r = await api.relistOne(wanted); navigate(`/coin/${r.coin.id}`) } catch (e) { setLook({ busy: false, error: String((e as Error)?.message || e) }) } }
-  const d = list.data; const usd = d?.usd ?? config.usd ?? null; const stats = d?.stats; const market = live && Boolean(d?.coins.some(c => c.cap !== undefined))
+  const d = list.data; useEffect(() => { if (d && !list.loading && page > 0 && page * PAGE_SIZE >= d.total) put({ page: Math.max(0, Math.ceil(d.total / PAGE_SIZE) - 1) }) }, [d, list.loading, page]); const usd = d?.usd ?? config.usd ?? null; const stats = d?.stats; const market = live && Boolean(d?.coins.some(c => c.cap !== undefined))
   return (
     <>
       <header className={`markets-head${stats ? ' has-brief' : ''}`}>
@@ -142,7 +146,7 @@ export function Markets() {
         <dl className={stats.volume !== undefined ? 'stats stats-4' : 'stats stats-3'} aria-label="The whole list">
           <div><dt>Coins</dt><dd>{stats.coins.toLocaleString('en-US')}</dd></div>
           <div><dt>Graduated</dt><dd>{stats.graduated.toLocaleString('en-US')}</dd></div>
-          {stats.volume !== undefined && <div><dt>Traded in 24 h</dt><dd>{solShort(stats.volume)} SOL</dd><dd className="stat-sub">{stats.reading ? 'so far: trades are still being read from the chain' : `${usd ? `${usdOf(stats.volume, usd.sol)} in ` : ''}${(stats.trades ?? 0).toLocaleString('en-US')} ${stats.trades === 1 ? 'trade' : 'trades'}`}</dd></div>}
+          {stats.volume !== undefined && <div><dt>Traded in 24 h</dt><dd>{stats.reading ? '≥' : ''}{solShort(stats.volume)} SOL</dd><dd className="stat-sub">{stats.reading ? 'Partial · history indexing' : `${usd ? `${usdOf(stats.volume, usd.sol)} in ` : ''}${(stats.trades ?? 0).toLocaleString('en-US')} ${stats.trades === 1 ? 'trade' : 'trades'}`}</dd></div>}
           <div><dt>Launched in 24 h</dt><dd>{stats.launched.toLocaleString('en-US')}</dd></div>
         </dl>
       )}
@@ -178,7 +182,7 @@ export function Markets() {
         <>
           {list.error && <p className="muted small" role="status">The list could not be refreshed just now, so these are the last numbers read.</p>}
           {layout === 'cards' ? <div className="cards">{d.coins.map(c => <Card key={c.id} c={c} usd={usd} block0={block0} />)}</div> : <Rows coins={d.coins} usd={usd} block0={block0} market={market} />}
-          {d.total > d.coins.length && <p className="muted small">The first {d.coins.length} of {d.total.toLocaleString('en-US')}. Search for a name, a ticker or an address to find the others.</p>}
+          <Pagination page={page} size={PAGE_SIZE} total={d.total} busy={list.loading} onChange={p => { put({ page: p }); document.querySelector('.toolbar')?.scrollIntoView({ block: 'start', behavior: 'auto' }) }} />
           <BadgeKey block0={block0} live={live} samples={config.samples} />
           {market && <p className="muted small" style={{ maxWidth: '78ch' }}>Market cap is the whole supply at the pool's own price, read from the chain.{config.chain?.tape !== false ? ' Volume and holders come from the trades and accounts the chain shows, wherever a trade was made.' : ''}{usd ? ` Dollars are a reading aid: SOL at ${usdOf(1_000_000_000, usd.sol)}, from ${usd.source}.` : ''} <Link to="/docs/markets">Where the numbers come from</Link></p>}
         </>

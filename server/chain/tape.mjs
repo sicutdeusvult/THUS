@@ -23,7 +23,7 @@ export const STEPS = [60, 300, 900, 3600, 14400, 86400];
 const DAY = 86400;
 const big = v => BigInt(v?.toString?.() ?? v ?? 0);
 const keyOf = k => (typeof k === 'string' ? k : k?.pubkey !== undefined ? String(k.pubkey) : String(k ?? ''));
-const within = (v, lo, hi, fallback) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : fallback; };
+const within = (v, lo, hi, fallback) => { if (v === null || v === undefined || String(v).trim() === '') return fallback; const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : fallback; };
 /** The whole supply at a pool's price, in lamports: price = (√P / 2^64)², in lamports a raw unit. */
 export const capOf = (sqrtPrice, supplyRaw) => (BigInt(sqrtPrice) * BigInt(sqrtPrice) * BigInt(supplyRaw)) >> 128n;
 
@@ -74,8 +74,11 @@ export function swapsIn(tx, { coders, on, address, vaults = null, supplyRaw }) {
   const by = Buffer.from(keyOf(tx.transaction?.message?.accountKeys?.[0]), 'latin1').toString('latin1'); const sig = String(tx.transaction?.signatures?.[0] || ''); const t = Number(tx.blockTime) || 0; const slot = Number(tx.slot) || 0;
   const mine = eventsIn(tx, coders).filter(e => e.program === (on === 'curve' ? DBC_PROGRAM : DAMM_V2_PROGRAM) && String(e.data?.pool) === address);
   let swaps = [];
-  if (on === 'curve') { const name = CURVE_SWAPS.find(n => mine.some(e => e.name === n)); if (name) swaps = mine.filter(e => e.name === name).map(e => curveSwap(e.name, e.data)); }
-  else swaps = mine.filter(e => e.name === 'evtSwap2').map(e => poolSwap(e.data));
+  try {
+    if (on === 'curve') { const name = CURVE_SWAPS.find(n => mine.some(e => e.name === n)); if (name) swaps = mine.filter(e => e.name === name).map(e => curveSwap(e.name, e.data)); }
+    else swaps = mine.filter(e => e.name === 'evtSwap2').map(e => poolSwap(e.data));
+  } catch { /* a newer event layout: try the vaults instead */ }
+  swaps = swaps.filter(s => s.sol > 0n && s.units > 0n);
   let approx = false;
   if (!swaps.length) { const v = byVaults(tx, vaults); if (v) { swaps = [{ ...v, fee: 0n, sqrt: 0n }]; approx = true; } }
   return swaps.filter(s => s.sol > 0n && s.units > 0n).map((s, n) => ({ t, slot, buy: s.buy, sol: Number(s.sol), units: Number(s.units), fee: Number(s.fee),
@@ -108,14 +111,18 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
   const rps = within(env.THUS_TAPE_RPS, 1, 1000, 5);
   const dir = path.join(dataDir, 'tape'); if (enabled) fs.mkdirSync(dir, { recursive: true });
   const coders = { [DBC_PROGRAM]: client.state.program.coder, [DAMM_V2_PROGRAM]: cp._program.coder };
+  const priority = new Map(); const attempts = new Map(); const problems = new Map(); const holderAttempts = new Map(); const holderProblems = new Map();
+  const retryMs = Math.max(everyMs, 15_000);
+  const problemOf = coin => [problems.get(`${coin.chain.mint}:curve`), problems.get(`${coin.chain.mint}:pool`)].find(Boolean);
+  const priorityOf = coin => priority.get(coin.id) ?? 0;
   const tapes = new Map(); let asked = 0; let ran = 0; let running = false; let timer = null; const noted = new Map();
-  const note = (key, text) => { if (now() - (noted.get(key) || 0) < 600_000) return; noted.set(key, now()); log(text); };
+  const note = (key, text) => { if (noted.has(key) && now() - noted.get(key) < 600_000) return; noted.set(key, now()); log(text); };
   /* Two files a coin. <mint>.json says where its tape stands: the last transaction read of its curve and of its pool, and its
      holders. <mint>.trades holds its trades, a line each, and is only ever added to: a trade costs one short line written, however
      long the tape is. It is written afresh when the oldest trades are dropped, and when a line in it turned out to be broken. */
   const fileOf = mint => path.join(dir, `${mint}.json`); const logOf = mint => path.join(dir, `${mint}.trades`);
   const blank = () => ({ last: '', slot: 0, mark: '', full: true, synced: false, from: 0 });
-  const keyOfTrade = x => `${x.sig}:${x.n}:${x.on}`; const lineOf = x => JSON.stringify(pack(x));
+  const keyOfTrade = x => `${x.sig}:${x.n}:${x.on}`; const publicKeyOfTrade = x => `${x.sig}:${x.n}${x.on === 'pool' ? ':pool' : ''}`; const lineOf = x => JSON.stringify(pack(x));
 
   /** A coin's tape, read from its files the first time it is asked for. */
   function load(coin) {
@@ -138,7 +145,7 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
       }
     } catch (e) { tp.rewrite = true; note(`read:${mint}`, `[thus] the tape of ${coin.ticker} could not be read and is started again: ${String(e?.message || e).slice(0, 120)}`); }
     if (tp.trades.length > keep * 1.25) { tp.trades = tp.trades.slice(-keep); tp.curve.full = false; tp.rewrite = true; }
-    tp.seen = new Set(tp.trades.slice(-4000).map(keyOfTrade)); tapes.set(mint, tp); return tp;
+    tp.seen = new Set(tp.trades.map(keyOfTrade)); tapes.set(mint, tp); return tp;
   }
   function save(tp) {
     if (!enabled || (!tp.dirty && !tp.fresh.length && !tp.rewrite)) return;
@@ -161,8 +168,9 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
   async function signaturesSince(address, last) {
     const pk = new PublicKey(address); const list = []; let before = ''; let ended = false;
     for (;;) {
-      await pace(); const page = await conn.getSignaturesForAddress(pk, { limit: 1000, ...(before ? { before } : {}), ...(last ? { until: last } : {}) }, 'confirmed');
-      list.push(...page); if (page.length < 1000) { ended = true; break; } if (list.length >= reach) break; before = page[page.length - 1].signature;
+      const size = Math.min(1000, reach - list.length + 1);
+      await pace(); const page = await conn.getSignaturesForAddress(pk, { limit: size, ...(before ? { before } : {}), ...(last ? { until: last } : {}) }, 'confirmed');
+      list.push(...page); if (page.length < size) { ended = true; break; } if (list.length > reach) break; const next = page[page.length - 1].signature; if (next === before) break; before = next;
     }
     return { list: list.slice(0, reach).reverse(), full: ended && list.length <= reach };
   }
@@ -170,7 +178,7 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
    *  Answers { whole, read }: whether everything new was read, and how many transactions were asked for. What is left (more than the
    *  budget, or a transaction the endpoint does not hand out yet) is read on the next pass, from where this one stopped. */
   async function sync(coin, tp, on, address, mark, vaults, budget) {
-    const side = tp[on]; const first = !side.last; const { list, full } = await signaturesSince(address, side.last);
+    const side = tp[on]; if (vaults?.every(Boolean)) side.vaults = vaults; const first = !side.last; const { list, full } = await signaturesSince(address, side.last);
     /* Whether the tape reaches back to the pool's first transaction: said of the first reading, and taken back by a later one that
        found more new transactions than one reading takes (the server was away for a long time). */
     if (first || !full) side.full = full;
@@ -178,7 +186,7 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
     for (const s of list) {
       /* An endpoint that hands back transactions from before the last one read (it did not stop at the one it was told to stop at) is
          not followed there: a side is read forwards only. */
-      if (side.slot && Number(s.slot) < side.slot) continue;
+      if (s.signature === side.last || (side.slot && Number(s.slot) < side.slot)) continue;
       if (!s.err) {
         if (read >= budget) { whole = false; break; }
         await pace(); let tx; try { tx = await conn.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }); } catch { tx = undefined; } read++;
@@ -189,7 +197,7 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
           const times = side.miss?.sig === s.signature ? side.miss.n + 1 : 1;
           if (times < 3) { side.miss = { sig: s.signature, n: times }; tp.dirty = true; whole = false; break; }
           side.full = false; note(`miss:${tp.mint}`, `[thus] a transaction of ${coin.ticker} is listed by the endpoint and not handed out (${s.signature.slice(0, 12)}): the tape goes on without it`);
-        } else for (const x of swapsIn(tx, { coders, on, address, vaults, supplyRaw: coin.plan.supplyRaw })) {
+        } else for (const x of swapsIn(tx, { coders, on, address, vaults: vaults?.every(Boolean) ? vaults : side.vaults, supplyRaw: coin.plan.supplyRaw })) {
           /* the block's own time; where a node gives none, the time the transaction was read */
           if (!x.t) x.t = Number(s.blockTime) || Math.floor(now() / 1000); const key = keyOfTrade(x); if (tp.seen.has(key)) continue;
           tp.seen.add(key); tp.trades.push(x); tp.fresh.push(x); added++; tp.changedAt = now(); if (!side.from) side.from = x.t;
@@ -197,11 +205,11 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
       }
       delete side.miss; side.last = s.signature; side.slot = Math.max(side.slot || 0, Number(s.slot) || 0); tp.dirty = true;
     }
-    if (whole) { side.synced = true; side.mark = mark; tp.dirty = true; }
+    side.synced = whole; if (whole) side.mark = mark; tp.dirty = true;
     /* in the order the chain made them: a curve's trades all come before its graduated pool's, whichever was read first here */
     if (added) tp.trades.sort((a, b) => a.slot - b.slot);
     /* the oldest trades are dropped a quarter of the tape at a time, so that the file is written afresh once in a long while and not with every trade */
-    if (tp.trades.length > keep * 1.25) { tp.trades = tp.trades.slice(-keep); tp.curve.full = false; tp.rewrite = true; tp.seen = new Set(tp.trades.slice(-4000).map(keyOfTrade)); }
+    if (tp.trades.length > keep * 1.25) { tp.trades = tp.trades.slice(-keep); tp.curve.full = false; tp.rewrite = true; tp.seen = new Set(tp.trades.map(keyOfTrade)); }
     return { whole, read, failed };
   }
 
@@ -209,37 +217,39 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
   const authorities = { curve: poolAuthorities.curve || '', pool: poolAuthorities.pool || '' };
   /** Every wallet that holds a coin, read in one search: how many there are, and the largest twenty. The curve's own unsold coins and
    *  the graduated pool's are named as what they are and are not counted as holders. */
-  let searchRefused = 0;
+  let searchRefusedUntil = 0;
   /** Owner and amount of a token account, from its whole data or from the 40 bytes of it that were asked for. */
   const held = (data, byOwner) => { const d = Buffer.from(data); const at = d.length >= 72 ? 32 : 0; if (d.length < at + 40) return; const amount = d.readBigUInt64LE(at + 32); if (amount <= 0n) return; const owner = new PublicKey(d.subarray(at, at + 32)).toBase58(); byOwner.set(owner, (byOwner.get(owner) || 0n) + amount); };
   async function readHolders(coin) {
     const byOwner = new Map(); let whole = true;
     try {
-      if (now() - searchRefused < 3600_000) throw new Error('the search was refused within the hour');
-      const list = await conn.getProgramAccounts(TOKEN_PROGRAM_ID, { commitment: 'confirmed', filters: [{ dataSize: 165 }, { memcmp: { offset: 0, bytes: coin.chain.mint } }], dataSlice: { offset: 32, length: 40 } });
+      if (now() < searchRefusedUntil) throw new Error('token-account search is cooling down');
+      await pace(); const list = await conn.getProgramAccounts(TOKEN_PROGRAM_ID, { commitment: 'confirmed', filters: [{ dataSize: 165 }, { memcmp: { offset: 0, bytes: coin.chain.mint } }], dataSlice: { offset: 32, length: 40 } });
       for (const a of list) held(a.account.data, byOwner);
     } catch (e) {
       /* Some endpoints do not serve a search over the token program. Every node serves a coin's twenty largest accounts: with those
          the largest holders are known, and how many there are is known only when there are fewer than twenty. */
-      if (now() - searchRefused >= 3600_000) { searchRefused = now(); note('search', `[thus] this endpoint does not search the token program (${String(e?.message || e).slice(0, 90)}): holders are read as each coin's twenty largest accounts`); }
-      const largest = (await conn.getTokenLargestAccounts(new PublicKey(coin.chain.mint), 'confirmed')).value || []; whole = largest.length < 20;
-      const infos = await conn.getMultipleAccountsInfo(largest.map(v => v.address), 'confirmed'); for (const info of infos) if (info?.data) held(info.data, byOwner);
+      if (now() >= searchRefusedUntil) { searchRefusedUntil = now() + (/not available|not supported|disabled|excluded|not enabled|not allowed|method not found/i.test(String(e?.message || e)) ? 3600_000 : 30_000); note('search', '[thus] this endpoint does not search the token program right now: holders are read from the largest token accounts'); }
+      await pace(); const largest = (await conn.getTokenLargestAccounts(new PublicKey(coin.chain.mint), 'confirmed')).value || []; whole = largest.length < 20;
+      if (largest.length) { await pace(); const infos = await conn.getMultipleAccountsInfo(largest.map(v => v.address), 'confirmed'); for (const info of infos) { if (info?.data) held(info.data, byOwner); else whole = false; } }
     }
     const what = owner => (owner === authorities.curve ? 'curve' : owner === authorities.pool ? 'pool' : owner === coin.creator && owner === cfg.feeWallet ? 'creator and platform' : owner === coin.creator ? 'creator' : owner === cfg.feeWallet ? 'platform' : '');
-    const rows = [...byOwner].map(([owner, amount]) => ({ owner, amount, what: what(owner) })).sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0));
+    const rows = [...byOwner].map(([owner, amount]) => ({ owner, amount, what: what(owner) })).sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : a.owner.localeCompare(b.owner)));
     const supply = BigInt(coin.plan.supplyRaw); const share = amount => Number(amount * 1_000_000n / supply) / 1_000_000;
     /* `more` says the count is of the largest accounts only: there are at least that many holders */
-    return { at: now(), count: rows.filter(r => r.what !== 'curve' && r.what !== 'pool').length, ...(whole ? {} : { more: true }), top: rows.slice(0, 20).map(r => ({ owner: r.owner, amount: r.amount.toString(), share: share(r.amount), what: r.what })) };
+    return { at: now(), count: rows.filter(r => r.what !== 'curve' && r.what !== 'pool').length, ...(whole ? {} : { more: true }), listed: rows.length, top: rows.map(r => ({ owner: r.owner, amount: r.amount.toString(), share: share(r.amount), what: r.what })) };
   }
   const holding = new Map();
   /** A coin's holders. Read again when its tape has moved since the last reading and that reading is a minute old; `wait` false
    *  answers with what is kept and reads again in the background. */
   async function holders(coin, { wait = true } = {}) {
-    const tp = load(coin); const h = tp.holders; const stale = !h || (tp.changedAt > h.at && now() - h.at > 60_000) || now() - h.at > 3600_000;
+    const tp = load(coin); const h = tp.holders; const stale = !h || h.listed === undefined || (tp.changedAt > h.at && now() - h.at > 60_000) || now() - h.at > 3600_000;
     if (!stale) return h;
-    const fresh = holding.get(tp.mint) || readHolders(coin).then(v => { tp.holders = v; tp.dirty = true; save(tp); return v; }).finally(() => holding.delete(tp.mint)); holding.set(tp.mint, fresh);
+    if (!wait && holding.size >= 4 && !holding.has(tp.mint)) return h;
+    if (!holding.has(tp.mint) && holderProblems.has(tp.mint) && now() - (holderAttempts.get(tp.mint) ?? 0) < retryMs && !wait) return h;
+    const fresh = holding.get(tp.mint) || readHolders(coin).then(v => { holderProblems.delete(tp.mint); tp.holders = v; tp.dirty = true; save(tp); return v; }).catch(e => { holderProblems.set(tp.mint, true); holderAttempts.set(tp.mint, now()); throw e; }).finally(() => holding.delete(tp.mint)); holding.set(tp.mint, fresh);
     /* A reading that fails is said in the log once a while. The reading before it, if there is one, is still the answer. */
-    const said = fresh.catch(e => { note(`holders:${tp.mint}`, `[thus] the holders of ${coin.ticker} could not be read: ${String(e?.message || e).slice(0, 140)}`); throw e; });
+    const said = fresh.catch(e => { note(`holders:${tp.mint}`, `[thus] the holders of ${coin.ticker} could not be read; check RPC token-account support`); throw e; });
     if (!wait) { said.catch(() => undefined); return h; }
     try { return await said; } catch (e) { if (h) return h; throw e; }
   }
@@ -250,49 +260,72 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
   let fresh = false; let current = null;
   /* one pass at a time: a pass asked for while one runs is not made, and one that is forced waits for the running one and then runs */
   const pass = (o = {}) => { if (!enabled) return Promise.resolve({ ran: false }); if (current) return o.force ? current.then(() => pass(o)) : Promise.resolve({ ran: false }); current = onePass(o).finally(() => { current = null; }); return current; };
+  let holderPass = null;
+  const kickHolders = () => { if (!holderPass) holderPass = refreshHolders().catch(() => 0).finally(() => { holderPass = null; }); };
+  const needsHolders = tp => !tp.holders || tp.holders.listed === undefined || (tp.changedAt > tp.holders.at && now() - tp.holders.at > 300_000) || now() - tp.holders.at > 3600_000;
+  async function refreshHolders(force = false) {
+    const stale = store.all().filter(c => c.chain).map(c => ({ c, tp: load(c) })).filter(({ tp }) => needsHolders(tp) && (force || !holderProblems.has(tp.mint) || now() - (holderAttempts.get(tp.mint) ?? 0) >= retryMs));
+    stale.sort((a, b) => (holderAttempts.get(a.tp.mint) ?? -1) - (holderAttempts.get(b.tp.mint) ?? -1) || priorityOf(b.c) - priorityOf(a.c));
+    let people = 0;
+    for (const { c, tp } of stale.slice(0, force ? 1000 : 4)) {
+      holderAttempts.set(tp.mint, now());
+      try { await holders(c); people++; } catch { /* independently retried */ }
+    }
+    return people;
+  }
   async function onePass({ force = false } = {}) {
     running = true; ran = now(); let synced = 0, read = 0, people = 0; const anew = force || fresh; fresh = false;
+    // Holder reads run independently of a lengthy or broken trade backfill.
+    if (!force) kickHolders();
     try {
-      const o = await overview({ fresh: anew }); const due = [];
+      let o = {}; try { o = await overview({ fresh: anew, ...(force ? {} : { wait: 1500 }) }); } catch { note('overview', '[thus] pool overview is unavailable; reading histories directly'); }
+      const due = [];
       for (const coin of store.all()) {
-        if (!coin.chain) continue; const s = o[coin.id]; if (!s) continue; const tp = load(coin);
-        if (!tp.curve.synced || (s.mark && s.mark !== tp.curve.mark)) due.push({ coin, tp, on: 'curve', address: coin.chain.pool, mark: s.mark, vaults: s.vaults, first: !tp.curve.last });
-        if (coin.chain.dammPool && s.dammMark && (!tp.pool.synced || s.dammMark !== tp.pool.mark)) due.push({ coin, tp, on: 'pool', address: coin.chain.dammPool, mark: s.dammMark, vaults: s.dammVaults, first: !tp.pool.last });
+        if (!coin.chain) continue; const s = o[coin.id] || {}; const tp = load(coin);
+        const add = (on, address, mark, vaults) => {
+          if (!address) return; const side = tp[on]; const key = `${tp.mint}:${on}`; const last = attempts.get(key);
+          if (!force && problems.has(key) && last !== undefined && now() - last < retryMs) return;
+          // Marks are an optimization, not a prerequisite: closed/missing curve accounts and unavailable overview must not block tape reads.
+          if (!side.synced || (mark && mark !== side.mark) || (!force && (last === undefined || now() - last >= 120_000))) due.push({ coin, tp, on, address, mark: mark || side.mark, vaults, key, last: last ?? -1 });
+        };
+        add('curve', coin.chain.pool, s.mark, s.vaults);
+        add('pool', coin.chain.dammPool, s.dammMark, s.dammVaults);
       }
-      /* pools that just traded come before pools read for the first time */
-      due.sort((a, b) => Number(a.first) - Number(b.first)); let budget = force ? Infinity : perPass; let quiet = false;
-      for (const d of due) {
+      // Least recently attempted first; recently viewed coins break ties. One hot or broken coin cannot monopolize the pass.
+      due.sort((a, b) => a.last - b.last || priorityOf(b.coin) - priorityOf(a.coin));
+      let budget = force ? Infinity : perPass;
+      for (const d of (force ? due : due.slice(0, 24))) {
         if (budget <= 0) break;
-        /* An endpoint that does not answer is left alone until the next pass: the same endpoint serves the trades people are making. */
-        let stop = false;
-        try { const r = await sync(d.coin, d.tp, d.on, d.address, d.mark, d.vaults, budget); budget -= r.read; read += r.read; if (r.whole) synced++; stop = r.failed; }
-        catch (e) { stop = true; note(`sync:${d.tp.mint}`, `[thus] the trades of ${d.coin.ticker} could not be read: ${String(e?.message || e).slice(0, 140)}`); }
-        save(d.tp); if (stop) { quiet = true; break; }
+        attempts.set(d.key, now());
+        try {
+          const r = await sync(d.coin, d.tp, d.on, d.address, d.mark, d.vaults, force ? budget : Math.min(budget, 24));
+          budget -= r.read; read += r.read; if (r.whole) synced++;
+          if (r.failed) { problems.set(d.key, true); note(`sync:${d.key}`, `[thus] transaction history of ${d.coin.ticker} unavailable; retrying`); } else problems.delete(d.key);
+        } catch { d.tp[d.on].synced = false; d.tp.dirty = true; problems.set(d.key, true); note(`sync:${d.key}`, `[thus] transaction history of ${d.coin.ticker} unavailable; retrying`); }
+        save(d.tp);
       }
-      /* holders: the coins never read, and those whose tape moved since their holders were read five minutes ago or longer */
-      const stale = store.all().filter(c => c.chain).map(c => ({ c, tp: load(c) })).filter(({ tp }) => !tp.holders || (tp.changedAt > tp.holders.at && now() - tp.holders.at > 300_000)).slice(0, force ? 1000 : 2);
-      if (!quiet) for (const { c } of stale) { try { await pace(); await holders(c); people++; } catch { /* said in the log by the reading itself */ } }
+      if (force) { if (holderPass) await holderPass; people = await refreshHolders(true); }
       return { ran: true, due: due.length, synced, read, holders: people };
-    } catch (e) { note('pass', `[thus] the tape could not be brought up to date: ${String(e?.message || e).slice(0, 140)}`); return { ran: false, problem: String(e?.message || e) }; }
+    } catch (e) { note('pass', '[thus] the tape could not be brought up to date; retrying'); return { ran: false, problem: 'Tape refresh failed' }; }
     finally { running = false; }
   }
   /* A pass every few seconds while someone is looking at the markets, and every five minutes when nobody has for ten. */
-  const tick = () => { const idle = now() - asked > 600_000; if (idle && now() - ran < 300_000) return; pass().catch(() => undefined); };
+  const tick = () => { const idle = now() - asked > 600_000; if (idle && now() - ran < 300_000) return; kickHolders(); pass().catch(() => undefined); };
   const start = () => { if (!enabled || timer) return; timer = setInterval(tick, everyMs); timer.unref?.(); pass().catch(() => undefined); };
   const stop = () => { if (timer) clearInterval(timer); timer = null; if (nudged) clearTimeout(nudged); nudged = null; for (const tp of tapes.values()) save(tp); };
-  const touch = () => { asked = now(); };
+  const touch = (coin) => { asked = now(); if (coin?.id) priority.set(coin.id, asked); if (timer && !running && now() - ran >= 1000) pass().catch(() => undefined); };
 
   /* ------------------------------------------------------------ what the pages ask for */
   const openCap = coin => BigInt(Math.round(Number(coin.plan.openCap) || 0));
   /** Whether a coin's history has been read: its curve's, and its graduated pool's once it has one. Until then its day is not known. */
-  const readOf = (coin, tp) => tp.curve.synced && (!coin.chain.dammPool || tp.pool.synced);
+  const readOf = (coin, tp) => tp.curve.synced && (coin.chain.dammPool ? tp.pool.synced : !coin.chain.graduatedAt);
   /** A coin over the last day: its volume, its trades, how far its market cap moved, and the line of it for a card. `capNow` is the
    *  pool's own price right now where it is known. A coin younger than a day is measured from where it opened. */
   function stats(coin, capNow = null, points = 32) {
     const tp = load(coin); const t1 = Math.floor(now() / 1000); const t0 = t1 - DAY; const all = tp.trades;
     /* worked out once for a tape as it stands, and again when it moves, the pool's price moves or half a minute has gone */
-    const memo = `${all.length}:${tp.changedAt}:${capNow ?? ''}:${points}:${Math.floor(t1 / 30)}:${tp.holders?.at ?? 0}`; if (tp.memo?.key === memo) return tp.memo.value;
-    let i = all.length; let volume = 0; let count = 0; while (i > 0 && all[i - 1].t > t0) { i--; volume += all[i].sol; count++; }
+    const memo = `${all.length}:${tp.changedAt}:${capNow ?? ''}:${points}:${Math.floor(t1 / 30)}:${tp.holders?.at ?? 0}:${readOf(coin, tp)}:${tp.curve.full}:${tp.pool.full}:${Boolean(problemOf(coin))}:${holderProblems.has(tp.mint)}`; if (tp.memo?.key === memo) return tp.memo.value;
+    let i = all.length; let volume = 0n; let count = 0; while (i > 0 && all[i - 1].t > t0) { i--; volume += BigInt(all[i].sol); count++; }
     const before = i > 0 ? all[i - 1] : null; const born = Math.floor(new Date(coin.createdAt).getTime() / 1000) || t0;
     const ref = before ? BigInt(before.cap) : openCap(coin); const since = before ? 'day' : 'launch';
     const last = all.length ? all[all.length - 1] : null; const cap = capNow !== null && capNow !== undefined ? BigInt(capNow) : last ? BigInt(last.cap) : openCap(coin);
@@ -302,26 +335,31 @@ export function openTape({ conn, client, cp, cfg, store, dataDir, env = process.
     const from = before ? t0 : Math.min(born, all[i]?.t ?? t1); const width = Math.max(1, t1 - from) / points; const spark = [solOfCap(ref)]; let k = i; let level = solOfCap(ref);
     for (let p = 1; p <= points; p++) { const end = from + p * width; while (k < all.length && all[k].t <= end) { level = solOfCap(all[k].cap); k++; } spark.push(level); }
     spark[spark.length - 1] = solOfCap(cap);
-    const value = { cap: cap.toString(), change, since, volume: String(volume), trades: count, lastTrade: last ? last.t : null, holders: tp.holders ? tp.holders.count : null, ...(tp.holders?.more ? { holdersMore: true } : {}), spark, synced: readOf(coin, tp) };
+    const value = { cap: cap.toString(), change, since, volume: String(volume), trades: count, lastTrade: last ? last.t : null, holders: tp.holders ? tp.holders.count : null, ...(tp.holders?.more ? { holdersMore: true } : {}), spark, synced: readOf(coin, tp), ...(problemOf(coin) ? { historyError: true } : {}), ...(holderProblems.has(tp.mint) ? { holdersError: true } : {}), ...(!(tp.curve.full && tp.pool.full) ? { partial: true } : {}) };
     tp.memo = { key: memo, value }; return value;
   }
   /** A coin's trades, newest first. `before` is the `key` of the last one already shown. `now` is this server's clock, in seconds: a
    *  page says "five minutes ago" by it, and not by the clock of whoever is looking. */
-  function trades(coin, { limit = 50, before = '' } = {}) {
-    const tp = load(coin); const all = tp.trades; const n = within(limit, 1, 200, 50); let end = all.length;
-    if (before) { const at = all.findLastIndex(x => `${x.sig}:${x.n}` === before); if (at >= 0) end = at; }
+  function trades(coin, { limit = 50, before = '', offset = 0 } = {}) {
+    const tp = load(coin); const all = tp.trades; const n = within(limit, 1, 200, 50); let end = Math.max(0, all.length - within(offset, 0, all.length, 0));
+    if (before) { const at = all.findLastIndex(x => publicKeyOfTrade(x) === before); end = at >= 0 ? at : 0; }
     const part = all.slice(Math.max(0, end - n), end).reverse();
-    return { trades: part.map(x => ({ key: `${x.sig}:${x.n}`, t: x.t, slot: x.slot, side: x.buy ? 'buy' : 'sell', sol: String(x.sol), units: String(x.units), cap: x.cap, fee: String(x.fee), by: x.by, signature: x.sig, on: x.on, ...(x.approx ? { approx: true } : {}) })),
-      more: end - n > 0, total: all.length, since: all.length ? all[0].t : null, whole: tp.curve.full && tp.pool.full, synced: readOf(coin, tp), now: Math.floor(now() / 1000) };
+    return { trades: part.map(x => ({ key: publicKeyOfTrade(x), t: x.t, slot: x.slot, side: x.buy ? 'buy' : 'sell', sol: String(x.sol), units: String(x.units), cap: x.cap, fee: String(x.fee), by: x.by, signature: x.sig, on: x.on, ...(x.approx ? { approx: true } : {}) })),
+      more: end - n > 0, total: all.length, since: all.length ? all[0].t : null, whole: tp.curve.full && tp.pool.full, synced: readOf(coin, tp), ...(problemOf(coin) ? { historyError: true } : {}), now: Math.floor(now() / 1000) };
   }
   function candles(coin, { step = 300, limit = 300 } = {}) {
     const tp = load(coin); const s = STEPS.includes(Number(step)) ? Number(step) : 300;
-    return { step: s, open: solOfCap(openCap(coin)), candles: candlesOf(tp.trades, { step: s, limit: within(limit, 1, 1000, 300), open: solOfCap(openCap(coin)) }), since: tp.trades.length ? tp.trades[0].t : null, whole: tp.curve.full && tp.pool.full, synced: readOf(coin, tp), now: Math.floor(now() / 1000) };
+    return { step: s, open: solOfCap(openCap(coin)), candles: candlesOf(tp.trades, { step: s, limit: within(limit, 1, 1000, 300), open: solOfCap(openCap(coin)) }), since: tp.trades.length ? tp.trades[0].t : null, whole: tp.curve.full && tp.pool.full, synced: readOf(coin, tp), ...(problemOf(coin) ? { historyError: true } : {}), now: Math.floor(now() / 1000) };
   }
-  const status = () => ({ enabled, everySeconds: everyMs / 1000, callsASecond: rps, reach, keep, coins: tapes.size, trades: [...tapes.values()].reduce((a, tp) => a + tp.trades.length, 0), running, lastPass: ran ? new Date(ran).toISOString() : null });
+  const status = () => ({ enabled, historyErrors: problems.size, holderErrors: holderProblems.size, everySeconds: everyMs / 1000, callsASecond: rps, reach, keep, coins: tapes.size, trades: [...tapes.values()].reduce((a, tp) => a + tp.trades.length, 0), running, lastPass: ran ? new Date(ran).toISOString() : null });
   /** Read the pools again soon: a trade this site sent has landed. Only a tape that was started does, and one reading is waited for at a time. */
   let nudged = null;
   const nudge = () => { if (!timer || nudged) return; asked = now(); nudged = setTimeout(() => { nudged = null; fresh = true; pass().catch(() => undefined); }, 1200); nudged.unref?.(); };
 
-  return { enabled, pass, start, stop, touch, nudge, stats, trades, candles, holders, status, now, _tapes: tapes };
+  async function holderPage(coin, { limit = 20, offset = 0 } = {}) {
+    const h = await holders(coin, { wait: false }); const tp = load(coin); const n = within(limit, 1, 200, 20); const at = within(offset, 0, Number.MAX_SAFE_INTEGER, 0);
+    if (!h) return { at: 0, count: null, top: [], total: 0, offset: at, pending: true, ...(holderProblems.has(tp.mint) ? { holdersError: true } : {}) };
+    return { at: h.at, count: h.count, ...(h.more ? { more: true } : {}), top: h.top.slice(at, at + n), total: h.top.length, offset: at, ...(h.listed === undefined ? { pending: true } : {}), ...(holderProblems.has(tp.mint) ? { holdersError: true } : {}) };
+  }
+  return { enabled, pass, start, stop, touch, nudge, stats, trades, candles, holders, holderPage, status, now, _tapes: tapes };
 }

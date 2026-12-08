@@ -82,22 +82,23 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
    *  awaited and a failure is the caller's to hear of (the fee wallet's page: its numbers have to be the chain's). */
   let overview = { at: 0, v: {}, n: 0 }; let reading = null; const listed = () => store.all().reduce((n, c) => n + (c.chain ? 1 : 0), 0);
   const readAll = () => (reading ||= (async () => {
-    const coins = store.all().filter(c => c.chain).slice(0, 600); const out = {}; const moved = []; const n = listed(); /* how many coins there were when this reading began */
+    const coins = store.all().filter(c => c.chain); const out = {}; const moved = []; const n = listed(); /* how many coins there were when this reading began */
     for (let i = 0; i < coins.length; i += 100) {
       const part = coins.slice(i, i + 100); const pools = await client.state.program.account.virtualPool.fetchMultiple(part.map(c => new PublicKey(c.chain.pool)));
       part.forEach((c, k) => { const ps = pools[k]?.poolState; if (!ps) return; try { const threshold = BigInt(c.chain.threshold || '0'); const reserve = big(ps.quoteReserve); const migrated = Number(ps.isMigrated) !== 0;
         out[c.id] = { phase: migrated ? 'graduated' : Number(ps.migrationProgress) >= 1 ? 'complete' : 'curve', progress: threshold > 0n ? Math.min(1, Number(reserve * 10000n / threshold) / 10000) : 0, platform: big(ps.partnerQuoteFee).toString(), creator: big(ps.creatorQuoteFee).toString(),
           raise: migrated && c.plan.raiseFee > 0 && (Number(ps.migrationFeeWithdrawStatus) & PARTNER_WITHDREW) === 0 ? String(raiseFeeOf(Number(threshold), c.plan.raiseFee)) : '0',
-          cap: capOf(big(ps.sqrtPrice), c.plan.supplyRaw).toString(), mark: `${big(ps.sqrtPrice)}:${reserve}:${big(ps.metrics.totalTradingQuoteFee)}`, vaults: [b58(ps.baseVault), b58(ps.quoteVault)] };
+          cap: capOf(big(ps.sqrtPrice), c.plan.supplyRaw).toString(), capAt: Date.now(), mark: `${big(ps.sqrtPrice)}:${reserve}:${big(ps.metrics.totalTradingQuoteFee)}`, vaults: [b58(ps.baseVault), b58(ps.quoteVault)] };
         if (migrated) moved.push(c); } catch { /* not a pool this SDK reads: left out */ } });
     }
     /* a graduated coin trades in its DAMM v2 pool: its price and its mark are that pool's. One whose graduation has not been written
        down yet (it was graduated elsewhere, a moment ago) is written down now and shows its pool's price from the next reading on. */
-    const known = moved.filter(c => c.chain.dammPool);
+    const known = coins.filter(c => c.chain.dammPool);
+    for (const c of moved) if (out[c.id]) delete out[c.id].cap; // the curve price is not the graduated market price
     for (const c of moved) if (!c.chain.dammPool) graduated(c.id, null).catch(e => log(`[thus] graduation of ${c.ticker} is not recorded yet: ${String(e?.message || e).slice(0, 120)}`));
     for (let i = 0; i < known.length; i += 100) {
       const part = known.slice(i, i + 100); let pools = []; try { pools = await cp.getMultiplePools(part.map(c => new PublicKey(c.chain.dammPool))); } catch { /* these keep the curve's last price this time */ }
-      part.forEach((c, k) => { const st = pools[k]; if (!st || !out[c.id]) return; try { out[c.id] = { ...out[c.id], cap: capOf(big(st.sqrtPrice), c.plan.supplyRaw).toString(), dammMark: `${big(st.sqrtPrice)}:${markOf(st.feeAPerLiquidity)}:${markOf(st.feeBPerLiquidity)}`, dammVaults: [b58(st.tokenAVault), b58(st.tokenBVault)] }; } catch { /* left as it was */ } });
+      part.forEach((c, k) => { const st = pools[k]; if (!st) return; try { out[c.id] = { ...out[c.id], phase: 'graduated', progress: 1, cap: capOf(big(st.sqrtPrice), c.plan.supplyRaw).toString(), capAt: Date.now(), dammMark: `${big(st.sqrtPrice)}:${markOf(st.feeAPerLiquidity)}:${markOf(st.feeBPerLiquidity)}`, dammVaults: [b58(st.tokenAVault), b58(st.tokenBVault)] }; } catch { /* left as it was */ } });
     }
     overview = { at: Date.now(), v: out, n }; return out;
   })().finally(() => { reading = null; }));

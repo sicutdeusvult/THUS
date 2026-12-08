@@ -84,3 +84,8 @@ The reading is done by the server's tape (`server/chain/tape.mjs`). It keeps two
 What it takes on the machine: a kept trade is about a third of a kilobyte of memory and a fifth of one on disk, so a coin with 20,000 trades is about 7 MB of memory. On a small machine with many busy coins, lower `THUS_TAPE_KEEP`.
 
 What it asks of the endpoint: one read of all pools a pass (a second one for the graduated pools), and for each pool that moved, one list of its new transactions and one call for each of them. Holders take one search over a coin's token accounts: after the coin traded, at most every five minutes, and when a visitor opens the Holders tab of a coin that traded since its count was taken a minute ago or longer. On the first start, each coin's history is read back at no more than `THUS_TAPE_RPS` calls a second, 240 transactions a pass.
+
+
+### Market reliability and pagination (0.5.1)
+
+Markets show 24 coins per page; trades and holders show 20 entries per page. The full holder list is retained when the RPC can enumerate token accounts. Otherwise the available largest accounts are paginated, with a lower-bound count. History reads, holder refreshes, and pool state reads are independently retried. Partial indexed volume is labeled as a lower bound; a cap derived from an old reading or launch reference is labeled approximate. See `MARKET-UPDATE.md` for deployment and diagnosis via `/api/markets/status`.

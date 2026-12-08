@@ -112,6 +112,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const routes = async (req, res, url) => {
     const p = url.pathname; const method = req.method || 'GET';
     if (p === '/api/health') return json(res, 200, { ok: true, mode, ...(chain ? { chain: chain.status.ready } : {}) });
+    if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [] });
     if (p === '/api/config' && method === 'GET') {
       const proofs = proofsViewCached();
       return json(res, 200, { name: 'THUS', mode, menu, creatorSideBps, kernel: kernelStatus({ env }), leanCheck: config.leanCheck,
@@ -119,24 +120,25 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
     if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return json(res, 200, await checked(await readJson(req))); }
     if (p === '/api/coins' && method === 'GET') {
-      if (!chain) return json(res, 200, coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60 }));
+      if (!chain) return json(res, 200, coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60, offset: url.searchParams.get('offset') || 0 }));
       /* On chain: every coin with where its pool stands and what its tape says of the last day, the largest market cap first. The
          list never waits long for the chain: it shows the last reading. */
       chain.tape.touch(); const q = String(url.searchParams.get('q') || '').trim(); const needle = q.toLowerCase(); const sort = String(url.searchParams.get('sort') || 'cap'); const phase = String(url.searchParams.get('phase') || '');
-      const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit')) || 100)); const now = await chain.progress({ wait: 1200 }).catch(() => ({})); const platform = chain.platformMint();
+      const limit = Math.max(1, Math.min(200, Math.trunc(Number(url.searchParams.get('limit'))) || 100)); const offset = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(url.searchParams.get('offset'))) || 0)); const now = await chain.progress({ wait: 1200 }).catch(() => ({})); const platform = chain.platformMint();
       const taped = chain.tape.enabled;
-      const all = coins.all().map(c => { const r = row(c); if (!c.chain) return r; const s = now[c.id]; const here = { ...r, ...(s ? { phase: s.phase, progress: s.progress } : {}), pinned: Boolean(c.chain.certificate?.held), ...(c.chain.mint === platform ? { platform: true } : {}) };
+      const registry = coins.all(); const poolMatch = new Set(registry.filter(c => c.chain?.pool === q || c.chain?.dammPool === q).map(c => c.id));
+      const all = registry.map(c => { const r = row(c); if (!c.chain) return r; const s = now[c.id]; const here = { ...r, ...(s ? { phase: s.phase, progress: s.progress } : {}), pinned: Boolean(c.chain.certificate?.held), ...(c.chain.mint === platform ? { platform: true } : {}) };
         /* with the tape switched off a coin still has its pool's own price, and nothing is said of its day */
-        if (!taped) return s?.cap ? { ...here, cap: s.cap } : here; const m = chain.tape.stats(c, s?.cap ?? null);
+        if (!taped) return s?.cap ? { ...here, cap: s.cap, ...(Date.now() - (s.capAt ?? 0) > 30_000 ? { capEstimated: true } : {}) } : here; const m = chain.tape.stats(c, s?.cap ?? null);
         /* a coin whose trades are still being read from the chain says so: its day is not known until they are */
-        return { ...here, cap: m.cap, change: m.change, since: m.since, volume: m.volume, trades: m.trades, lastTrade: m.lastTrade, holders: m.holders, ...(m.holdersMore ? { holdersMore: true } : {}), spark: m.spark, ...(m.synced ? {} : { reading: true }) }; });
+        return { ...here, cap: m.cap, change: m.change, since: m.since, volume: m.volume, trades: m.trades, lastTrade: m.lastTrade, holders: m.holders, ...(m.holdersMore ? { holdersMore: true } : {}), spark: m.spark, ...(m.synced ? {} : { reading: true }), ...(m.partial ? { partial: true } : {}), ...(m.historyError ? { historyError: true } : {}), ...(m.holdersError ? { holdersError: true } : {}), ...(!s?.cap || Date.now() - (s.capAt ?? 0) > 30_000 ? { capEstimated: true } : {}) }; });
       const big = v => { try { return BigInt(v ?? 0); } catch { return 0n; } }; const by = { cap: c => big(c.cap), volume: c => big(c.volume), trades: c => BigInt(c.trades || 0), holders: c => BigInt(c.holders || 0) }[sort];
-      const newest = (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
+      const newest = (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id.localeCompare(b.id));
       const day = Date.now() - 86_400_000; const onChain = all.filter(c => c.mint);
-      const stats = { ...(onChain.some(c => c.reading) ? { reading: true } : {}), coins: onChain.length, graduated: onChain.filter(c => c.phase === 'graduated' || c.graduated).length, launched: onChain.filter(c => new Date(c.createdAt).getTime() > day).length, ...(taped ? { volume: onChain.reduce((a, c) => a + big(c.volume), 0n).toString(), trades: onChain.reduce((a, c) => a + (c.trades || 0), 0) } : {}) };
-      const rows = all.filter(c => (!needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || c.mint === q) && (phase === 'graduated' ? c.phase === 'graduated' : phase === 'curve' ? c.mint && c.phase !== 'graduated' : true))
+      const stats = { ...(onChain.some(c => c.reading || c.partial) ? { reading: true } : {}), coins: onChain.length, graduated: onChain.filter(c => c.phase === 'graduated' || c.graduated).length, launched: onChain.filter(c => new Date(c.createdAt).getTime() > day).length, ...(taped ? { volume: onChain.reduce((a, c) => a + big(c.volume), 0n).toString(), trades: onChain.reduce((a, c) => a + (c.trades || 0), 0) } : {}) };
+      const rows = all.filter(c => (!needle || c.name.toLowerCase().includes(needle) || c.ticker.toLowerCase().includes(needle) || c.mint === q || poolMatch.has(c.id)) && (phase === 'graduated' ? c.phase === 'graduated' || c.graduated : phase === 'curve' ? c.mint && c.phase !== 'graduated' && !c.graduated : true))
         .sort((a, b) => { if (!by) return newest(a, b); const x = by(a), y = by(b); return x > y ? -1 : x < y ? 1 : newest(a, b); });
-      return json(res, 200, { total: rows.length, coins: rows.slice(0, limit), sort: by ? sort : 'new', stats, usd: usd.view() });
+      return json(res, 200, { total: rows.length, coins: rows.slice(offset, offset + limit), sort: by ? sort : 'new', stats, usd: usd.view() });
     }
     if (p === '/api/coins' && method === 'POST') {
       if (chain) throw fail('this server launches on chain: a launch is prepared, signed in the wallet and sent (POST /api/launch/prepare)', 409);
@@ -158,11 +160,11 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       const coin = coins.get(m[1]) || (isWallet(m[1]) ? coins.find(m[1]) : null); if (!coin) throw fail('no such launch', 404);
       if (m[2] === '/certificate.lean') return send(res, 200, coin.certificate, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${coin.ticker}.lean"`, 'Cache-Control': 'no-store', ...OPEN });
       if (m[2]) { within('read', req, 'requests'); const c = onChain();
-        if (m[2] === '/state') { c.tape.touch(); const s = await c.state(coin.id); if (!c.tape.enabled) return json(res, 200, { ...s, usd: usd.view() }); const t = c.tape.stats(coin, s.marketCap, 2); return json(res, 200, { ...s, change: t.change, since: t.since, volume: t.volume, trades: t.trades, holders: t.holders, ...(t.holdersMore ? { holdersMore: true } : {}), ...(t.synced ? {} : { reading: true }), usd: usd.view() }); }
+        if (m[2] === '/state') { c.tape.touch(coin); const s = await c.state(coin.id); if (!c.tape.enabled) return json(res, 200, { ...s, usd: usd.view() }); const t = c.tape.stats(coin, s.marketCap, 2); return json(res, 200, { ...s, change: t.change, since: t.since, volume: t.volume, trades: t.trades, holders: t.holders, ...(t.holdersMore ? { holdersMore: true } : {}), ...(t.synced ? {} : { reading: true }), ...(t.partial ? { partial: true } : {}), ...(t.historyError ? { historyError: true } : {}), ...(t.holdersError ? { holdersError: true } : {}), usd: usd.view() }); }
         if ((m[2] === '/trades' || m[2] === '/candles' || m[2] === '/holders') && !c.tape.enabled) throw fail('this server does not read trades from the chain (THUS_TAPE is 0)', 404);
-        if (m[2] === '/trades') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.trades(coin, { limit: url.searchParams.get('limit') || 50, before: url.searchParams.get('before') || '' })); }
-        if (m[2] === '/candles') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.candles(coin, { step: url.searchParams.get('step') || 300, limit: url.searchParams.get('limit') || 300 })); }
-        if (m[2] === '/holders') { c.tape.touch(); if (!coin.chain) throw fail('no such coin on chain', 404); const h = await c.tape.holders(coin).catch(e => { throw fail(`the holders could not be read just now: ${String(e?.message || e).slice(0, 120)}`, 502); }); return json(res, 200, { ...h, now: c.tape.now() }); }
+        if (m[2] === '/trades') { c.tape.touch(coin); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.trades(coin, { limit: url.searchParams.get('limit') || 50, before: url.searchParams.get('before') || '', offset: url.searchParams.get('offset') || 0 })); }
+        if (m[2] === '/candles') { c.tape.touch(coin); if (!coin.chain) throw fail('no such coin on chain', 404); return json(res, 200, c.tape.candles(coin, { step: url.searchParams.get('step') || 300, limit: url.searchParams.get('limit') || 300 })); }
+        if (m[2] === '/holders') { c.tape.touch(coin); if (!coin.chain) throw fail('no such coin on chain', 404); const paged = url.searchParams.has('offset') || url.searchParams.has('limit'); const h = paged ? await c.tape.holderPage(coin, { limit: url.searchParams.get('limit') || 20, offset: url.searchParams.get('offset') || 0 }) : await c.tape.holders(coin).catch(() => { throw fail('the holders could not be read just now; check the RPC provider', 502); }); return json(res, 200, { ...h, ...(!paged ? { top: h.top.slice(0, 20) } : {}), now: c.tape.now() }); }
         if (m[2] === '/onchain') return json(res, 200, await c.onchain(coin.id));
         return json(res, 200, await c.walletView(coin.id, url.searchParams.get('owner') || '')); }
       return json(res, 200, coin);

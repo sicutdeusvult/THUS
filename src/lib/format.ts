@@ -54,7 +54,7 @@ export const span = (seconds: number) => (seconds >= 90 ? `${Math.round(seconds 
 export function solShort(lamports: string | number | bigint) {
   const v = Number(lamports) / 1e9
   if (v >= 100_000) return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, roundingMode: 'trunc' } as Intl.NumberFormatOptions).format(v)
-  return solOf(lamports, v >= 1000 ? 0 : v >= 100 ? 1 : 2)
+  return solOf(lamports, v >= 1000 ? 0 : v >= 100 ? 1 : v >= 1 ? 2 : v >= .01 ? 4 : v >= .0001 ? 6 : 9)
 }
 /** How far something moved, from a fraction: 0.1243 is "12.4%" up, -0.031 is "3.1%" down. Under a twentieth of a percent it has not moved. */
 export function moved(v: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' } | null {

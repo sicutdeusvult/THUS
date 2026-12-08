@@ -536,3 +536,60 @@ fieldset.stack > legend.legend { padding: 0; margin-bottom: 14px; } /* a legend 
 .tradebar { position: fixed; z-index: 29; left: 0; right: 0; bottom: calc(var(--bar) + env(safe-area-inset-bottom)); display: flex; padding: 10px var(--pad); background: var(--ultra); border-top: 1px solid var(--line); }
 .tradebar .btn { flex: 1 1 auto; }
 @media (min-width: 960px) { .tradebar { display: none; } }
+
+/* 0.5.1 — compact markets, bounded pages and mobile data panels */
+.cards { grid-template-columns: repeat(1,minmax(0,1fr)); gap: 12px; }
+@media (min-width: 470px) { .cards { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width: 760px) and (max-width: 959px), (min-width: 1050px) { .cards { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (min-width: 1280px) { .cards { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+.card { gap: 9px; padding: 13px; border-radius: 17px; transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease; min-width: 0; }
+.card-top { gap: 8px; }
+.card-name { font-size: 1.12rem; font-stretch: 108%; -webkit-line-clamp: 1; line-clamp: 1; }
+.card-sub { font-size: .75rem; gap: 2px 6px; }
+.card-what { font-size: .8rem; -webkit-line-clamp: 1; line-clamp: 1; }
+.card .tag { font-size: .69rem; padding: 2px 7px; }
+.card-stats { gap: 8px; padding-top: 9px; }
+.card-stats > div { min-width: 0; }
+.card-stats dd { font-size: .94rem; overflow-wrap: anywhere; }
+.card-stats dt { font-size: .72rem; }
+.card-stats dd.card-reading, .card-stats dd.card-usd { font-size: .75rem; }
+.card-spark-cell .spark { height: 20px; }
+.card-curve { font-size: .75rem; }
+@media (hover: hover) and (pointer: fine) { .card:hover { transform: translateY(-2px); box-shadow: 0 7px 18px #101a8a66; } }
+.card:active { transform: scale(.99); }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.pagination .btn { flex: 0 0 auto; min-height: 44px; padding: 6px 12px; font-size: .875rem; }
+.pagination-label { display: flex; min-width: 0; flex-direction: column; align-items: center; text-align: center; font-size: .8rem; color: var(--mist); line-height: 1.4; }
+.pagination-label strong { color: var(--paper); }
+.latest-button { align-self: flex-start; }
+.table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+@media (max-width: 759px) {
+  .tape .col-wide { display: table-cell; }
+  .tape .col-narrow { display: none; }
+  .tape { font-size: .82rem; }
+  .tape th, .tape td { padding-right: 10px; }
+  .holders > li { grid-template-columns: 20px minmax(0,1fr) minmax(54px,auto); gap: 5px 8px; }
+  .holders-who { grid-column: 2; grid-row: 1; }
+  .holders-rank { grid-column: 1; grid-row: 1; }
+  .holders-share { grid-column: 3; grid-row: 1; }
+  .holders-bar { grid-column: 2; grid-row: 2; }
+  .holders-amount { display: block; grid-column: 3; grid-row: 2; font-size: .72rem; overflow-wrap: anywhere; }
+  .page { gap: 14px; }
+  .toolbar-choices { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+  .toolbar-choices > .seg { max-width: 100%; }
+  .toolbar-choices .seg-item { padding-inline: 9px; min-height: 40px; font-size: .81rem; }
+  .deck, .deck-side, .chartpanel, .tabpanel { min-width: 0; }
+  .chart-head { flex-wrap: wrap; }
+  .chart-steps { width: 100%; }
+  .panel, .paper { padding: 16px 13px; }
+  .stats dd { overflow-wrap: anywhere; }
+}
+@media (max-width: 359px) { .pagination .btn { padding-inline: 9px; font-size: .75rem; } .pagination-label { font-size: .72rem; } }
+/* Avoid expensive full-page clip animations and respect reduced-motion preferences. */
+.page { animation: page-in 200ms ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } .card { transition: none; } .card:hover, .card:active { transform: none; } }
+
+@media (max-width: 719px) { .has-brief + .stats { display: grid; } .markets-brief { display: none; } .markets-head .h1 { font-size: clamp(1.7rem, 7vw, 2.8rem); } .stats > div { padding: 9px 10px; } .stats dd { font-size: 1.05rem; } .stats .stat-sub { font-size: .73rem; } }
+
+@media (min-width: 390px) and (max-width: 469px) { .cards { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; } .card { padding: 9px; gap: 7px; border-radius: 14px; } .card-name { font-size: .99rem; } .card-stats { gap: 7px 5px; } .card-stats dd { font-size: .85rem; } .card-stats dt { font-size: .65rem; } .card-what { display: none; } .card .tag { min-height: 23px; font-size: .63rem; padding-inline: 5px; } .card-top .avatar { max-width: 32px; max-height: 32px; } }

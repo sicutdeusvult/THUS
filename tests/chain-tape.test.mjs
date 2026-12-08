@@ -144,7 +144,7 @@ test('holders are counted on the chain, and an endpoint that does not search sti
   h = await T.holders(coin); assert.equal(h.more, true); assert.equal(h.top.length, 20); assert.equal(h.count, 19, 'twenty accounts, one of them the curve\'s'); assert.equal(T.stats(coin).holdersMore, true);
   assert.equal(w.logs.filter(l => /does not search the token program/.test(l)).length, 1, 'said once, not with every reading');
   /* an hour on the endpoint searches again, and the count is whole */
-  B.refused.clear(); B.ahead(3700); await w.trade(coin, a, 'buy', SOL / 10n, 5000); await T.pass({ force: true }); h = await T.holders(coin); assert.equal(h.count, 23); assert.equal(h.more, undefined); assert.equal(T.stats(coin).holdersMore, undefined);
+  B.refused.clear(); B.ahead(3700); await w.trade(coin, a, 'buy', SOL / 10n, 5000); await T.pass({ force: true }); h = await T.holders(coin); assert.equal(h.count, 23); assert.equal(h.more, undefined); assert.equal(T.stats(coin).holdersMore, undefined); assert.equal(h.top.length, 24); const next = await T.holderPage(coin, { limit: 20, offset: 20 }); assert.equal(next.top.length, 4); assert.equal(next.total, 24);
   /* an endpoint that gives neither: what was read last is still the answer, and the page is not left without one */
   B.refused.add('getProgramAccounts'); B.refused.add('getTokenLargestAccounts'); B.ahead(3700); await w.trade(coin, a, 'buy', SOL / 10n, 5000); await T.pass({ force: true });
   assert.deepEqual(await T.holders(coin), h); assert.ok(w.logs.some(l => /the holders of IBIS could not be read/.test(l)));

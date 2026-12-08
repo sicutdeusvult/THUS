@@ -1,3 +1,9 @@
+## 0.5.1 — market reliability and compact responsive pages
+
+- Fixed blank tape configuration defaults; independent trade/holder refresh with bounded, fair per-pool retries and read-only RPC fallback.
+- Market, trade and holder pagination; compact four-column desktop cards and adaptive phone layout; sequential polling and explicit partial/stale states.
+- Added `/api/markets/status` and regression coverage. See [market update and deployment notes](MARKET-UPDATE.md).
+
 # Changelog
 
 ## 0.5.0

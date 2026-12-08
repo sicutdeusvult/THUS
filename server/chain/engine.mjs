@@ -401,11 +401,11 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     catch (e) { log(`[thus] unused pictures could not be removed: ${String(e?.message || e).slice(0, 120)}`); }
   };
   /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
-  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.ready) { tape.start(); await reconcile(); } readBack(); };
+  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.cluster === cfg.mode) tape.start(); else tape.stop(); if (status.ready) await reconcile(); readBack(); };
   /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
-  const start = async () => { tidy(); await look(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
+  const start = async () => { tidy(); await look(); if (status.cluster === cfg.mode) tape.start(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
     /* the builds on chain are looked at in the background too: a megabyte or two a program, once, and 45 bytes every few minutes after */
-    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } if (status.ready) tape.start(); return status; };
+    if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } return status; };
   const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); tape.stop(); };
 
   /** What the site is told about the chain. */

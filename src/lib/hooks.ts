@@ -38,20 +38,22 @@ export async function copy(text: string): Promise<boolean> {
  *  until the new order has arrived. */
 export function usePolled<T>(fn: () => Promise<T>, deps: unknown[], ms: number, keep = false): Async<T> {
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true })
-  const [tick, setTick] = useState(0); const latest = useRef(0); const key = JSON.stringify(deps)
-  useEffect(() => { setState(s => (keep ? { ...s, loading: true } : { data: null, error: null, loading: true })) }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [tick, setTick] = useState(0); const key = JSON.stringify(deps); const latestFn = useRef(fn); latestFn.current = fn; const [loadedKey, setLoadedKey] = useState(key)
   useEffect(() => {
-    const mine = ++latest.current
-    fn().then(data => { if (mine === latest.current) setState({ data, error: null, loading: false }) })
-      .catch(e => { if (mine === latest.current) setState(s => ({ data: s.data, error: String(e?.message || e), loading: false })) })
+    let stopped = false; let busy = false; let timer: ReturnType<typeof setTimeout> | undefined
+    setState(s => keep || loadedKey === key ? { ...s, loading: true, error: null } : { data: null, error: null, loading: true }); setLoadedKey(key)
+    const run = async () => {
+      if (stopped || busy) return
+      busy = true
+      try { const data = await latestFn.current(); if (!stopped) setState({ data, error: null, loading: false }) }
+      catch (e) { if (!stopped) setState(s => ({ data: s.data, error: String(e?.message || e), loading: false })) }
+      finally { busy = false; if (!stopped && ms > 0) timer = setTimeout(() => { if (document.visibilityState === 'visible') void run() }, ms) }
+    }
+    const seen = () => { if (document.visibilityState === 'visible' && !busy) { clearTimeout(timer); void run() } }
+    void run(); if (ms > 0) document.addEventListener('visibilitychange', seen)
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', seen) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, tick])
-  useEffect(() => {
-    if (!(ms > 0)) return
-    const t = setInterval(() => { if (document.visibilityState === 'visible') setTick(n => n + 1) }, ms)
-    const seen = () => { if (document.visibilityState === 'visible') setTick(n => n + 1) }
-    document.addEventListener('visibilitychange', seen); return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen) }
-  }, [ms, key])
+  }, [key, tick, ms, keep])
   const reload = useCallback(() => setTick(t => t + 1), [])
-  return { ...state, reload }
+  return { ...(loadedKey === key || keep ? state : { data: null, error: null, loading: true }), reload }
 }

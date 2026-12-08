@@ -115,13 +115,13 @@ export function PriceChart({ coin, usd }: { coin: Coin; usd: Usd | null }) {
             )}
           </div>
         )}
-        {d && !slots.length && <div className="chart-empty"><p className="h3">{d.synced ? 'No trades yet.' : 'Reading the trades from the chain.'}</p><p className="muted">{d.synced ? `${coin.ticker} stands where it opened, at a market cap of ${amount(d.open * k)}. The first trade starts the chart.` : 'The chart fills in as they are read. It takes a moment the first time.'}</p></div>}
+        {d && !slots.length && <div className="chart-empty"><p className="h3">{d.historyError ? 'Trade history temporarily unavailable.' : d.synced ? (d.whole ? 'No trades yet.' : 'No trades in available history.') : 'Reading the trades from the chain.'}</p><p className="muted">{d.historyError ? 'The server is retrying its RPC connection. Current pool price is shown above when available.' : d.synced ? (d.whole ? `${coin.ticker} opened at ${amount(d.open * k)}. The first trade starts the chart.` : 'Some historical transactions were unavailable.') : 'The chart fills in as trades are indexed.'}</p></div>}
         {!d && <div className="chart-empty">{data.error ? <><p className="h3">The chart did not load.</p><p className="muted">{data.error}</p><button type="button" className="btn btn-ghost" onClick={data.reload}>Try again</button></> : <p className="muted" role="status">Reading the trades…</p>}</div>}
         <p className="sr-only" aria-live="polite">{shown ? wordsOf(shown) : ''}</p>
       </div>
       <p className="chart-note">
-        {d && slots.length > 0 && !d.synced && 'Trades are still being read from the chain, so the newest may be missing. '}{d && slots.length > 0 && !d.whole && d.since ? `The chart starts with the trades of ${axisTime(d.since, 86400)}: older ones were not read. ` : ''}
-        Every candle is made of trades read from the chain. {inUsd && usd ? `Dollars are worked out at one price, today's: ${dollars(usd.sol)} for one SOL, from ${usd.source}.` : 'A mark with no body is a stretch nobody traded in.'} <Link to="/docs/markets">Where the numbers come from</Link>
+        {d && slots.length > 0 && !d.synced && 'Trade history is incomplete; newer trades may be missing. '}{d && slots.length > 0 && !d.whole && d.since ? `The chart starts with the trades of ${axisTime(d.since, 86400)}: older ones were not read. ` : ''}
+        {d?.historyError && 'RPC history unavailable; retrying. '}{data.error && 'Refresh failed; showing the last successful chart. '}Every candle is made of trades read from the chain. {inUsd && usd ? `Dollars are worked out at one price, today's: ${dollars(usd.sol)} for one SOL, from ${usd.source}.` : 'A mark with no body is a stretch nobody traded in.'} <Link to="/docs/markets">Where the numbers come from</Link>
       </p>
     </section>
   )
