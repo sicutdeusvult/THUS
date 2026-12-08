@@ -1,0 +1,12 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LEAN_DIR } from '../server/kernel.mjs';
+import { sourceProblems, releaseProblems, LEAN_PIN } from '../server/release.mjs';
+import { lintProofs } from '../server/proofs.mjs';
+const temp = () => { const dir=fs.mkdtempSync(path.join(os.tmpdir(),'thus-release-')); fs.cpSync(LEAN_DIR,dir,{recursive:true,filter:f=>!f.includes(`${path.sep}.lake`)&&!f.includes(`${path.sep}bin`)}); return dir; };
+test('all 12 tagged Lean source hashes match, 115 theorem declarations',()=>{assert.deepEqual(sourceProblems(),[]);assert.equal(lintProofs().theorems,115);assert.equal(LEAN_PIN.version,'4.36.0-thus.2');assert.equal(Object.keys(LEAN_PIN.sources).length,12)});
+test('an old manifest cannot be presented as a checked .2 build',()=>{const dir=temp();try{fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({version:1,toolchain:'sicutdeusvult/thus-lean:v4.36.0-thus.1',sources:{},theorems:{}}));assert.match(releaseProblems(dir).join(' '),/stale Lean manifest/)}finally{fs.rmSync(dir,{recursive:true,force:true})}});
+test('the source gate catches a changed source or toolchain even before build',()=>{const dir=temp();try{fs.appendFileSync(path.join(dir,'Thus','Graduation.lean'),'\n-- changed\n');assert.match(sourceProblems(dir).join(' '),/sources differ/);fs.writeFileSync(path.join(dir,'lean-toolchain'),'sicutdeusvult/thus-lean:v4.36.0-thus.1');assert.match(sourceProblems(dir).join(' '),/does not match release pin/)}finally{fs.rmSync(dir,{recursive:true,force:true})}});

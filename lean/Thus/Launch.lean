@@ -229,10 +229,12 @@ structure ChainPromises (l : Launch) : Prop where
   graduated_fee_is_the_tax : (plan l).graduatedFee = l.tax ∧ 25 ≤ (plan l).graduatedFee ∧ (plan l).graduatedFee ≤ 1000
   /-- Chain · The coin graduates above where it opens. -/
   graduates_above_open : 0 < (plan l).openCap ∧ (plan l).openCap < (plan l).gradCap
-  /-- Chain · At graduation the pool gets the raise and the platform at most its stated part of it, whatever was raised. -/
+  /-- Chain · At graduation the platform takes at most its stated part of the raise. Meteora's program keeps 0.2% of the rest, rounded down. The pool locks what is left. -/
   raise_fee_is_capped : ∀ raised,
-    Graduation.raiseFee raised (plan l).raiseFee + Graduation.poolPart raised (plan l).raiseFee = raised ∧
-    Graduation.raiseFee raised (plan l).raiseFee * 100 ≤ raised * (plan l).raiseFee
+    Graduation.raiseFee raised (plan l).raiseFee * 100 ≤ raised * (plan l).raiseFee ∧
+    Graduation.raiseFee raised (plan l).raiseFee + Graduation.meteoraPart (Graduation.poolPart raised (plan l).raiseFee) +
+    Graduation.locked raised (plan l).raiseFee = raised ∧
+    Graduation.poolPart raised (plan l).raiseFee * 9980 ≤ Graduation.locked raised (plan l).raiseFee * 10000
   /-- Chain · The supply is a billion coins of six decimals. -/
   supply_is_a_billion : (plan l).supplyRaw = 1000000000 * 1000000
 
@@ -433,7 +435,8 @@ theorem thus_onchain (l : Launch) (h : l.Valid) (c : l.OnChain) : ChainPromises 
     graduated_fee_is_the_tax := by omega
     graduates_above_open := by omega
     raise_fee_is_capped := fun raised =>
-      ⟨Graduation.parts_are_the_raise raised (plan l).raiseFee, Graduation.raise_fee_is_capped raised (plan l).raiseFee hr⟩
+      ⟨Graduation.raise_fee_is_capped raised (plan l).raiseFee hr, Graduation.three_parts_are_the_raise raised (plan l).raiseFee,
+        Graduation.locked_is_most_of_the_pool_part raised (plan l).raiseFee⟩
     supply_is_a_billion := ?_ }
   · -- one wallet, and all of the creator's side is its share
     have h1 := every.shares_are_the_whole

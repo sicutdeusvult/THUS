@@ -51,10 +51,6 @@ def launchOf (tax shield creatorSide openCap gradCap raiseFee : Nat) : Launch :=
 length of a period. `Plan.feeAt` counts every period past the last as the last. -/
 def periodOf (p : Plan) (blocks seconds : Nat) : Nat := (if p.slotClock then blocks else seconds) / p.frequency
 
-/-- What Meteora's program keeps of the pool's part when a coin graduates: 0.2% of it, rounded down. The same share of the
-coins that graduate goes with it. -/
-def meteoraPart (pool : Nat) : Nat := pool * 20 / 10000
-
 def answer (words : List String) : String :=
   match words with
   | ["version"] => "thus-model " ++ version ++ " " ++ Lean.versionString
@@ -92,7 +88,7 @@ def answer (words : List String) : String :=
     match rest.mapM number with
     | some [raised, pct] =>
       let pool := Graduation.poolPart raised pct
-      numbers [pool, Graduation.raiseFee raised pct, meteoraPart pool, pool - meteoraPart pool]
+      numbers [pool, Graduation.raiseFee raised pct, Graduation.meteoraPart pool, Graduation.locked raised pct]
     | _ => "err raise takes two whole numbers"
   | _ => "err the line starts with plan, trade, pool, raise or version"
 

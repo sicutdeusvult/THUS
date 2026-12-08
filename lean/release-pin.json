@@ -1,0 +1,24 @@
+{
+  "toolchain": "sicutdeusvult/thus-lean:v4.36.0-thus.2",
+  "version": "4.36.0-thus.2",
+  "commit": "5abf64f04b5122a8d2e5ccfb2999fa9d5ed69ee1",
+  "theorems": 115,
+  "archive": "lean-4.36.0-thus.2-linux.tar.zst",
+  "archiveSha256": "591960c3a783ab09f9f3b9e4da73a6804bd71dc9ac74ec9d03197f53ccda7529",
+  "archiveBytes": 611042070,
+  "releaseUrl": "https://github.com/sicutdeusvult/thus-lean/releases/tag/v4.36.0-thus.2",
+  "sources": {
+    "Main.lean": "94aa9d5ceb965fd75f38c4658df4491fe00d1a2a05229e4ae39c8e89f86d4444",
+    "Thus.lean": "c9b1819357bd5883926387bd9412bb65b54f4656a97ea47b725c3dc719453b15",
+    "Thus/Basic.lean": "98dc76779746e0a4c61f14e5b0442a8f2790f6247338a4492bdb5ae452f51afd",
+    "Thus/Block0.lean": "13d2b39ac3a543cefc891f4cc14794f3426807b3e27d41e355847b2f4ddf50a3",
+    "Thus/Fee.lean": "a6f2be9329054dc6734380291e8682e5191e51426326aceae7f1dff6a8df66a6",
+    "Thus/Graduation.lean": "44b5999fac98a1338f4f92b5baec739ca116721dddf2d6a9fe1c194eca9cac47",
+    "Thus/Guard.lean": "6bd725454b6c2d1e8b5ee4a95cff66156522a7d05e1567ae3edb7627036192e8",
+    "Thus/Launch.lean": "ae6b798ae054571bd9da8a78032174509b2b394885332354ec8cfc65b377de99",
+    "Thus/Schedule.lean": "c6fd538cc262e14b81207cc2a44cbe125ab08df3f46314dca05c6e7ba77d79cd",
+    "Thus/Shares.lean": "ec268aa2fca3f1cab0683159ad7e1a86f6094255cb8ce966347695df6aa7bd10",
+    "Thus/Shield.lean": "558b20daed9be81b44f0c07ca8fa15ff48c3a13ae3ea40be6699b33023d12fa9",
+    "Thus/Vault.lean": "5639423650b300eafea8f27061e21d83dd63ecb28dbbf80a9d81bd3e9ae1b85e"
+  }
+}

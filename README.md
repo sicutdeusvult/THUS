@@ -1,4 +1,4 @@
-> **0.6.0:** Lean Engine, network CLI, proof evidence explorer and multi-provider SOL/USD. See [ENGINE-UPDATE.md](ENGINE-UPDATE.md) and [Solanalib research workspace](research/solanalib/README.md).
+> **0.6.1 source release candidate:** THUS Lean .2 (115 theorem sources), mandatory audited build gate and four-provider SOL/USD. See [RELEASE-0.6.1.md](RELEASE-0.6.1.md). Existing compiled artifacts must be regenerated before release.
 
 # THUS
 

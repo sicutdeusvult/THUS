@@ -1,7 +1,7 @@
 {
   "name": "thus-launchpad",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "THUS: a launchpad where every rule is a Lean theorem, and a launch Lean has checked becomes a coin on Solana. Stated. Proven. Thus, launched.",
   "type": "module",
   "engines": {
@@ -27,7 +27,10 @@
     "fees:claim": "node scripts/claim-fees.mjs",
     "configs:create": "node scripts/create-configs.mjs",
     "keypair": "node scripts/new-keypair.mjs",
-    "thus": "node cli/thusctl.mjs"
+    "thus": "node cli/thusctl.mjs",
+    "prebuild": "node scripts/prepare-lean.mjs",
+    "prepare:lean": "node scripts/prepare-lean.mjs",
+    "price:doctor": "node scripts/price-doctor.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.2.6",

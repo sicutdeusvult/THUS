@@ -1,3 +1,9 @@
+## 0.6.1 — source release candidate
+
+- Synchronize theorem sources with THUS Lean 4.36.0-thus.2; mandatory build gate regenerates proof manifest, menu and native binaries.
+- Price Engine: exchange-first fallback, Bitstamp backup, separate quote and observation timestamps, versioned diagnostics.
+- No changes to deployed Solana programs, transaction signing or launch economics.
+
 # 0.6.0 — Lean Engine
 
 - Display-only SOL/USD fallback, cooldown, persistent cache and freshness checks.

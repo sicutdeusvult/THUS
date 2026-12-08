@@ -1,7 +1,7 @@
 // The kernel: the program compiled from lean/Main.lean, run once a check.
 //
-// Where it is looked for, in order: THUS_KERNEL (a path), the build of this checkout (lean/.lake/build/bin), then the binary shipped for this
-// platform (lean/bin/<platform>-<arch>). When none of them runs, the mirror answers instead (src/lib/mirror.mjs) and every answer says so;
+// Where it is looked for, in order: THUS_KERNEL (a path), the binary shipped for this
+// platform (lean/bin/<platform>-<arch>), then the build of this checkout (lean/.lake/build/bin). When none of them runs, the mirror answers instead (src/lib/mirror.mjs) and every answer says so;
 // with THUS_REQUIRE_KERNEL=1 the server refuses to launch anything the kernel has not checked.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ export const platformDir = (platform = process.platform, arch = process.arch) =>
 
 /** The places a kernel binary may be, in the order they are tried. */
 export function kernelCandidates(env = process.env) {
-  return [String(env.THUS_KERNEL || '').trim(), path.join(LEAN_DIR, '.lake', 'build', 'bin', exe), path.join(LEAN_DIR, 'bin', platformDir(), exe)].filter(Boolean);
+  return [String(env.THUS_KERNEL || '').trim(), path.join(LEAN_DIR, 'bin', platformDir(), exe), path.join(LEAN_DIR, '.lake', 'build', 'bin', exe)].filter(Boolean);
 }
 
 let found; // { file, sha256, versions } | null, looked up once

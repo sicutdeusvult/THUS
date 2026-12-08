@@ -49,7 +49,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { json, send, fail, readJson, readBytes, clientOf, rateLimiter, serveSite } from './server/http.mjs';
-import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck } from './server/kernel.mjs';
+import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
 import { openStore, isWallet, newId, row } from './server/store.mjs';
@@ -59,6 +59,8 @@ import { rpcDown } from './server/chain/rpc.mjs';
 import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
+import { RELEASE, LEAN_PIN, PACKED_LAKE, assertRelease, lakeIsPinned } from './server/release.mjs';
+import fs from 'node:fs';
 
 const truthy = v => /^(1|true|yes|on)$/i.test(String(v || '').trim());
 const link = v => { const s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : ''; };
@@ -112,12 +114,12 @@ export async function createApp({ env = process.env, store = null, chainOptions 
 
   const routes = async (req, res, url) => {
     const p = url.pathname; const method = req.method || 'GET';
-    if (p === '/api/health') return json(res, 200, { ok: true, mode, ...(chain ? { chain: chain.status.ready } : {}) });
+    if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
     if (p === '/api/engine/status' && method === 'GET') {
       within('read', req, 'requests'); const proofs = proofsViewCached();
-      return json(res, 200, { schema: 1, mode, at: new Date().toISOString(), kernel: kernelStatus({ env }), proofs: { checked: proofs.checked, counts: proofs.counts, problem: proofs.problem }, chain: chain ? { ready: chain.status.ready, programs: chain.info().watch?.state ?? 'unread', tape: chain.tape.status() } : null, usd: usd.status(), foundation: FOUNDATION });
+      return json(res, 200, { schema: 1, release: RELEASE, mode, at: new Date().toISOString(), kernel: kernelStatus({ env }), proofs: { checked: proofs.checked, counts: proofs.counts, problem: proofs.problem }, chain: chain ? { ready: chain.status.ready, programs: chain.info().watch?.state ?? 'unread', tape: chain.tape.status() } : null, usd: usd.status(), foundation: FOUNDATION });
     }
     const inspect = p.match(/^\/api\/engine\/inspect\/([A-Za-z0-9-]{3,44})$/);
     if (inspect && method === 'GET') {
@@ -253,16 +255,30 @@ export async function createApp({ env = process.env, store = null, chainOptions 
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 if (process.argv[1] && samePath(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file: the environment is what it is. What is set already is never replaced by the file. */ }
+  // Mainnet/devnet must never serve an old kernel with a newer theorem library.
+  try {
+    if (['mainnet','devnet'].includes(String(process.env.THUS_CHAIN || '').trim().toLowerCase())) {
+      assertRelease();
+      const k = kernelStatus();
+      if (k.lean !== LEAN_PIN.version || k.sha256 !== proofsViewCached().kernel[platformDir()]?.sha256) throw new Error('THUS_KERNEL override is stale or differs from the verified shipped binary; remove the override or point it at the rebuilt lean/bin/linux-x64/thus-kernel');
+    }
+    if (fs.existsSync(PACKED_LAKE)) process.env.LAKE = PACKED_LAKE;
+    if (['mainnet','devnet'].includes(String(process.env.THUS_CHAIN || '').trim().toLowerCase()) && truthy(process.env.THUS_LEAN_CHECK)) {
+      delete process.env.ELAN_TOOLCHAIN; delete process.env.LEAN_PATH;
+      if (!lakeIsPinned(process.env.LAKE || 'lake')) throw new Error('THUS_LEAN_CHECK requires the pinned .2 toolchain at runtime; set LAKE to its bin/lake. Do not disable full verification to bypass this check.');
+    }
+  } catch (e) { console.error(String(e?.message || e)); process.exit(1); }
   let app; try { app = await createApp({ waitForChain: false }); } catch (e) { console.error(String(e?.message || e)); process.exit(1); }
   const { server, config, chain, mode } = app; const k = kernelStatus(); const proofs = proofsViewCached();
   if (chain && k.backend !== 'lean') { console.error(`THUS cannot go on chain without the Lean kernel: no kernel program runs on this machine. ${process.platform === 'linux' && process.arch === 'x64' ? 'Run: npm run lean:build' : 'The one in the package is built for Linux on x86-64, and so is THUS Lean, which builds it. Run the server there (on Windows that is WSL), where the shipped one works: README.md, "On Windows".'}`); process.exit(1); }
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `THUS cannot start: port ${config.port} is in use. Stop what holds it, or set PORT to another.` : `THUS cannot start: ${e.message}`); process.exit(1); });
   server.listen(config.port, () => {
-    console.log(`THUS is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);
+    console.log(`THUS ${RELEASE} is listening on http://localhost:${config.port} (${chain ? `${mode}: launches go on chain` : 'preview: nothing is sent to a chain'})`);
     /* the chain is looked at while the server already answers: what it found is said when it is known */
     if (chain) app.started.then(() => console.log(chain.status.ready ? `chain: ${mode} through ${chain.rpcHosts.join(', ')}. Fees to ${chain.cfg.feeWallet}. Coins open at ${chain.cfg.openCap / 1e9} SOL and graduate at ${chain.cfg.gradCap / 1e9} SOL.` : `chain: NOT READY: ${chain.status.problem}. Launches are refused until it is; the server asks again by itself.`));
     if (chain) console.log(`list: ${app.coins.count()} coin${app.coins.count() === 1 ? '' : 's'}, kept in ${config.dataDir}.${String(process.env.THUS_DATA_DIR || '').trim() ? '' : ' THUS_DATA_DIR is not set, so that is a folder inside the code: on a host that makes a fresh copy of the code at every deploy (Render, Railway, Fly) it does NOT survive one. Give the host a disk and set THUS_DATA_DIR to it.'} Coins that are on chain and not in the list are read back from the chain now.`);
-    if (chain) { const t = chain.tape.status(); console.log(t.enabled ? `markets: trades and holders are read from the chain, every ${t.everySeconds} s while somebody is looking and at most ${t.callsASecond} calls a second. A coin's history is read back the first time, ${t.reach} transactions a pool at the most.${app.usd.enabled ? ` Dollars: one price of SOL from ${app.usd.source}.` : ' Dollars are switched off.'}` : 'markets: THUS_TAPE is 0, so trades and holders are not read: the pages show each pool\'s own price and no volume, trades, holders or chart.'); }
+    if (chain) { const t = chain.tape.status(); console.log(t.enabled ? `markets: trades and holders are read from the chain, every ${t.everySeconds} s while somebody is looking and at most ${t.callsASecond} calls a second. A coin's history is read back the first time, ${t.reach} transactions a pool at the most.${app.usd.enabled ? ` Dollars: fallback order ${app.usd.source}.` : ' Dollars are switched off.'}` : 'markets: THUS_TAPE is 0, so trades and holders are not read: the pages show each pool\'s own price and no volume, trades, holders or chart.'); }
+    if (chain && app.usd.enabled) void app.usd.ask();
     console.log(k.backend === 'lean' ? `kernel: the Lean program ${k.version}, built with ${leanLabel(k.lean)}` : `kernel: NOT FOUND for this platform, so the JavaScript mirror answers and says so. ${process.platform === 'linux' && process.arch === 'x64' ? 'Run: npm run lean:build' : 'The kernel program is built for Linux on x86-64 (on Windows: WSL).'}${config.requireKernel ? ' (THUS_REQUIRE_KERNEL is on: launches are refused until then)' : ''}`);
     console.log(proofs.checked ? `proofs: ${proofs.counts.proven} of ${proofs.counts.theorems} theorems proven, checked by ${leanName(proofs.checked)} on ${proofs.checked.at.slice(0, 10)}` : `proofs: ${proofs.problem}. Nothing is shown as proven.`);
   });

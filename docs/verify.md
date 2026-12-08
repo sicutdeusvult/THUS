@@ -4,9 +4,9 @@ You do not have to take this site's word for anything. Everything it shows as pr
 
 ## Which Lean
 
-The proofs here are checked by **THUS Lean**, the version named in `lean/lean-toolchain`: `sicutdeusvult/thus-lean:v4.36.0-thus.1`. It is built from the source of the official Lean 4.36.0 with nothing in it changed, so the proof checker is Lean's own code. Two things are added: the THUS theorems, built in, and a tool called `thus` that checks a file against them.
+The proofs here are checked by **THUS Lean**, the version named in `lean/lean-toolchain`: `sicutdeusvult/thus-lean:v4.36.0-thus.2`. It is built from the source of the official Lean 4.36.0 with nothing in it changed, so the proof checker is Lean's own code. Two things are added: the THUS theorems, built in, and a tool called `thus` that checks a file against them.
 
-[Its repository](https://github.com/sicutdeusvult/thus-lean) holds the source, and [its release](https://github.com/sicutdeusvult/thus-lean/releases/tag/v4.36.0-thus.1) carries two records. `IDENTITY.txt` is the comparison with the official source, file by file. `CHECKS.txt` is what the release build checked on the finished Lean, among it that a checker written apart from Lean accepts the whole library on Lean's three axioms.
+[Its repository](https://github.com/sicutdeusvult/thus-lean) holds the source, and [its release](https://github.com/sicutdeusvult/thus-lean/releases/tag/v4.36.0-thus.2) carries a signed build attestation and two records. `IDENTITY.txt` is the comparison with the official source, file by file. `CHECKS.txt` is what the release build checked on the finished Lean, among it that a checker written apart from Lean accepts the whole library on Lean's three axioms.
 
 That record says the source is the official source. It does not say the program is the official program bit for bit: it is built by GitHub's machines, and its name differs.
 
@@ -20,7 +20,7 @@ Every coin's page ends with its certificate, a Lean file, and two lines for a te
 
 ```sh
 curl -fsSL https://<this site>/api/coins/<the coin>/certificate.lean -o SMPL.lean
-elan run --install sicutdeusvult/thus-lean:v4.36.0-thus.1 thus check SMPL.lean
+elan run --install sicutdeusvult/thus-lean:v4.36.0-thus.2 thus check SMPL.lean
 ```
 
 The first line saves the certificate, as the **Download the certificate** button does. The second hands it to THUS Lean. elan fetches THUS Lean the first time it is named: a download of about 600 MB that unpacks to about 3 GB.
@@ -38,7 +38,7 @@ It prints:
 ```
 'proven' depends on axioms: [propext, Classical.choice, Quot.sound]
 'proven_onchain' depends on axioms: [propext, Classical.choice, Quot.sound]
-THUS Lean audit of SMPL.lean, by Lean 4.36.0-thus.1
+THUS Lean audit of SMPL.lean, by Lean 4.36.0-thus.2
   1 module, 5 declarations with the ones Lean writes itself
   4 theorems
     resting on no axiom at all: 1
@@ -60,12 +60,12 @@ What this does not check: the certificate is about the launch it states. Open th
 Download THUS Lean from its release, unpack it, and call the tool by its path:
 
 ```sh
-curl -fsSLO https://github.com/sicutdeusvult/thus-lean/releases/download/v4.36.0-thus.1/lean-4.36.0-thus.1-linux.tar.zst
-tar --zstd -xf lean-4.36.0-thus.1-linux.tar.zst
-lean-4.36.0-thus.1-linux/bin/thus check SMPL.lean
+curl -fsSLO https://github.com/sicutdeusvult/thus-lean/releases/download/v4.36.0-thus.2/lean-4.36.0-thus.2-linux.tar.zst
+tar --zstd -xf lean-4.36.0-thus.2-linux.tar.zst
+lean-4.36.0-thus.2-linux/bin/thus check SMPL.lean
 ```
 
-The release lists the archive's SHA-256 in `SHA256SUMS.txt`.
+The release lists the archive's SHA-256 in `SHA256SUMS.txt`. Verify its provenance using `gh attestation verify` and the signer/workflow constraints in the release notes. The launchpad release gate pins its SHA-256 in `lean/release-pin.json`.
 
 ### With the official Lean
 
