@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import { useConfig, useMode, useWallet } from '../lib/app'
 import { day, leanLabel, leanName, moved, pct, short, solShort } from '../lib/format'
 import type { CoinRow } from '../lib/types'
+import { movementView } from '../lib/market-move.mjs'
 import { PageBoundary } from './Bits'
 import { Dots, NavIcon } from './Dots'
 import { WalletSheet } from './WalletSheet'
@@ -47,7 +48,7 @@ function Ticker() {
        A coin with a market says what it is worth and how far it moved. */
     const launched = coins.map(c => { const standing = c.backend !== 'lean' ? 'stated, checked by the mirror' : c.mint && c.verified === false ? 'on chain, and its pool differs from the plan' : 'proven, thus launched'
       if (c.cap === undefined) return `${c.name}: ${standing}${c.sample ? ' (sample)' : ''}`
-      const m = moved(c.change); return `${c.name}: ${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${m.text}${c.since === 'launch' ? ' since launch' : ' in 24 h'}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
+      const v = movementView(c); const m = moved(v.change); return `${c.name}: ${c.capEstimated ? '≈' : ''}${solShort(c.cap)} SOL${m && m.dir !== 'flat' ? `, ${m.dir} ${v.approximate ? '≈' : ''}${m.text}${c.since === 'launch' ? ' since launch' : c.since === 'day' ? ' in 24 h' : ''}` : ''}${standing === 'proven, thus launched' ? '' : `, ${standing}`}` })
     const base = [...launched, ...facts]; return [...base, ...base, ...base, ...base]
   }, [coins, config])
   return (
@@ -113,7 +114,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <SideNav />
         <main className="main" id="main">
           {(mode !== 'mainnet' || (chain && (!chain.ready || (chain.watch?.state === 'untested' && chain.watch.programs.length > 0)))) && <p className="notice"><strong>{standing.strong}</strong> {standing.rest}</p>} {/* phones only: a wide screen reads it in the side column. Live on Solana with the chain in reach, there is nothing to warn of */}
-          <div className="page" key={pathname}><PageBoundary at={pathname}>{children}</PageBoundary></div>
+          <div className={`page${pathname === '/' || pathname === '/coins' ? ' page-market' : pathname.startsWith('/coin/') ? ' page-coin' : ''}`} key={pathname}><PageBoundary at={pathname}>{children}</PageBoundary></div>
         </main>
       </div>
       <Footer />

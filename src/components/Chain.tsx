@@ -5,10 +5,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type TradeBody } from '../lib/api'
 import { STAGE_WORDS, useMode, useSend, useWallet } from '../lib/app'
-import { coinsOf, countShort, moved, parseUnits, pct, pctShort, solOf, solShort, span, usdOf } from '../lib/format'
+import { coinsOf, countShort, parseUnits, pct, pctShort, solOf, solShort, span, usdOf } from '../lib/format'
 import { useAsync, useDebounced, usePolled } from '../lib/hooks'
 import type { Coin, CoinState, Quote, Usd, WalletView } from '../lib/types'
 import { Address, Facts } from './Bits'
+import { movementView } from '../lib/market-move.mjs'
+import { MarketMove } from './MarketMove'
 
 /** An explorer's address for a value: the value goes into the path, in front of the cluster the server names (devnet has one). */
 const explorerUrl = (base: string, value: string) => { const [path, query = ''] = base.split('?'); return `${path}${value}${query ? `?${query}` : ''}` }
@@ -45,7 +47,7 @@ export function feeWords(s: CoinState, tax: number) {
 /** A coin right now, in six numbers: what it is worth, how far it moved, what traded, who holds it, what a trade pays, and how far its
  *  curve is. The amounts are the pool's own and the tape's; dollars stand beside SOL as a reading aid when the server knows a price. */
 export function StatStrip({ coin, state, usd, stale }: { coin: Coin; state: CoinState; usd: Usd | null; stale: boolean }) {
-  const s = state; const m = moved(s.change); const done = s.phase === 'graduated'; const trades = s.trades ?? 0
+  const s = state; const move = movementView({ ...s, stale }); const done = s.phase === 'graduated'; const trades = s.trades ?? 0
   /* where the move is measured from: the price a day ago, worked back from the price now and how far it moved */
   const from = s.change !== null && s.change !== undefined && s.change > -0.999 ? Math.round(Number(s.marketCap) / (1 + s.change)) : null
   /* a complete curve trades nothing until it has graduated: the cell says that, and no fee */
@@ -56,9 +58,7 @@ export function StatStrip({ coin, state, usd, stale }: { coin: Coin; state: Coin
   return (
     <dl className={taped ? 'stats stats-6' : 'stats stats-3'} aria-label={`${coin.ticker} right now`}>
       <div><dt>Market cap</dt><dd>{solShort(s.marketCap)} SOL</dd><dd className="stat-sub">{usd ? usdOf(s.marketCap, usd.sol) : 'the whole supply at the pool\'s price'}{stale ? '. Not refreshed' : ''}</dd></div>
-      {taped && partial && s.since !== 'launch' && <div><dt>Moved in 24 h</dt><dd><span className="muted">{s.historyError ? 'Retrying' : 'Syncing…'}</span></dd><dd className="stat-sub">History incomplete</dd></div>}
-      
-      {taped && (!partial || s.since === 'launch') && <div><dt>{s.since === 'launch' ? 'Since launch' : 'Moved in 24 h'}</dt><dd>{m ? <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span> : <span className="muted">not known</span>}</dd><dd className="stat-sub">{s.since === 'launch' ? `from ${solShort(coin.plan.openCap)} SOL at launch` : from !== null ? `from ${solShort(from)} SOL a day ago` : 'against a day ago'}</dd></div>}
+      {taped && <div><dt>{move.label}</dt><dd><MarketMove value={move} /></dd><dd className="stat-sub">{move.change === null ? move.detail || 'Baseline unavailable' : move.detail || (s.since === 'launch' ? `from ${solShort(coin.plan.openCap)} SOL at launch` : from !== null && s.since === 'day' ? `from ${solShort(from)} SOL a day ago` : 'Reference unavailable')}</dd></div>}
       {taped && <div><dt>Volume, 24 h</dt><dd>{partial && !trades ? (s.historyError ? 'Retrying' : 'Syncing…') : `${partial ? '≥' : ''}${solShort(s.volume ?? '0')} SOL`}</dd><dd className="stat-sub">{partial ? 'Indexed so far · ' : ''}{trades.toLocaleString('en-US')} {trades === 1 ? 'trade' : 'trades'}{usd && s.volume && s.volume !== '0' ? `, ${usdOf(s.volume, usd.sol)}` : ''}</dd></div>}
       {taped && <div><dt>Holders</dt><dd>{s.holders === null || s.holders === undefined ? <span className="muted">{s.holdersError ? 'Retrying' : 'Counting…'}</span> : `${countShort(s.holders)}${s.holdersMore ? '+' : ''}`}</dd><dd className="stat-sub">{s.holdersMore ? 'wallets, at the least' : s.holders === 1 ? 'wallet' : 'wallets'}</dd></div>}
       <div><dt>{waits ? 'Trading' : 'A trade pays'}</dt><dd>{pays}</dd><dd className="stat-sub">{paysNote}</dd></div>

@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useConfig, useMode } from '../lib/app'
-import { ago, countShort, moved, pct, solShort, usdOf } from '../lib/format'
+import { ago, countShort, pct, solShort, usdOf } from '../lib/format'
+import { movementView } from '../lib/market-move.mjs'
+import { MarketMove } from '../components/MarketMove'
 import { useDebounced, usePolled } from '../lib/hooks'
 import type { CoinRow, Usd } from '../lib/types'
 import { Avatar, Failed, Loading } from '../components/Bits'
@@ -23,66 +25,77 @@ const LAYOUT_KEY = 'thus.markets.layout'
 /** The layout the visitor chose last time, where the browser keeps such things. */
 const savedLayout = (): Layout => { try { return window.localStorage.getItem(LAYOUT_KEY) === 'rows' ? 'rows' : 'cards' } catch { return 'cards' } }
 
-/** How far a coin moved, with the direction in a mark and in words, never in color alone. */
-export function Move({ change }: { change: number | null | undefined }) {
-  const m = moved(change); if (!m) return <span className="muted">not known</span>
-  return <span className={`move move-${m.dir}`}>{m.dir !== 'flat' && <i aria-hidden="true" />}<span className="sr-only">{m.dir === 'up' ? 'up ' : m.dir === 'down' ? 'down ' : ''}</span>{m.text}</span>
-}
 /** How many wallets hold a coin, as far as the server has counted. */
 export const holdersText = (c: { holders?: number | null; holdersMore?: boolean; holdersError?: boolean }) => (c.holders === null || c.holders === undefined ? (c.holdersError ? 'Retrying' : 'Counting…') : `${countShort(c.holders)}${c.holdersMore ? '+' : ''}`)
 /** Where a coin on chain stands on its way to graduation, in a few words. */
 const standing = (c: CoinRow) => (c.phase === 'graduated' || c.graduated ? 'Graduated' : c.phase === 'complete' ? 'Graduating' : typeof c.progress === 'number' ? `${c.progress > 0 && c.progress < 0.001 ? 'under 0.1' : (Math.floor(c.progress * 1000) / 10).toString()}% to graduation` : '')
 
+function Cap({ c, usd }: { c: CoinRow; usd: Usd | null }) {
+  return <>{c.cap === undefined ? <span className="card-reading">Unavailable</span> : <><strong>{c.capEstimated ? '≈' : ''}{solShort(c.cap)} SOL</strong>{usd && <span className="card-usd">{usdOf(c.cap, usd.sol)}{c.capEstimated ? ' · est.' : ''}</span>}</>}</>
+}
+const partialOf = (c: CoinRow) => Boolean(c.reading || c.partial || c.historyError)
+function Volume({ c }: { c: CoinRow }) {
+  return c.volume === undefined ? <span className="card-reading">Unavailable</span> : partialOf(c) && !c.trades ? <span className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</span> : <>{partialOf(c) ? '≥' : ''}{solShort(c.volume)} SOL</>
+}
+function TradeCount({ c }: { c: CoinRow }) {
+  return c.trades === undefined || (partialOf(c) && !c.trades) ? <span className="card-reading">—</span> : <>{partialOf(c) ? '≥' : ''}{countShort(c.trades)}</>
+}
+function Trend({ c }: { c: CoinRow }) {
+  return c.trades && (c.spark?.length ?? 0) > 1 ? <Spark values={c.spark} width={110} height={26} label={`${partialOf(c) ? 'Partial ' : ''}market cap trend for ${c.ticker}`} /> : <span className="card-reading">{partialOf(c) || c.trades === undefined ? '—' : 'No trades'}</span>
+}
+function Curve({ c }: { c: CoinRow }) {
+  const done = c.phase === 'graduated' || Boolean(c.graduated); const label = standing(c)
+  return <div className="card-curve">{!done && typeof c.progress === 'number' && <span className="meter meter-slim" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(1, c.progress)) * 100}%` }} /></span>}<span>{done ? 'Graduated · locked liquidity' : label || 'Curve unavailable'}</span></div>
+}
+
 function Card({ c, usd, block0 }: { c: CoinRow; usd: Usd | null; block0: number }) {
-  const market = Boolean(c.mint); const partial = c.reading || c.partial; const done = c.phase === 'graduated' || Boolean(c.graduated); const day = c.volume !== undefined /* the coin's day is known: the server reads its trades */
+  const market = Boolean(c.mint); const day = c.volume !== undefined; const move = movementView(c)
   return (
     <Link to={`/coin/${c.id}`} className={`card${c.platform ? ' card-platform' : ''}`}>
       <div className="card-top">
-        <Avatar ticker={c.ticker} image={c.image} size={40} />
-        <div className="card-id"><span className="card-name">{c.name}</span><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span></div>
+        <Avatar ticker={c.ticker} image={c.image} size={38} />
+        <div className="card-id"><span className="card-name" title={c.name}>{c.name}</span><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span></div>
       </div>
-      {c.description && <p className="card-what">{c.description}</p>}
+      {c.description && <p className="card-what" title={c.description}>{c.description}</p>}
       <Badges c={c} block0Bps={block0} />
-      {market && (
-        <>
-          <dl className="card-stats">
-            <div><dt>Market cap</dt><dd>{c.cap !== undefined ? `${c.capEstimated ? '≈' : ''}${solShort(c.cap)} SOL` : 'Unavailable'}</dd>{usd && c.cap !== undefined && <dd className="card-usd">{usdOf(c.cap, usd.sol)}{c.capEstimated ? ' · est.' : ''}</dd>}</div>
-            {/* a coin whose trades are still being read for the first time has no day to show yet */}
-            {day && <div><dt>{c.since === 'launch' ? 'Since launch' : '24 h change'}</dt>{partial && c.since !== 'launch' ? <dd className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</dd> : <dd><Move change={c.change} /></dd>}</div>}
-            {day && <div><dt>Volume, 24 h</dt><dd>{partial && !c.trades ? <span className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</span> : `${partial ? '≥' : ''}${solShort(c.volume ?? '0')} SOL`}</dd></div>}
-            {day && <div><dt>Holders</dt><dd>{holdersText(c)}</dd></div>}
-            {day && <div><dt>Trades, 24 h</dt><dd>{partial && !c.trades ? '—' : `${partial ? '≥' : ''}${countShort(c.trades ?? 0)}`}</dd></div>}
-            {day && <div className="card-spark-cell"><dt>{partial ? 'History syncing' : 'Price trend'}</dt>{c.trades ? <dd className="card-spark"><Spark values={c.spark} width={100} height={20} label={`Market cap trend for ${c.ticker}`} /></dd> : <dd className="card-reading">{partial ? '—' : 'No trades'}</dd>}</div>}
-          </dl>
-          <div className="card-curve">{!done && <span className="meter meter-slim" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(1, c.progress ?? 0)) * 100}%` }} /></span>}<span>{done ? 'Graduated · locked liquidity' : standing(c)}</span></div>
-        </>
-      )}
+      {market && <>
+        <dl className="card-stats">
+          <div><dt>Market cap</dt><dd><Cap c={c} usd={usd} /></dd></div>
+          {day && <>
+            <div><dt>{move.label}</dt><dd><MarketMove value={move} /></dd>{move.change !== null && move.detail && <dd className="card-usd">{move.detail}</dd>}</div>
+            <div><dt>Volume, 24 h</dt><dd><Volume c={c} /></dd></div>
+            <div><dt>Holders</dt><dd>{holdersText(c)}</dd></div>
+            <div><dt>Trades, 24 h</dt><dd><TradeCount c={c} /></dd></div>
+            <div className="card-spark-cell"><dt>{partialOf(c) ? 'Partial trend' : 'Price trend'}</dt><dd className="card-spark"><Trend c={c} /></dd></div>
+          </>}
+        </dl>
+        <Curve c={c} />
+      </>}
     </Link>
   )
 }
 
 function Rows({ coins, usd, block0, market }: { coins: CoinRow[]; usd: Usd | null; block0: number; market: boolean }) {
-  const day = coins.some(c => c.volume !== undefined) /* whether the server reads trades: without them a row is a coin, its market cap and its curve */
+  const day = coins.some(c => c.volume !== undefined)
   return (
-    <div className={`mtable${market ? (day ? '' : ' mtable-short') : ' mtable-plain'}`} role="table" aria-label="Launches">
-      <div className="mrow mhead" role="row"><span role="columnheader">Coin</span>{market && <><span role="columnheader" className="num">Market cap</span>{day && <><span role="columnheader" className="num m-move">Moved</span><span role="columnheader" className="num m-wide">Volume, 24 h</span><span role="columnheader" className="num m-wide">Holders</span></>}<span role="columnheader" className={day ? 'm-wider' : 'm-curve'}>Curve</span>{day && <span role="columnheader" className="m-wider">Last day</span>}</>}</div>
-      {coins.map(c => { const has = market && c.cap !== undefined
-        return (
-          /* a row of a table, and the whole of it leads to the coin: the link is the coin's name, stretched over its row */
-          <div key={c.id} className={`mrow mrow-coin${c.platform ? ' mrow-platform' : ''}`} role="row">
-            <span className="mcoin" role="cell"><Avatar ticker={c.ticker} image={c.image} size={40} /><span className="mcoin-text"><Link to={`/coin/${c.id}`} className="mname">{c.name}</Link><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span></span></span>
-            {market && <>
-              {/* on a phone a row has room for two columns: how far the coin moved then stands under its market cap */}
-              <span role="cell" className="num">{has ? <><strong>{c.capEstimated ? '≈' : ''}{solShort(c.cap!)} SOL</strong>{usd && <span className="card-usd m-usd">{usdOf(c.cap!, usd.sol)}</span>}{day && !c.reading && <span className="m-narrow"><Move change={c.change} /></span>}</> : null}</span>
-              {day && <><span role="cell" className="num m-move">{has ? (c.reading ? <span className="card-reading">reading</span> : <><Move change={c.change} />{c.since === 'launch' && <span className="card-usd">since launch</span>}</>) : null}</span>
-              <span role="cell" className="num m-wide">{has ? ((c.reading || c.partial) && !c.trades ? <span className="card-reading">{c.historyError ? 'Retrying…' : 'Syncing…'}</span> : `${c.reading || c.partial ? '≥' : ''}${solShort(c.volume ?? '0')} SOL`) : null}</span>
-              <span role="cell" className="num m-wide">{has ? holdersText(c) : null}</span></>}
-              <span role="cell" className={day ? 'm-wider' : 'm-curve'}>{has ? standing(c) : null}</span>
-              {day && <span role="cell" className="m-wider">{has && !c.reading && <Spark values={c.spark} width={96} height={32} label={`The market cap of ${c.ticker} ${c.since === 'launch' ? 'since it launched' : 'over the last day'}`} />}</span>}
+    <div className={`mtable market-rows${market ? (day ? '' : ' mtable-short') : ' mtable-plain'}`} role="table" aria-label="Launches">
+      <div className="mrow mhead" role="row"><span role="columnheader">Coin</span>{market && <><span role="columnheader">Market cap</span>{day && <><span role="columnheader">Change</span><span role="columnheader">Volume, 24 h</span><span role="columnheader">Trades, 24 h</span><span role="columnheader">Holders</span></>}<span role="columnheader">Curve</span>{day && <span role="columnheader">Trend</span>}</>}</div>
+      {coins.map(c => { const move = movementView(c); return (
+        <div key={c.id} className={`mrow mrow-coin${c.platform ? ' mrow-platform' : ''}`} role="row">
+          <div className="mcoin" role="cell"><Avatar ticker={c.ticker} image={c.image} size={38} /><div className="mcoin-text"><Link to={`/coin/${c.id}`} className="mname" title={c.name}>{c.name}</Link><span className="card-sub"><span className="mono">{c.ticker}</span><span>{ago(c.createdAt)}</span></span><Badges c={c} block0Bps={block0} /></div></div>
+          {market && <>
+            <div role="cell" className="mcell mcap"><span className="mcell-label">Market cap</span><Cap c={c} usd={usd} /></div>
+            {day && <>
+              <div role="cell" className="mcell mchange"><span className="mcell-label always-label">{move.label}</span><strong><MarketMove value={move} /></strong>{move.change !== null && move.detail && <span className="card-usd">{move.detail}</span>}</div>
+              <div role="cell" className="mcell mvolume"><span className="mcell-label">Volume, 24 h</span><strong><Volume c={c} /></strong></div>
+              <div role="cell" className="mcell mtrades"><span className="mcell-label">Trades, 24 h</span><strong><TradeCount c={c} /></strong></div>
+              <div role="cell" className="mcell mholders"><span className="mcell-label">Holders</span><strong>{holdersText(c)}</strong></div>
             </>}
-            <span role="cell" className="mbadges"><Badges c={c} block0Bps={block0} /></span>
-          </div>
-        ) })}
+            <div role="cell" className="mcell mcurve"><span className="mcell-label">Curve</span><Curve c={c} /></div>
+            {day && <div role="cell" className="mcell mtrend"><span className="mcell-label">{partialOf(c) ? 'Partial trend' : 'Price trend'}</span><Trend c={c} /></div>}
+          </>}
+        </div>
+      ) })}
     </div>
   )
 }
@@ -130,7 +143,7 @@ export function Markets() {
   const address = live && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wanted); const [look, setLook] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   useEffect(() => { setLook({ busy: false, error: null }) }, [wanted])
   const find = async () => { setLook({ busy: true, error: null }); try { const r = await api.relistOne(wanted); navigate(`/coin/${r.coin.id}`) } catch (e) { setLook({ busy: false, error: String((e as Error)?.message || e) }) } }
-  const d = list.data; useEffect(() => { if (d && !list.loading && page > 0 && page * PAGE_SIZE >= d.total) put({ page: Math.max(0, Math.ceil(d.total / PAGE_SIZE) - 1) }) }, [d, list.loading, page]); const usd = freshUsd(d ? d.usd : config.usd); const stats = d?.stats; const market = live && Boolean(d?.coins.some(c => c.cap !== undefined))
+  const d = list.data; useEffect(() => { if (d && !list.loading && page > 0 && page * PAGE_SIZE >= d.total) put({ page: Math.max(0, Math.ceil(d.total / PAGE_SIZE) - 1) }) }, [d, list.loading, page]); const usd = freshUsd(d ? d.usd : config.usd); const stats = d?.stats; const market = live && Boolean(d?.coins.some(c => c.mint))
   return (
     <>
       <header className={`markets-head${stats ? ' has-brief' : ''}`}>
@@ -158,9 +171,10 @@ export function Markets() {
           <input id="coin-search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={live ? 'Search by name, ticker or address' : 'Search by name or ticker'} />
         </form>
         <div className="toolbar-choices">
-        {live && <div className="seg" role="radiogroup" aria-label="Which coins to show">{SHOWS.map(([v, label]) => <label key={v || 'all'} className="seg-item"><input type="radio" name="markets-show" checked={show === v} onChange={() => put({ show: v })} />{label}</label>)}</div>}
-        {live && <div className="seg" role="radiogroup" aria-label="Order of the list">{SORTS.filter(([v]) => !['volume', 'trades', 'holders'].includes(v) || config.chain?.tape !== false).map(([v, label]) => <label key={v} className="seg-item"><input type="radio" name="markets-sort" checked={sort === v} onChange={() => put({ sort: v })} />{label}</label>)}</div>}
-        <div className="seg" role="radiogroup" aria-label="Layout of the list">{(['cards', 'rows'] as const).map(v => <label key={v} className="seg-item"><input type="radio" name="markets-layout" checked={layout === v} onChange={() => choose(v)} />{v === 'cards' ? 'Cards' : 'Rows'}</label>)}</div>
+        {live && <div className="seg market-phase-seg" role="radiogroup" aria-label="Which coins to show">{SHOWS.map(([v, label]) => <label key={v || 'all'} className="seg-item"><input type="radio" name="markets-show" checked={show === v} onChange={() => put({ show: v })} />{label}</label>)}</div>}
+        {live && <div className="seg market-sort-seg" role="radiogroup" aria-label="Order of the list">{SORTS.filter(([v]) => !['volume', 'trades', 'holders'].includes(v) || config.chain?.tape !== false).map(([v, label]) => <label key={v} className="seg-item"><input type="radio" name="markets-sort" checked={sort === v} onChange={() => put({ sort: v })} />{label}</label>)}</div>}
+        {live && <label className="market-sort-mobile"><span className="sr-only">Order of the list</span><select value={sort} onChange={e => put({ sort: e.target.value as Sort })}>{SORTS.filter(([v]) => !['volume', 'trades', 'holders'].includes(v) || config.chain?.tape !== false).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>}
+        <div className="seg market-layout-seg" role="radiogroup" aria-label="Layout of the list">{(['cards', 'rows'] as const).map(v => <label key={v} className="seg-item"><input type="radio" name="markets-layout" checked={layout === v} onChange={() => choose(v)} />{v === 'cards' ? 'Cards' : 'Rows'}</label>)}</div>
         </div>
       </div>
 
@@ -185,7 +199,7 @@ export function Markets() {
           {layout === 'cards' ? <div className="cards">{d.coins.map(c => <Card key={c.id} c={c} usd={usd} block0={block0} />)}</div> : <Rows coins={d.coins} usd={usd} block0={block0} market={market} />}
           <Pagination page={page} size={PAGE_SIZE} total={d.total} busy={list.loading} onChange={p => { put({ page: p }); document.querySelector('.toolbar')?.scrollIntoView({ block: 'start', behavior: 'auto' }) }} />
           <BadgeKey block0={block0} live={live} samples={config.samples} />
-          {market && <p className="muted small" style={{ maxWidth: '78ch' }}>Market cap is the whole supply at the pool's own price, read from the chain.{config.chain?.tape !== false ? ' Volume and holders come from the trades and accounts the chain shows, wherever a trade was made.' : ''}{usd ? ` Dollars are a reading aid: SOL at ${usdOf(1_000_000_000, usd.sol)}, from ${usd.source}.` : ''} <Link to="/docs/markets">Where the numbers come from</Link></p>}
+          {market && <p className="muted small" style={{ maxWidth: '78ch' }}>Market cap is the whole supply at the pool's own price, read from the chain. An ≈ before a move means its baseline or current price may be incomplete; since-launch figures are not 24-hour returns.{config.chain?.tape !== false ? ' Volume and holders come from the trades and accounts the chain shows, wherever a trade was made.' : ''}{usd ? ` Dollars are a reading aid: SOL at ${usdOf(1_000_000_000, usd.sol)}, from ${usd.source}.` : ''} <Link to="/docs/markets">Where the numbers come from</Link></p>}
         </>
       )}
     </>
