@@ -24,9 +24,9 @@ function Inspector({ e }: { e: Evidence }) {
     <dl className="engine-details">
       {([['Mint',e.coin.mint],['Curve pool',e.coin.pool],['Graduated pool',e.coin.graduatedPool],['Launch transaction',e.coin.signature],['Lean build',e.proof.kernel],['Kernel SHA-256',e.proof.kernelSha256],['Certificate SHA-256',e.certificate.sha256],['Recorded SHA-256',e.certificate.recordedSha256]] as const).map(([k,v]) => v && <div key={k}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}
     </dl>
-    <div className="engine-actions"><a className="btn btn-ghost" href={certPath} download>Download certificate</a><button type="button" className="btn btn-ghost" onClick={async()=>setCopied(await copy(JSON.stringify(e,null,2)))}>{copied ? 'Copied' : 'Copy evidence JSON'}</button><Link className="btn btn-ghost" to={`/coin/${e.coin.id}#proof`}>Read proof</Link></div>
+    <div className="engine-actions"><a className="btn btn-ghost" href={certPath} download>Download certificate</a><a className="btn btn-ghost" href={`/api/engine/receipt/${encodeURIComponent(e.coin.id)}`} download>Download evidence receipt</a><button type="button" className="btn btn-ghost" onClick={async()=>setCopied(await copy(JSON.stringify(e,null,2)))}>{copied ? 'Copied' : 'Copy evidence JSON'}</button><Link className="btn btn-ghost" to={`/coin/${e.coin.id}#proof`}>Read proof</Link></div>
     {e.chain.rows.length > 0 && <div className="engine-compare"><h3 className="h3">Plan vs chain</h3>{e.chain.rows.map(r => <div className="engine-compare-row" key={r.id}><div><strong>{r.words}</strong><span className={`engine-state ${r.ok ? 'engine-ok' : 'engine-bad'}`}>{r.ok ? 'Matches' : 'Differs'}</span></div><dl><div><dt>Expected</dt><dd className="mono">{r.want}</dd></div><div><dt>Observed</dt><dd className="mono">{r.got}</dd></div></dl></div>)}</div>}
-    <p className="muted small">{e.scope}. Independently run the native THUS CLI on trusted certificate source to re-check a proof.</p>
+    <p className="muted small">{e.scope}. A receipt is an unsigned historical snapshot with a digest; it does not certify fresh chain state or proof authenticity. Independently run the native THUS CLI on trusted certificate source to re-check a proof.</p>
   </section>
 }
 

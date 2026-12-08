@@ -8,3 +8,10 @@ require solanalib from git
 
 @[default_target]
 lean_lib ThusSolanaResearch
+
+@[default_target]
+lean_lib ThusMachine
+
+@[default_target]
+lean_exe «thus-machine» where
+  root := `MachineMain

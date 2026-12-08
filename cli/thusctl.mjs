@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
+import { checkReceipt, MAX_RECEIPT_FILE_BYTES } from '../server/evidence-receipt.mjs';
 const HELP = `THUS CLI — read-only network tools and local certificate digest
 
 Usage: thusctl [--url https://your-thus-host] <command> [arguments]
@@ -15,6 +16,8 @@ JSON output except help and certificate. No keys or signing required.
   markets [sort] [page] [q]     cap|volume|trades|holders|new; 24 per page
   inspect <id|mint|pool>        Proof / certificate / chain evidence
   verify <id|mint|pool>         Same evidence; nonzero if incomplete or different
+  receipt <id|mint|pool>        Download unsigned evidence receipt as JSON
+  receipt-check <file> [hash]  Offline receipt integrity (not proof verification)
   trades <id|mint|pool> [page]  Indexed swaps (20 per page; moving offsets)
   holders <id|mint|pool> [page] Holder balances (20 per page)
   candles <id|mint|pool> [step] Market-cap candles in SOL (60,300,900,3600,14400,86400)
@@ -35,7 +38,7 @@ export async function runCli(input, { env = process.env, fetchImpl = fetch, writ
   if (args[0] === '--url') { args.shift(); base = args.shift() || ''; }
   const [cmd = 'help', a, b, c, d, ...extra] = args;
   if (['help','--help','-h'].includes(cmd)) { write(HELP); return 0; }
-  const counts = { status:[0,0], price:[0,0], markets:[0,3], inspect:[1,1], verify:[1,1], trades:[1,2], holders:[1,2], candles:[1,2], quote:[3,4], proofs:[0,0], certificate:[1,1], hash:[1,2] };
+  const counts = { status:[0,0], price:[0,0], markets:[0,3], inspect:[1,1], verify:[1,1], trades:[1,2], holders:[1,2], candles:[1,2], quote:[3,4], proofs:[0,0], certificate:[1,1], receipt:[1,1], 'receipt-check':[1,2], hash:[1,2] };
   if (!Object.hasOwn(counts, cmd)) throw new Error(`unknown command: ${cmd}`);
   if (extra.length || args.length-1 < counts[cmd][0] || args.length-1 > counts[cmd][1]) throw new Error(`invalid arguments for ${cmd}; see thusctl help`);
   const out = value => write(JSON.stringify(value, null, 2) + '\n');
@@ -43,6 +46,12 @@ export async function runCli(input, { env = process.env, fetchImpl = fetch, writ
     if (b && !/^[a-f0-9]{64}$/i.test(b)) throw new Error('expected a 64-digit SHA-256 digest');
     const sha256 = createHash('sha256').update(await readFile(a)).digest('hex'); const matches = b ? sha256 === b.toLowerCase() : null;
     out({ sha256, matches }); return matches === false ? 1 : 0;
+  }
+  if (cmd === 'receipt-check') {
+    const bytes = await readFile(a);
+    if (bytes.length > MAX_RECEIPT_FILE_BYTES) throw new Error('receipt exceeds size limit');
+    const result = checkReceipt(JSON.parse(bytes.toString('utf8')), b ? b.toLowerCase() : null);
+    out(result); return result.ok ? 0 : 1;
   }
   const origin = baseOf(base);
   async function get(path, { body, text = false } = {}) {
@@ -57,6 +66,7 @@ export async function runCli(input, { env = process.env, fetchImpl = fetch, writ
     case 'status': result = await get('/api/engine/status'); break;
     case 'price': result = await get('/api/prices/sol'); break;
     case 'proofs': result = await get('/api/proofs'); break;
+    case 'receipt': result = await get(`/api/engine/receipt/${key(a)}`); if (!checkReceipt(result).ok) throw new Error('server returned an inconsistent receipt'); break;
     case 'markets': {
       const sort = a || 'cap'; if (!['cap','volume','trades','holders','new'].includes(sort)) throw new Error('invalid market sort');
       const page = b ? int(b,1,100000,'page') : 1; const query = new URLSearchParams({ sort, limit:'24', offset:String((page-1)*24), q:c || '' }); result = await get(`/api/coins?${query}`); break;

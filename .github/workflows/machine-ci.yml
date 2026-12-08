@@ -1,0 +1,38 @@
+name: THUS Machine research checks
+on:
+  push:
+    paths:
+      - 'research/solanalib/**'
+      - '.github/workflows/machine-ci.yml'
+  pull_request:
+    paths:
+      - 'research/solanalib/**'
+      - '.github/workflows/machine-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  machine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: research/solanalib
+          auto-config: 'false'
+          build: 'false'
+          test: 'false'
+          lint: 'false'
+          use-mathlib-cache: 'false'
+          use-github-cache: 'false'
+      - name: Build, check axioms, replay library and test executable
+        run: bash research/solanalib/check-machine.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-machine-research
+          path: |
+            research/solanalib/.lake/build/bin/thus-machine
+            research/solanalib/audit.txt
+            research/solanalib/lake-manifest.json
+          if-no-files-found: error
