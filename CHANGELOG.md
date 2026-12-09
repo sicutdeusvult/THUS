@@ -1,3 +1,11 @@
+## 0.7.0 — release candidate
+
+- Pin the signed THUS Lean 4.36.0-thus.3 distribution, rebuild the native kernel/model, menu and manifest together, and retain compatibility with the archived .1 certificate.
+- Portable evidence receipts, deterministic SHA-256 integrity checking and CLI export/check commands. A receipt hash is not an issuer signature or a fresh proof or chain observation.
+- Isolated Machine research executable, axiom checks and exact transitive dependency lock; no deployed program equivalence or consensus claims.
+- Complete local chain regression suite with corrected LiteSVM test runtime, HTTPS-only pricing fixtures and isolated market history retries.
+- No changes to deployed Solana contracts, wallet signing, launch economics or custody. Publication and Render smoke tests are separate from CI.
+
 ## 0.6.1 — source release candidate
 
 - Synchronize theorem sources with THUS Lean 4.36.0-thus.2; mandatory build gate regenerates proof manifest, menu and native binaries.
