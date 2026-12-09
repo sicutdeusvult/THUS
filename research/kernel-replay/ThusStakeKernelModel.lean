@@ -57,14 +57,18 @@ def fixturePushed (signed : Bool) : Except InstrError TxnCtx :=
 /-- Preload the executable-linked image, then use reference BPF execution
 and the ordinary recursive CPI invoker. Top-level push/pop and return-data
 reset match the reference instruction path. No replacement syscall semantics. -/
-def executeLinked (signed : Bool) : Option InstrOutcome := do
+def executeLinkedWith (executor : Invoker → ExecEnv → TxnCtx → InstrInfo →
+    Nat → ReadyProgram → Bool → InstrOutcome) (signed : Bool) : Option InstrOutcome := do
   let t ← (fixturePushed signed).toOption
-  let o := bpfExecute (executeInstrN 4 fixtureEnv) fixtureEnv
+  let o := executor (executeInstrN 4 fixtureEnv) fixtureEnv
     {t with returnData := {}} (fixtureInstr signed) 200000 linkedReady false
   let (t', balanced) := o.txn.pop
   return match o.result, balanced with
   | .ok (), .error e => {o with txn := t', result := .fail e}
   | _, _ => {o with txn := t'}
+
+def executeLinked (signed : Bool) : Option InstrOutcome :=
+  executeLinkedWith bpfExecute signed
 
 /-- The exact logical bridge for using a loader result as a preloaded input.
 The premise is not asserted as a theorem about the captured ELF. -/

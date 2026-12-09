@@ -194,12 +194,14 @@ LEAN
   cp ThusFlatStep.lean ThusStepAudit.lean "$out/"
   # Correctness bridge to the actual reference host and BPF instruction.
   # These proof obligations are independent of closed kernel reduction.
-  cp "$bundle/ThusFlatHost.lean" "$bundle/ThusFlatStakeExecute.lean" "$bundle/ThusHostAudit.lean" .
-  cp ThusFlatHost.lean ThusFlatStakeExecute.lean ThusHostAudit.lean "$out/"
-  for module in ThusFlatHost ThusFlatStakeExecute; do
+  cp "$bundle/ThusFlatHost.lean" "$bundle/ThusFlatBpf.lean" "$bundle/ThusFlatStakeExecute.lean" "$bundle/ThusHostAudit.lean" .
+  cp ThusFlatHost.lean ThusFlatBpf.lean ThusFlatStakeExecute.lean ThusHostAudit.lean "$out/"
+  for module in ThusFlatHost ThusFlatBpf ThusFlatStakeExecute; do
+    echo "Building host stage: $module"
     bounded_lean "$module" "$lib" "$out/$module.resources.txt" \
       2>&1 | tee "$out/$module-build.txt"
-    timeout --kill-after=15s 600s lake env leanchecker "$module" \
+    echo "Independently replaying host stage: $module"
+    lake env bash -c 'set -euo pipefail; ulimit -v 10485760; ulimit -c 0; export LEAN_STACK_SIZE_KB=131072 LEAN_NUM_THREADS=1; exec /usr/bin/time -v -o "$1" timeout --kill-after=15s 600s leanchecker "$2"' bash "$out/$module-replay.resources.txt" "$module" \
       2>&1 | tee "$out/$module-leanchecker.txt"
   done
   lake env lean ThusHostAudit.lean | tee "$out/host-axioms.txt"
