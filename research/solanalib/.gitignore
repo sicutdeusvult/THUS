@@ -3,3 +3,5 @@ dist/
 audit.txt
 simulator-audit.txt
 simulator-differential.json
+dex-audit.txt
+dex-differential.json
