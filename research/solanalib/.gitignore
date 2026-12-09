@@ -1,3 +1,5 @@
 .lake/
 dist/
 audit.txt
+simulator-audit.txt
+simulator-differential.json
