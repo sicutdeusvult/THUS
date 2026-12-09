@@ -56,6 +56,24 @@ theorem translate_refines (m : FlatMemory) (cfg : MemCfg) (vaddr : U64)
     (sz : Nat) (write : Bool) :
     m.translate cfg vaddr sz write = m.toMemory.translate cfg vaddr sz write := by
   simp only [translate, Memory.translate, toMemory, inputIdx, Memory.inputIdx, Buffer.size_refines]
+  -- The two independently compiled Nat matches have identical branches,
+  -- but their matcher definitions do not reduce on a symbolic region.
+  generalize (vaddr >>> 32).toNat = region
+  cases region with
+  | zero => rfl
+  | succ r =>
+    cases r with
+    | zero => rfl
+    | succ r =>
+      cases r with
+      | zero => rfl
+      | succ r =>
+        cases r with
+        | zero => rfl
+        | succ r =>
+          cases r with
+          | zero => rfl
+          | succ r => rfl
 
 def load (m : FlatMemory) (l : Loc) (n : Nat) : U64 :=
   match l.region with
