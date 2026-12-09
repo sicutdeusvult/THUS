@@ -39,11 +39,24 @@ private theorem advance_memory (m : Machine) (mem : Memory) (n : Nat) :
 private theorem setFrames_memory (m : Machine) (mem : Memory) (frames : List Frame) :
     (m.setMem mem).setFrames frames = (m.setFrames frames).setMem mem := rfl
 
+/-- Distribute restoration over a symbolic control-flow condition.
+Use this before reducing the result constructor, rather than trying to
+split an opaque match on the selected ExecResult. -/
+private theorem replaceMemory_ite (mem : Memory) (c : Prop) [Decidable c]
+    (a b : ExecResult) :
+    replaceMemory mem (if c then a else b) =
+      if c then replaceMemory mem a else replaceMemory mem b := by
+  by_cases h : c
+  · simp only [ite_eq_left h]
+  · simp only [ite_eq_right h]
+
 theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
     pushFrame p (m.setMem mem) = (pushFrame p m).map (fun m' => m'.setMem mem) := by
-  simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
-    setFrames_memory, setReg_memory]
-  split <;> rfl
+  -- Apply the same depth hypothesis to both independently occurring ifs.
+  by_cases h : m.frames.length + 1 ≥ maxCallDepth
+  · simp only [pushFrame, frames_memory, ite_eq_left h] <;> rfl
+  · simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
+      setFrames_memory, setReg_memory, ite_eq_right h] <;> rfl
 
 /-- All decoded non-memory instructions are independent of their backing
 memory, including the complete state returned on a syscall dispatch.
@@ -76,13 +89,13 @@ theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
   | call src imm =>
     simp only [Svm.exec, pc_memory, pushFrame_memory]
     cases hf : pushFrame p m <;>
-      simp only [Except.map] <;>
-      repeat' first | rfl | (split <;> simp_all [replaceMemory, setPc_memory, advance_memory])
+      simp only [Except.map, replaceMemory_ite, replaceMemory,
+        setPc_memory, advance_memory] <;> rfl
   | callx d src imm =>
     simp only [Svm.exec, pushFrame_memory, getReg_memory]
     cases hf : pushFrame p m <;>
-      simp only [Except.map] <;>
-      repeat' first | rfl | (split <;> simp_all [replaceMemory, getReg_memory, setPc_memory])
+      simp only [Except.map, getReg_memory, pc_memory, replaceMemory_ite,
+        replaceMemory, setPc_memory] <;> rfl
   | exit =>
     simp only [Svm.exec, frames_memory]
     cases m.frames <;> rfl
@@ -232,8 +245,7 @@ def mixedWitness : Bool :=
   | _ => false
 
 def dispatchWitness : Bool :=
-  let p := { accessProgram with text := #[0x0000000700000085],
-             isSyscall := fun k => k == 7 }
+  let p : Program := { accessProgram with text := #[0x0000000700000085], isSyscall := fun k => k == 7 }
   match stepFlat p (accessState 0x200001000) with
   | .syscall k s => k == 7 && s.cu == 1 && s.machine.pc == 1 &&
       s.machine.mem.stack.size == 262144
