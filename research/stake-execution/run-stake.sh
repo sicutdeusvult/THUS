@@ -41,11 +41,13 @@ if [[ "${1:-}" == --offline ]]; then
   "$bin" smoke | tee "$out/elf-smoke.txt"
   "$bin" gen2 "$(pin seed)" "$count"
   results="$work/stake/results/s2"
-  "$bin" run "$results/cases.jsonl" "$results/elf.jsonl"
+  # Write generated coverage and outcomes outside the pinned upstream tree.
+  # Its original published elf-coverage.json must remain unchanged.
+  "$bin" run "$results/cases.jsonl" "$out/elf.jsonl"
   cd "$work/stake/model"
-  lake exe replay "$results/cases.jsonl" "$results/model.jsonl"
-  python3 "$bundle/verify.py" compare "$results/cases.jsonl" "$results/elf.jsonl" "$results/model.jsonl" "$out/stake-comparison.json" --generated "$count"
-  cp "$results/cases.jsonl" "$results/elf.jsonl" "$results/model.jsonl" "$results/elf-coverage.json" "$out/"
+  lake exe replay "$results/cases.jsonl" "$out/model.jsonl"
+  python3 "$bundle/verify.py" compare "$results/cases.jsonl" "$out/elf.jsonl" "$out/model.jsonl" "$out/stake-comparison.json" --generated "$count"
+  cp "$results/cases.jsonl" "$out/cases.jsonl"
   cp test/cases.jsonl "$out/model-hand-cases.jsonl"
   cp test/model.jsonl "$out/model-hand-results.jsonl"
   cp "$work/stake/LICENSE" "$out/UPSTREAM-LICENSE"
