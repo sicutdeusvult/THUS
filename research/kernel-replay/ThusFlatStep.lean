@@ -71,11 +71,11 @@ theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
   · simp only [ite_eq_left h, Except.map] <;> rfl
   · simp only [ite_eq_right h, Except.map] <;> rfl
 
+set_option maxRecDepth 8192 in
 /-- Keep each call proof separate so kernel checking does not need to
 reduce one large proof containing every instruction branch. The local
 recursion budget applies only to symbolic refinement lemmas, not the
 closed Stake execution witnesses. -/
-set_option maxRecDepth 8192 in
 private theorem directCall_memory (p : Program) (m : Machine) (mem : Memory)
     (src : Reg) (imm : U32) :
     Svm.exec p (m.setMem mem) (.call src imm) =
@@ -93,11 +93,11 @@ private theorem indirectCall_memory (p : Program) (m : Machine) (mem : Memory)
   cases hf : pushFrame p m <;>
     simp only [Except.map, getReg_memory, setPc_memory, replaceMemory_ite] <;> rfl
 
+set_option maxRecDepth 8192 in
 /-- All decoded non-memory instructions are independent of their backing
 memory, including the complete state returned on a syscall dispatch.
 The hypothesis is a classification of the instruction, not a native
 execution assumption. Load/store have separate proved implementations. -/
-set_option maxRecDepth 8192 in
 theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
     (control : touchesMemory i = false) :
     Svm.exec p (m.setMem mem) i = replaceMemory mem (Svm.exec p m i) := by
