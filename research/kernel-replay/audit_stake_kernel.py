@@ -6,7 +6,9 @@ import re
 from verify import ALLOWED, require
 NAMES={'ThusStakeKernel.preloaded_refines','ThusStakeKernel.linked_words_refine',
        'ThusStakeKernel.kernel_unsigned','ThusStakeKernel.kernel_authorized'}
-def audit(text):
+SLICE_NAMES={'ThusKernelSlice.finish_slice_eq','ThusKernelSlice.resume_checked','ThusKernelSlice.done_checked'}
+ENTRY_NAMES={'ThusStakeKernel.kernel_entry_word'}
+def audit(text, names=NAMES):
     found={}
     for line in text.splitlines():
         m=re.fullmatch(r"'(.+)' (does not depend on any axioms|depends on axioms: \[([^\]]*)\])",line.strip())
@@ -15,13 +17,17 @@ def audit(text):
             axioms={x.strip() for x in (m[3] or '').split(',') if x.strip()}
             require(axioms<=ALLOWED,'unexpected axiom in '+m[1]+': '+str(sorted(axioms-ALLOWED)))
             found[m[1]]=sorted(axioms)
-    require(set(found)==NAMES,'missing or unexpected kernel proof audit targets')
+    require(set(found)==names,'missing or unexpected kernel proof audit targets')
     return {'targets':len(found),'theorems':found,'allowedAxioms':sorted(ALLOWED),
-            'scope':'Kernel proof of two closed preloaded model instruction results; executable image/fixture linkage separately checked.',
+            'scope':('Kernel proof of two closed preloaded model instruction results; executable image/fixture linkage separately checked.' if names==NAMES else
+                     'Generic segment composition proofs only; no concrete Stake execution proved.' if names==SLICE_NAMES else
+                     'Closed entrypoint instruction lookup only; no Stake execution proved.'),
             'universalRuntimeEquivalence':False,'historicalTransactionProof':False,
             'kernelLoaderProof':False}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('log',type=Path);p.add_argument('output',type=Path)
-    a=p.parse_args();result=audit(a.log.read_text())
+    p.add_argument('--stage',choices=('full','slice','entry'),default='full')
+    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES}[a.stage]
+    result=audit(a.log.read_text(),names)
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
-    print('Stake kernel audit: all four named theorem targets passed.')
+    print(f'Stake kernel audit ({a.stage}): {len(names)} named theorem targets passed.')

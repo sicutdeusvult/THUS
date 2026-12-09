@@ -25,12 +25,12 @@ if [[ "${1:-}" == --offline ]]; then
   lake env lean -o "$lib/ThusHistoricalFeatures.olean" ThusHistoricalFeatures.lean
   cp "$bundle"/ThusExportStakeLayout.lean "$bundle"/ThusStakeKernelModel.lean \
      "$bundle"/ThusCheckStakeTerms.lean "$bundle"/ThusKernelUnsigned.lean \
-     "$bundle"/ThusKernelAuthorized.lean .
+     "$bundle"/ThusKernelAuthorized.lean "$bundle"/ThusKernelSlice.lean "$bundle"/ThusTraceStake.lean .
   cp LICENSE "$out/UPSTREAM-LICENSE"
   lake env lean --run ThusExportStakeLayout.lean "$svm" "$out/layout.json"
   python3 "$bundle/gen_kernel_terms.py" "$svm" "$raw" "$out/layout.json" \
     "$bundle/observation/stake.so" "$out/ThusStakeTerms.lean"
-  cp "$out/ThusStakeTerms.lean" .
+  cp "$out/ThusStakeTerms.lean" "$out/ThusKernelEntry.lean" .
   # Source elaboration is separate from proof evaluation; both are bounded.
   timeout --kill-after=15s 600s lake env lean -o "$lib/ThusStakeTerms.olean" ThusStakeTerms.lean \
     2>&1 | tee "$out/term-build.txt"
@@ -42,16 +42,43 @@ if [[ "${1:-}" == --offline ]]; then
   grep -Fx 'Executable link passed: exact term bytes, full loaded metadata/text, two preloaded/full entrypoint outcomes.' "$out/executable-link.txt"
   cp ThusHistoricalFeatures.lean ThusStakeKernelModel.lean ThusCheckStakeTerms.lean \
      ThusExportStakeLayout.lean ThusKernelUnsigned.lean ThusKernelAuthorized.lean "$out/"
+  # Prove the generic continuation law before trusting any checkpoint.
+  lake env lean -o "$lib/ThusKernelSlice.olean" ThusKernelSlice.lean \
+    2>&1 | tee "$out/slice-build.txt"
+  lake env leanchecker ThusKernelSlice
+  cat > ThusSliceAudit.lean <<'LEAN'
+import ThusKernelSlice
+#print axioms ThusKernelSlice.finish_slice_eq
+#print axioms ThusKernelSlice.resume_checked
+#print axioms ThusKernelSlice.done_checked
+LEAN
+  lake env lean ThusSliceAudit.lean | tee "$out/slice-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/slice-axioms.txt" "$out/slice-audit.json" --stage slice
+  cp ThusKernelSlice.lean ThusTraceStake.lean ThusSliceAudit.lean "$out/"
+  timeout --kill-after=15s 300s lake env lean --run ThusTraceStake.lean "$out" \
+    2>&1 | tee "$out/native-checkpoints.txt"
+  # Keep the existing virtual-memory bound. Record host memory and the
+  # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
+  cat /proc/meminfo > "$out/host-meminfo.txt"
+  (ulimit -a) > "$out/process-limits.txt"
+  # Try the entrypoint lookup in its own bounded kernel module.
+  # Then attempt both full witnesses, even if the lookup probe fails.
   # Try the lower-cost unsigned case first. Each proof has a separate time
   # and virtual-memory bound. A timeout, elaborator failure, wrong result
   # or kernel failure is a failing gate; retain logs for optimization.
   failed=0
-  for module in ThusKernelUnsigned ThusKernelAuthorized; do
-    if (ulimit -v 10485760; timeout --kill-after=15s 600s lake env lean \
+  for module in ThusKernelEntry ThusKernelUnsigned ThusKernelAuthorized; do
+    if (ulimit -v 10485760; /usr/bin/time -v -o "$out/$module.resources.txt" \
+          timeout --kill-after=15s 600s lake env lean \
           -o "$lib/$module.olean" "$module.lean") 2>&1 | tee "$out/$module.log"; then
       if timeout --kill-after=15s 600s lake env leanchecker "$module" \
             2>&1 | tee "$out/$module-leanchecker.log"; then
         printf '%s\n' "$module kernel build and independent replay passed" | tee -a "$out/proof-status.txt"
+        if [[ "$module" == ThusKernelEntry ]]; then
+          printf '%s\n' 'import ThusKernelEntry' '#print axioms ThusStakeKernel.kernel_entry_word' > ThusEntryAudit.lean
+          lake env lean ThusEntryAudit.lean | tee "$out/entry-axioms.txt"
+          python3 "$bundle/audit_stake_kernel.py" "$out/entry-axioms.txt" "$out/entry-audit.json" --stage entry
+        fi
       else
         printf '%s\n' "$module independent replay failed" | tee -a "$out/proof-status.txt"
         failed=1

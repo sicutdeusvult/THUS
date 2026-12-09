@@ -36,21 +36,32 @@ def balanced(parts):
         return parts[0]
     n=len(parts)//2
     return '('+balanced(parts[:n])+' ++ '+balanced(parts[n:])+')'
-def chunks(values, name, typ, term):
-    parts=[]; defs=[]
+def chunks(values, name, element, typ, literal, wrap):
+    # The kernel's Array.append uses repeated push on its list representation.
+    # Construct one Array from shared List chunks instead. This changes only
+    # the representation of the literals, never the expected bytes or words.
+    parts=[]; defs=[]; intern={}
     for i in range(0,len(values),CHUNK):
-        piece=name+'Chunk'+str(i//CHUNK)
+        block=tuple(values[i:i+CHUNK])
+        piece=intern.get(block)
+        if piece is None:
+            piece=name+'Chunk'+str(i//CHUNK)
+            intern[block]=piece
+            if len(block)>=4 and len(set(block))==1:
+                term='List.replicate '+str(len(block))+' '+literal(block[0])
+            else:
+                term='['+','.join(literal(v) for v in block)+']'
+            defs.append('private def '+piece+' : List '+element+' := '+term)
         parts.append(piece)
-        defs.append('private def '+piece+' : '+typ+' := '+term(values[i:i+CHUNK]))
     require(bool(parts),'empty input: '+name)
-    defs.append('def '+name+' : '+typ+' := '+balanced(parts))
+    defs.append('def '+name+' : '+typ+' := '+wrap(balanced(parts)))
     return '\n'.join(defs)
 def byte_terms(data, name):
-    return chunks(data,name,'ByteArray',lambda b:
-        'ByteArray.mk #['+','.join(str(v) for v in b)+']')
+    return chunks(data,name,'UInt8','ByteArray',str,
+                  lambda source:'ByteArray.mk (Array.mk '+source+')')
 def word_terms(values):
-    return chunks(values,'linkedWords','Array UInt64',lambda a:
-        '#['+','.join(hex(v) for v in a)+']')
+    return chunks(values,'linkedWords','UInt64','Array UInt64',hex,
+                  lambda source:'Array.mk '+source)
 def validate_inputs(svm, raw, layout, elf):
     require(len(elf)==212056 and sha(elf)==ELF,'wrong exact captured ELF')
     i=load(svm/'identity.json')
@@ -121,6 +132,13 @@ def generate(svm, raw, layout_path, elf_path, output):
                   'end ThusStakeKernel\n')
     source='\n\n'.join(pieces)
     output.write_text(source)
+    # A separate diagnostic proof isolates entrypoint lookup from the full
+    # VM reduction. Failure must not be interpreted as a full proof result.
+    (output.parent/'ThusKernelEntry.lean').write_text(
+        'import ThusStakeTerms\nnamespace ThusStakeKernel\n'
+        'set_option maxRecDepth 65536 in\nset_option maxHeartbeats 20000000 in\n'
+        'theorem kernel_entry_word : linkedWords[9776]? = some '+hex(words[9776])+' := by\n'
+        '  decide +kernel\nend ThusStakeKernel\n')
     result={'schema':1,'scope':'Concrete terms generated from exact checked inputs; not a proof',
             'elfSha256':ELF,'loadedImageSha256':IMAGE,'loadedWordsSha256':WORDS,
             'termSourceSha256':sha(source.encode()),'byteTerms':{k:sha(v) for k,v in data.items()},
