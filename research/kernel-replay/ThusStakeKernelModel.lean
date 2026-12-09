@@ -122,9 +122,15 @@ def checkOutcome (signed : Bool) (o : InstrOutcome) : Bool :=
   sameAccount o.txn.accounts[2]! authority &&
   o.txn.returnData.data.isEmpty && o.txn.stack.isEmpty
 
-def witness (signed : Bool) : Bool :=
-  match executeLinked signed with
+/-- Share the outcome eliminator between reference and compact witnesses.
+This is the original exact check, factored to avoid comparing separately
+elaborated matchers on the large concrete execution. -/
+def witnessFromOutcome (signed : Bool) (outcome : Option InstrOutcome) : Bool :=
+  match outcome with
   | some o => checkOutcome signed o
   | none => false
+
+def witness (signed : Bool) : Bool :=
+  witnessFromOutcome signed (executeLinked signed)
 
 end ThusStakeKernel

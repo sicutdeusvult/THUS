@@ -17,13 +17,9 @@ theorem executeLinkedFlat_refines (signed : Bool) :
   exact congrArg (fun executor => executeLinkedWith executor signed) he
 
 def witnessFlat (signed : Bool) : Bool :=
-  match executeLinkedFlat signed with
-  | some o => checkOutcome signed o
-  | none => false
+  witnessFromOutcome signed (executeLinkedFlat signed)
 
-theorem witnessFlat_refines (signed : Bool) : witnessFlat signed = witness signed := by
-  exact congrArg (fun outcome => match outcome with
-    | some o => checkOutcome signed o
-    | none => false) (executeLinkedFlat_refines signed)
+theorem witnessFlat_refines (signed : Bool) : witnessFlat signed = witness signed :=
+  congrArg (witnessFromOutcome signed) (executeLinkedFlat_refines signed)
 
 end ThusStakeKernel
