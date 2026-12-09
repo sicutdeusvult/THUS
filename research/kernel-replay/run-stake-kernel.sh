@@ -88,17 +88,31 @@ LEAN
   python3 "$bundle/audit_stake_kernel.py" "$out/memory-axioms.txt" "$out/memory-audit.json" --stage memory
   python3 "$bundle/gen_memory_witness.py" "$out" "$svm"
   cp "$out/ThusStakeMemoryWitnesses.lean" "$out/ThusCheckMemoryTerms.lean" .
-  # Run Lake's environment setup outside the proof process's address-space
-  # limit. The actual Lean compiler retains exactly the same resource caps.
-  # A single Lean worker avoids extra thread stacks under that limit.
-  echo 'Building isolated memory witnesses (one Lean worker; 10 GiB VM cap).'
+  # The pinned 64-bit Lean runtime reserves 1 GiB per thread by default
+  # (55069db: src/runtime/thread.cpp). One worker alone did not prevent
+  # pthread_create EAGAIN in run 48304840989. Bound both initial and later
+  # thread stacks and disable asynchronous elaboration for this module.
+  # This is a resource experiment, not a change to theorem statements,
+  # proof checking, heartbeat/recursion limits or the 10 GiB/600 s cap.
+  echo 'Building isolated memory witnesses (one worker, 128 MiB thread stacks, synchronous elaboration; 10 GiB VM cap).'
+  cat /proc/meminfo > "$out/memory-witness-host-meminfo.txt"
   lake env bash -c '
     set -euo pipefail
     ulimit -v 10485760
+    ulimit -c 0
+    export LEAN_STACK_SIZE_KB=131072 LEAN_NUM_THREADS=1
+    {
+      ulimit -a
+      printf "%s\n" "LEAN_STACK_SIZE_KB=$LEAN_STACK_SIZE_KB" "LEAN_NUM_THREADS=$LEAN_NUM_THREADS"
+      cat /proc/self/limits
+      for f in /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max /sys/fs/cgroup/memory.max; do
+        if test -r "$f"; then printf "%s: " "$f"; cat "$f"; fi
+      done
+    } > "$3"
     exec /usr/bin/time -v -o "$1" timeout --kill-after=15s 600s \
-      lean --threads=1 -o "$2" ThusStakeMemoryWitnesses.lean
+      lean --threads=1 --tstack=131072 -DElab.async=false -o "$2" ThusStakeMemoryWitnesses.lean
   ' bash "$out/ThusStakeMemoryWitnesses.resources.txt" "$lib/ThusStakeMemoryWitnesses.olean" \
-    2>&1 | tee "$out/memory-witness-build.txt"
+    "$out/memory-witness-process-limits.txt" 2>&1 | tee "$out/memory-witness-build.txt"
   timeout --kill-after=15s 600s lake env leanchecker ThusStakeMemoryWitnesses
   cat > ThusMemoryWitnessAudit.lean <<'LEAN'
 import ThusStakeMemoryWitnesses
