@@ -1,0 +1,38 @@
+name: THUS Farm SPL boundary research
+on:
+  push:
+    paths:
+      - 'research/farm-spl/**'
+      - '.github/workflows/farm-spl.yml'
+      - 'package-lock.json'
+      - 'tests/helpers/bank.mjs'
+      - 'scripts/chain-fixture.mjs'
+  pull_request:
+    paths:
+      - 'research/farm-spl/**'
+      - '.github/workflows/farm-spl.yml'
+      - 'package-lock.json'
+      - 'tests/helpers/bank.mjs'
+      - 'scripts/chain-fixture.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Validate SPL byte layouts and ledger delta rejection cases
+        run: node --test research/farm-spl/boundary.test.mjs
+      - name: Install existing pinned LiteSVM fixtures
+        run: npm run chain:fixture
+      - name: Test real local SPL instruction deltas and atomic rollback
+        run: node --test research/farm-spl/runtime.test.mjs
