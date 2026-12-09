@@ -1,0 +1,55 @@
+name: THUS Mainnet Replay research
+on:
+  push:
+    paths:
+      - 'research/mainnet-replay/**'
+      - '.github/workflows/mainnet-replay.yml'
+  pull_request:
+    paths:
+      - 'research/mainnet-replay/**'
+      - '.github/workflows/mainnet-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  identity-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Test exact program identity and fail-closed RPC boundary
+        run: node --test research/mainnet-replay/stake-observe.test.mjs
+  stake-capture:
+    # Only the research branch's own push or manual invocation contacts the public RPC.
+    # No wallet, repository secret, signing or write method is available to this script.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/research/mainnet-replay')
+    needs: identity-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Read and verify exact finalized mainnet Stake ELF
+        run: |
+          set -euo pipefail
+          node research/mainnet-replay/stake-observe.mjs capture "$RUNNER_TEMP/verified-stake"
+          node research/mainnet-replay/stake-observe.mjs verify "$RUNNER_TEMP/verified-stake/observation.json"
+          (cd "$RUNNER_TEMP/verified-stake" && sha256sum --check SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-mainnet-stake-identity
+          path: ${{ runner.temp }}/verified-stake/
+          if-no-files-found: error
