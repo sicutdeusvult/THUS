@@ -140,8 +140,9 @@ def initial (c : ThusFarm.Config) (budget : Nat) : Ledger :=
 
 theorem initial_valid (c : ThusFarm.Config) (budget : Nat) (bound : budget < U64_LIMIT) :
     Valid (initial c budget) := by
-  simp only [Valid, Solvent, initial, claims, Nat.add_zero]
-  exact ⟨⟨rfl, rfl, rfl⟩, by decide, bound⟩
+  change (0 = 0 ∧ budget = budget + 0 ∧ budget + 0 = budget) ∧
+    0 < U64_LIMIT ∧ budget < U64_LIMIT
+  exact ⟨⟨rfl, (Nat.add_zero budget).symm, Nat.add_zero budget⟩, by decide, bound⟩
 
 abbrev FundReady (s : Ledger) (amount : Nat) : Prop :=
   Valid s ∧ 0 < amount ∧ s.rewardBalance + amount < U64_LIMIT
@@ -202,7 +203,7 @@ def deposit (s : Ledger) (signed : Bool) (owner amount : Nat) : Option Ledger :=
 theorem deposit_progress (s : Ledger) (signed : Bool) (owner amount : Nat)
     (ready : DepositReady s signed owner amount) :
     deposit s signed owner amount = some (afterDeposit s owner amount) := by
-  simp [deposit, ready]
+  simp only [deposit, if_pos ready]
 
 theorem deposit_preserves {s post : Ledger} {signed : Bool} {owner amount : Nat}
     (accepted : deposit s signed owner amount = some post) :
@@ -292,7 +293,7 @@ theorem withdraw_description {s post : Ledger} {id owner : Nat} {signed : Bool} 
     by_cases ready : ExitReady s p signed owner
     · have eq : (payoutOf s p, afterExit s id p) = (pay, post) :=
         Option.some.inj (by simpa only [withdraw, found, if_pos ready] using accepted)
-      exact ⟨p, found, ready, (congrArg Prod.fst eq).symm, (congrArg Prod.snd eq).symm⟩
+      exact ⟨p, rfl, ready, (congrArg Prod.fst eq).symm, (congrArg Prod.snd eq).symm⟩
     · simp [withdraw, found, ready] at accepted
 
 theorem withdraw_wrong_owner (s : Ledger) (id owner : Nat) (signed : Bool) (p : Entry)
@@ -314,7 +315,7 @@ theorem withdraw_progress (s : Ledger) (id owner : Nat) (p : Entry)
     (who : p.ownerId = owner) (timeOk : p.openedSlot ≤ s.slot) :
     withdraw s true id owner = some (payoutOf s p, afterExit s id p) := by
   have ready : ExitReady s p true owner := ⟨valid, rfl, who, timeOk⟩
-  simp [withdraw, found, ready]
+  simp only [withdraw, found, if_pos ready]
 
 theorem exit_assets_cover (s : Ledger) (id : Nat) (p : Entry)
     (valid : Valid s) (found : lookup s.book id = some p) :
