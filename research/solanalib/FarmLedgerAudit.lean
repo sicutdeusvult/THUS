@@ -1,0 +1,27 @@
+import ThusFarmLedger
+#print axioms ThusFarmLedger.claims_append_one
+#print axioms ThusFarmLedger.claims_clear
+#print axioms ThusFarmLedger.clear_same
+#print axioms ThusFarmLedger.clear_other
+#print axioms ThusFarmLedger.clear_length
+#print axioms ThusFarmLedger.append_new_id
+#print axioms ThusFarmLedger.append_preserves_old
+#print axioms ThusFarmLedger.earned_le_reserved
+#print axioms ThusFarmLedger.initial_valid
+#print axioms ThusFarmLedger.fund_preserves
+#print axioms ThusFarmLedger.advance_preserves
+#print axioms ThusFarmLedger.deposit_progress
+#print axioms ThusFarmLedger.deposit_preserves
+#print axioms ThusFarmLedger.deposit_cannot_overreserve
+#print axioms ThusFarmLedger.deposit_allocates_new_id
+#print axioms ThusFarmLedger.deposit_isolates_existing
+#print axioms ThusFarmLedger.withdraw_description
+#print axioms ThusFarmLedger.withdraw_wrong_owner
+#print axioms ThusFarmLedger.unsigned_withdraw_rejected
+#print axioms ThusFarmLedger.withdraw_progress
+#print axioms ThusFarmLedger.exit_assets_cover
+#print axioms ThusFarmLedger.withdraw_preserves
+#print axioms ThusFarmLedger.withdraw_exact_payment
+#print axioms ThusFarmLedger.withdraw_no_double_redemption
+#print axioms ThusFarmLedger.withdraw_isolates_other
+#print axioms ThusFarmLedger.paid_rewards_bounded

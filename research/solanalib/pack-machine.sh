@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 root="$work/$name"
 mkdir -p "$root/bin" "$root/source" dist
 install -m 755 .lake/build/bin/thus-machine "$root/bin/thus-machine"
-for file in ThusMachine.lean MachineMain.lean ThusDex.lean DexMain.lean DexAudit.lean check-dex.sh DEX-LAB.md ThusSimulator.lean SimulatorMain.lean SimulatorAudit.lean check-simulator.sh SIMULATOR.md ThusSolanaResearch.lean Audit.lean lakefile.lean lean-toolchain lake-manifest.json README.md check-machine.sh pack-machine.sh; do
+for file in ThusMachine.lean MachineMain.lean ThusFarm.lean FarmMain.lean FarmAudit.lean check-farm.sh ThusFarmLedger.lean FarmLedgerMain.lean FarmLedgerAudit.lean check-farm-ledger.sh farm-ledger-differential.py FARM-LEDGER.md ThusDex.lean DexMain.lean DexAudit.lean check-dex.sh DEX-LAB.md ThusSimulator.lean SimulatorMain.lean SimulatorAudit.lean check-simulator.sh SIMULATOR.md ThusSolanaResearch.lean Audit.lean lakefile.lean lean-toolchain lake-manifest.json README.md check-machine.sh pack-machine.sh; do
   cp "$file" "$root/source/$file"
 done
 cp README.md "$root/README.md"

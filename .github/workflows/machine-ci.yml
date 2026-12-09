@@ -91,6 +91,8 @@ jobs:
         run: node scripts/dex-differential.mjs
       - name: Build and audit the Farm accounting kernel
         run: bash research/solanalib/check-farm.sh
+      - name: Build, audit and differentially test the multi-position Farm ledger
+        run: bash research/solanalib/check-farm-ledger.sh
       - name: Package and verify the audited Machine distribution
         run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
@@ -132,5 +134,14 @@ jobs:
           path: |
             research/solanalib/.lake/build/bin/thus-farm
             research/solanalib/farm-audit.txt
+            research/solanalib/lake-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-ledger-0.1.0-dev.1-research
+          path: |
+            research/solanalib/.lake/build/bin/thus-farm-ledger
+            research/solanalib/farm-ledger-audit.txt
+            research/solanalib/farm-ledger-differential.json
             research/solanalib/lake-manifest.json
           if-no-files-found: error

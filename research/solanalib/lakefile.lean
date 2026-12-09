@@ -30,3 +30,8 @@ lean_lib ThusFarm
 
 lean_exe «thus-farm» where
   root := `FarmMain
+
+lean_lib ThusFarmLedger
+
+lean_exe «thus-farm-ledger» where
+  root := `FarmLedgerMain
