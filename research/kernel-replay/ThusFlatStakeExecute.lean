@@ -57,20 +57,33 @@ theorem bpfExecuteFlat_refines (invoke : Invoker) (env : ExecEnv) (t : TxnCtx)
     (instr : InstrInfo) (cu : Nat) (rp : ReadyProgram) (isDeprecated : Bool) :
     bpfExecuteFlat invoke env t instr cu rp isDeprecated =
       bpfExecute invoke env t instr cu rp isDeprecated := by
-  simp only [bpfExecuteFlat, bpfExecute, runInitializedFlat_refines]
+  -- The runner rewrite leaves independently elaborated but definitionally
+  -- equal symbolic caller bodies. Close that remaining equality explicitly.
+  simp only [bpfExecuteFlat, bpfExecute, runInitializedFlat_refines] <;> rfl
 
-def executeLinkedFlat (signed : Bool) : Option InstrOutcome := do
-  let t ← (fixturePushed signed).toOption
-  let o := bpfExecuteFlat (executeInstrN 4 fixtureEnv) fixtureEnv
-    {t with returnData := {}} (fixtureInstr signed) 200000 linkedReady false
-  let (t', balanced) := o.txn.pop
-  return match o.result, balanced with
-  | .ok (), .error e => {o with txn := t', result := .fail e}
-  | _, _ => {o with txn := t'}
+/-- Abstract the exact reference top-level caller over its BPF executor,
+rather than comparing independently elaborated matchers on the large fixture.
+The subtype equality is checked on the original definition. -/
+private abbrev LinkedExecutor := Invoker → ExecEnv → TxnCtx → InstrInfo →
+  Nat → ReadyProgram → Bool → InstrOutcome
+
+private def linkedBody :
+    { body : LinkedExecutor → Bool → Option InstrOutcome //
+      body bpfExecute = executeLinked } :=
+  ⟨_, by
+    delta executeLinked
+    generalize bpfExecute = executor
+    rfl⟩
+
+def executeLinkedFlat (signed : Bool) : Option InstrOutcome :=
+  linkedBody.val bpfExecuteFlat signed
 
 theorem executeLinkedFlat_refines (signed : Bool) :
     executeLinkedFlat signed = executeLinked signed := by
-  simp only [executeLinkedFlat, executeLinked, bpfExecuteFlat_refines]
+  have he : bpfExecuteFlat = bpfExecute := by
+    funext invoke env t instr cu rp dep
+    exact bpfExecuteFlat_refines invoke env t instr cu rp dep
+  exact congrFun ((congrArg linkedBody.val he).trans linkedBody.property) signed
 
 def witnessFlat (signed : Bool) : Bool :=
   match executeLinkedFlat signed with
@@ -81,6 +94,7 @@ def witnessFlat (signed : Bool) : Bool :=
 a semantic bridge, not evidence that the compact Boolean reduces in the
 kernel within the resource bound. -/
 theorem witnessFlat_refines (signed : Bool) : witnessFlat signed = witness signed := by
-  simp only [witnessFlat, witness, executeLinkedFlat_refines]
+  simp only [witnessFlat, witness, executeLinkedFlat_refines] <;>
+    (generalize executeLinked signed = outcome; cases outcome <;> rfl)
 
 end ThusStakeKernel
