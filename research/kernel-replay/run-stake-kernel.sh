@@ -26,7 +26,7 @@ if [[ "${1:-}" == --offline ]]; then
   cp "$bundle"/ThusExportStakeLayout.lean "$bundle"/ThusStakeKernelModel.lean \
      "$bundle"/ThusCheckStakeTerms.lean "$bundle"/ThusKernelUnsigned.lean \
      "$bundle"/ThusKernelAuthorized.lean "$bundle"/ThusKernelSlice.lean "$bundle"/ThusTraceStake.lean \
-     "$bundle"/ThusStakeEntryPrefix.lean "$bundle"/ThusCheckpointChain.lean .
+     "$bundle"/ThusStakeEntryPrefix.lean "$bundle"/ThusCheckpointChain.lean "$bundle"/ThusCompactBuffer.lean .
   cp LICENSE "$out/UPSTREAM-LICENSE"
   lake env lean --run ThusExportStakeLayout.lean "$svm" "$out/layout.json"
   python3 "$bundle/gen_kernel_terms.py" "$svm" "$raw" "$out/layout.json" \
@@ -58,6 +58,64 @@ LEAN
   cp ThusKernelSlice.lean ThusTraceStake.lean ThusSliceAudit.lean "$out/"
   timeout --kill-after=15s 300s lake env lean --run ThusTraceStake.lean "$out" \
     2>&1 | tee "$out/native-checkpoints.txt"
+
+  # Prove a new compact representation against the unchanged reference
+  # ByteArray API, then replay closed memory-operation proof witnesses.
+  # These stages cannot substitute for the two full instruction proofs.
+  (ulimit -v 10485760; timeout --kill-after=15s 600s lake env lean \
+    -o "$lib/ThusCompactBuffer.olean" ThusCompactBuffer.lean) \
+    2>&1 | tee "$out/compact-buffer-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusCompactBuffer
+  cat > ThusMemoryAudit.lean <<'LEAN'
+import ThusCompactBuffer
+#print axioms ThusCompact.Buffer.flatten_size
+#print axioms ThusCompact.Buffer.size_refines
+#print axioms ThusCompact.Buffer.readOption_refines
+#print axioms ThusCompact.Buffer.read_refines
+#print axioms ThusCompact.Buffer.flatten_write
+#print axioms ThusCompact.Buffer.write_refines
+#print axioms ThusCompact.Buffer.write_size
+#print axioms ThusCompact.Buffer.load_refines
+#print axioms ThusCompact.Buffer.store_refines
+#print axioms ThusCompact.Buffer.zeros_refines
+#print axioms ThusCompact.Buffer.memory_load_refines
+#print axioms ThusCompact.Buffer.memory_store_refines
+#print axioms ThusCompact.Buffer.load_store_refines
+#print axioms ThusCompact.Buffer.large_compact_roundtrip
+#print axioms ThusCompact.Buffer.large_reference_roundtrip
+LEAN
+  lake env lean ThusMemoryAudit.lean | tee "$out/memory-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/memory-axioms.txt" "$out/memory-audit.json" --stage memory
+  python3 "$bundle/gen_memory_witness.py" "$out" "$svm"
+  cp "$out/ThusStakeMemoryWitnesses.lean" "$out/ThusCheckMemoryTerms.lean" .
+  (ulimit -v 10485760; /usr/bin/time -v -o "$out/ThusStakeMemoryWitnesses.resources.txt" \
+    timeout --kill-after=15s 600s lake env lean \
+    -o "$lib/ThusStakeMemoryWitnesses.olean" ThusStakeMemoryWitnesses.lean) \
+    2>&1 | tee "$out/memory-witness-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusStakeMemoryWitnesses
+  cat > ThusMemoryWitnessAudit.lean <<'LEAN'
+import ThusStakeMemoryWitnesses
+#print axioms ThusStakeMemory.unsigned_load_word
+#print axioms ThusStakeMemory.unsigned_load_compact
+#print axioms ThusStakeMemory.unsigned_load_reference
+#print axioms ThusStakeMemory.unsigned_store_word
+#print axioms ThusStakeMemory.unsigned_store_compact
+#print axioms ThusStakeMemory.unsigned_store_reference
+#print axioms ThusStakeMemory.authorized_load_word
+#print axioms ThusStakeMemory.authorized_load_compact
+#print axioms ThusStakeMemory.authorized_load_reference
+#print axioms ThusStakeMemory.authorized_store_word
+#print axioms ThusStakeMemory.authorized_store_compact
+#print axioms ThusStakeMemory.authorized_store_reference
+LEAN
+  lake env lean ThusMemoryWitnessAudit.lean | tee "$out/memory-witness-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/memory-witness-axioms.txt" "$out/memory-witness-audit.json" --stage memory-witness
+  timeout --kill-after=15s 300s lake env lean --run ThusCheckMemoryTerms.lean "$out" \
+    2>&1 | tee "$out/memory-link.txt"
+  grep -Fx 'All compact memory terms match the captured native region bytes.' "$out/memory-link.txt"
+  cp ThusCompactBuffer.lean ThusMemoryAudit.lean ThusMemoryWitnessAudit.lean "$out/"
+  cp "$bundle/gen_memory_witness.py" "$out/"
+  echo 'Compact buffer refinements and four isolated memory operation certificates passed; full trace proof remains mandatory.'
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"

@@ -12,6 +12,8 @@ ENTRY_NAMES={'ThusStakeKernel.kernel_entry_word','ThusStakeKernel.kernel_entry_w
 PREFIX_NAMES={'ThusStakeKernel.prefixSteps','ThusStakeKernel.linked_entry_prefix',
               'ThusStakeKernel.initial_entry_checkpoint','ThusStakeKernel.entry_checkpoint_shape',
               'ThusStakeKernel.resume_entry_checkpoint','ThusKernelSlice.chain_sound'}
+MEMORY_NAMES={'ThusCompact.Buffer.flatten_size','ThusCompact.Buffer.size_refines','ThusCompact.Buffer.readOption_refines','ThusCompact.Buffer.read_refines','ThusCompact.Buffer.flatten_write','ThusCompact.Buffer.write_refines','ThusCompact.Buffer.write_size','ThusCompact.Buffer.load_refines','ThusCompact.Buffer.store_refines','ThusCompact.Buffer.zeros_refines','ThusCompact.Buffer.memory_load_refines','ThusCompact.Buffer.memory_store_refines','ThusCompact.Buffer.load_store_refines','ThusCompact.Buffer.large_compact_roundtrip','ThusCompact.Buffer.large_reference_roundtrip'}
+MEMORY_WITNESS_NAMES={'ThusStakeMemory.unsigned_load_word','ThusStakeMemory.unsigned_load_compact','ThusStakeMemory.unsigned_load_reference','ThusStakeMemory.unsigned_store_word','ThusStakeMemory.unsigned_store_compact','ThusStakeMemory.unsigned_store_reference','ThusStakeMemory.authorized_load_word','ThusStakeMemory.authorized_load_compact','ThusStakeMemory.authorized_load_reference','ThusStakeMemory.authorized_store_word','ThusStakeMemory.authorized_store_compact','ThusStakeMemory.authorized_store_reference'}
 def audit(text, names=NAMES):
     found={}
     for line in text.splitlines():
@@ -26,13 +28,15 @@ def audit(text, names=NAMES):
             'scope':('Kernel proof of two closed preloaded model instruction results; executable image/fixture linkage separately checked.' if names==NAMES else
                      'Generic segment composition proofs only; no concrete Stake execution proved.' if names==SLICE_NAMES else
                      'Closed entrypoint word lookups only; no Stake execution proved.' if names==ENTRY_NAMES else
-                     'First three linked Stake instructions and generic certificate composition only; remaining execution not proved.'),
+                     'First three linked Stake instructions and generic certificate composition only; remaining execution not proved.' if names==PREFIX_NAMES else
+                     'Generic compact memory refinements and large synthetic buffer example; no full VM equivalence.' if names==MEMORY_NAMES else
+                     'Four isolated native-selected memory-operation witnesses and exact word checks; no complete state chain or reachability proof.'),
             'universalRuntimeEquivalence':False,'historicalTransactionProof':False,
             'kernelLoaderProof':False}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('log',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--stage',choices=('full','slice','entry','prefix'),default='full')
-    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES}[a.stage]
+    p.add_argument('--stage',choices=('full','slice','entry','prefix','memory','memory-witness'),default='full')
+    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES,'memory':MEMORY_NAMES,'memory-witness':MEMORY_WITNESS_NAMES}[a.stage]
     result=audit(a.log.read_text(),names)
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
     print(f'Stake kernel audit ({a.stage}): {len(names)} named theorem targets passed.')
