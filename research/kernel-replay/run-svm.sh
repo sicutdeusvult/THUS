@@ -32,6 +32,13 @@ if [[ "${1:-}" == --offline ]]; then
   python3 "$bundle/verify.py" audit "$out/adapter-axioms.txt" "$out/adapter-audit.json"
   lake env lean --run ThusLoadStake.lean "$bundle/observation/stake.so" "$out"
   python3 "$bundle/verify.py" loader "$out" "$bundle/pins.json" "$bundle/observation/identity.json"
+  # Execute actual deployed code with a separately specified synthetic state.
+  cp "$bundle/ThusDeactivate.lean" .
+  python3 "$bundle/deactivate_fixture.py" prepare "$bundle/observation" "$bundle/pins.json" "$out"
+  lake env lean --run ThusDeactivate.lean "$out"
+  python3 "$bundle/deactivate_fixture.py" verify "$out"
+  cp "$bundle/ThusDeactivate.lean" "$bundle/deactivate_fixture.py" "$out/"
+
   cp LICENSE "$out/UPSTREAM-LICENSE"
   cp data/mainnet_features.json "$out/feature-snapshot.json"
   cp ThusHistoricalFeatures.lean "$out/"
@@ -41,7 +48,7 @@ if [[ "${1:-}" == --offline ]]; then
   printf '%s\n' "Upstream SVM: $(git rev-parse HEAD)" "Lean toolchain: $(pin toolchain)" \
     "ELF SHA-256: $(pin elfSha256)" "Historical feature slot: $(pin featureSlot)" \
     'Kernel proofs concern a synthetic three-word sBPF program; imported refinement theorems concern the model.' \
-    'The captured Stake ELF passed executable loader verification only, not a Stake instruction replay in the kernel.' \
+    'Captured Stake ELF loader verification and two compiled-model Deactivate cases; no Stake instruction replay in the kernel.' \
     'No private checkout, production credentials, network access during compilation/replay, or combined executable distribution.' > "$out/BUILD-INFO.txt"
   (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
   exit 0
