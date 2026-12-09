@@ -20,19 +20,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Expose the pinned toolchain for tests
         run: |
-          echo "LAKE=$PWD/.cache/lean-toolchain/lean-4.36.0-thus.2-linux/bin/lake" >> "$GITHUB_ENV"
+          echo "LAKE=$PWD/.cache/lean-toolchain/lean-4.36.0-thus.3-linux/bin/lake" >> "$GITHUB_ENV"
       - run: node --test tests/usd.test.mjs tests/engine-view.test.mjs tests/evidence-receipt.test.mjs tests/market-display.test.mjs tests/cli.test.mjs tests/release.test.mjs tests/toolchain.test.mjs tests/kernel.test.mjs tests/proofs.test.mjs
       - run: npm run lean:lint
       - name: Check native proof build and chain-unit regressions
         run: |
-          export LAKE="$PWD/.cache/lean-toolchain/lean-4.36.0-thus.2-linux/bin/lake"
+          export LAKE="$PWD/.cache/lean-toolchain/lean-4.36.0-thus.3-linux/bin/lake"
           test -x "$LAKE"
           npm run lean:verify
-          "$PWD/.cache/lean-toolchain/lean-4.36.0-thus.2-linux/bin/thus" check tests/fixtures/legacy-thus1.lean
+          "$PWD/.cache/lean-toolchain/lean-4.36.0-thus.3-linux/bin/thus" check tests/fixtures/legacy-thus1.lean
           node --test tests/chain-units.test.mjs
+      - name: Fetch and verify pinned local chain fixtures
+        run: |
+          npm run chain:fixture
+          node --input-type=module -e "import { skip } from './tests/helpers/chain.mjs'; if (skip) throw new Error(skip);"
+      - name: Run complete regression suite with local fixtures
+        run: npm test
       - uses: actions/upload-artifact@v4
         with:
-          name: thus-lean-0.6.1-generated-artifacts
+          name: thus-lean-0.7.0-generated-artifacts
           path: |
             lean/manifest.json
             lean/menu.json

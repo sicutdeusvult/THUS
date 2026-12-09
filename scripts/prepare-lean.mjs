@@ -32,7 +32,7 @@ async function main(){
         try { run('curl',['--fail','--location','--silent','--show-error','--retry','2','--max-time','600','--proto','=https','--proto-redir','=https','--output',tmp,`https://github.com/sicutdeusvult/thus-lean/releases/download/v${pin.version}/${pin.archive}`]); fs.renameSync(tmp,archive); } finally { fs.rmSync(tmp,{force:true}); }
       }
       if(fs.statSync(archive).size!==pin.archiveBytes || await archiveHash(archive)!==pin.archiveSha256) { if(!env.THUS_LEAN_ARCHIVE) fs.rmSync(archive,{force:true}); throw new Error('THUS Lean release archive SHA-256 or length mismatch'); }
-      if(truthy(env.THUS_VERIFY_ATTESTATION)) run('gh',['attestation','verify',archive,'--repo','sicutdeusvult/thus-lean','--signer-workflow','sicutdeusvult/thus-lean/.github/workflows/thus-lean.yml','--source-ref',`refs/tags/v${pin.version}`,'--deny-self-hosted-runners']);
+      if(truthy(env.THUS_VERIFY_ATTESTATION)) run('gh',['attestation','verify',archive,'--repo','sicutdeusvult/thus-lean','--signer-workflow','sicutdeusvult/thus-lean/.github/workflows/thus-lean.yml','--source-ref',`refs/tags/v${pin.version}`,'--source-digest',pin.commit,'--deny-self-hosted-runners']);
       // Stage the verified archive so a failed extraction cannot leave a half-installed toolchain.
       const target=path.dirname(path.dirname(PACKED_LAKE));
       const stage=fs.mkdtempSync(path.join(cache,'.unpack-'));
