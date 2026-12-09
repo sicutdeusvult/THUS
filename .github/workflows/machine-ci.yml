@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'research/solanalib/**'
+      - 'research/farm-program/**'
       - '.github/workflows/machine-ci.yml'
       - 'src/lib/dex-lab.mjs'
       - 'scripts/dex-differential.mjs'
@@ -10,6 +11,7 @@ on:
   pull_request:
     paths:
       - 'research/solanalib/**'
+      - 'research/farm-program/**'
       - '.github/workflows/machine-ci.yml'
       - 'src/lib/dex-lab.mjs'
       - 'scripts/dex-differential.mjs'
@@ -93,6 +95,8 @@ jobs:
         run: bash research/solanalib/check-farm.sh
       - name: Build, audit and differentially test the multi-position Farm ledger
         run: bash research/solanalib/check-farm-ledger.sh
+      - name: Compare Farm byte-state and transfer plans with audited native ledger corpus
+        run: node research/farm-program/ledger-differential.mjs
       - name: Package and verify the audited Machine distribution
         run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
@@ -143,5 +147,6 @@ jobs:
             research/solanalib/.lake/build/bin/thus-farm-ledger
             research/solanalib/farm-ledger-audit.txt
             research/solanalib/farm-ledger-differential.json
+            research/solanalib/farm-account-differential.json
             research/solanalib/lake-manifest.json
           if-no-files-found: error
