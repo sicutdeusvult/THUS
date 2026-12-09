@@ -60,6 +60,7 @@ import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
 import { makeReceipt } from './server/evidence-receipt.mjs';
+import { openGuard, emptyGuard } from './server/chain/guard.mjs';
 import { RELEASE, LEAN_PIN, PACKED_LAKE, assertRelease, lakeIsPinned } from './server/release.mjs';
 import fs from 'node:fs';
 
@@ -96,6 +97,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, testedBuilds: () => nightly.testedBuilds(), ...chainOptions });
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
+  const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
   const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), nightly: limit(12, 3_600_000) };
@@ -118,6 +120,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
+    if (p === '/api/guard' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, guard ? guard.request() : emptyGuard()); }
     if (p === '/api/engine/status' && method === 'GET') {
       within('read', req, 'requests'); const proofs = proofsViewCached();
       return json(res, 200, { schema: 1, release: RELEASE, mode, at: new Date().toISOString(), kernel: kernelStatus({ env }), proofs: { checked: proofs.checked, counts: proofs.counts, problem: proofs.problem }, chain: chain ? { ready: chain.status.ready, programs: chain.info().watch?.state ?? 'unread', tape: chain.tape.status() } : null, usd: usd.status(), foundation: FOUNDATION });
@@ -250,8 +253,9 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       if (!res.headersSent) json(res, status, { error: status >= 500 && !e?.statusCode ? 'something went wrong on the server' : String(e?.message || e) }, status === 413 ? { Connection: 'close' } : {});
     }
   });
-  server.on('close', () => chain?.stop());
-  return { server, config, coins, chain, mode, started, nightly, usd };
+  server.on('listening', () => guard?.start());
+  server.on('close', () => { guard?.stop(); chain?.stop(); });
+  return { server, config, coins, chain, mode, started, nightly, usd, guard };
 }
 
 /* started directly (node server.mjs), not imported. On Windows a path is the same path whatever its letters' case. */

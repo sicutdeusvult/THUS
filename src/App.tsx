@@ -10,6 +10,7 @@ import { Proofs, Source } from './pages/Proofs'
 import { Docs } from './pages/Docs'
 import { Fees } from './pages/Fees'
 import { Engine } from './pages/Engine'
+import { Guard } from './pages/Guard'
 import { EvidenceExplorer } from './pages/EvidenceExplorer'
 
 function NotFound() {
@@ -41,6 +42,7 @@ export function App() {
             <Route path="/coin/:id" element={<Coin />} />
             <Route path="/proofs" element={<Proofs />} />
             <Route path="/engine" element={<Engine />} />
+            <Route path="/guard" element={<Guard />} />
             <Route path="/proofs/source/*" element={<Source />} />
             <Route path="/fees" element={<Fees />} />
             <Route path="/docs" element={<Docs />} />

@@ -12,6 +12,7 @@ Set THUS_URL to avoid passing --url (default http://127.0.0.1:8788).
 JSON output except help and certificate. No keys or signing required.
 
   status                        Engine, kernel, proof and indexer status
+  guard                         Read-only finalized program and mint observations
   price                         SOL/USD feed and provider cooldowns
   markets [sort] [page] [q]     cap|volume|trades|holders|new; 24 per page
   inspect <id|mint|pool>        Proof / certificate / chain evidence
@@ -38,7 +39,7 @@ export async function runCli(input, { env = process.env, fetchImpl = fetch, writ
   if (args[0] === '--url') { args.shift(); base = args.shift() || ''; }
   const [cmd = 'help', a, b, c, d, ...extra] = args;
   if (['help','--help','-h'].includes(cmd)) { write(HELP); return 0; }
-  const counts = { status:[0,0], price:[0,0], markets:[0,3], inspect:[1,1], verify:[1,1], trades:[1,2], holders:[1,2], candles:[1,2], quote:[3,4], proofs:[0,0], certificate:[1,1], receipt:[1,1], 'receipt-check':[1,2], hash:[1,2] };
+  const counts = { status:[0,0], guard:[0,0], price:[0,0], markets:[0,3], inspect:[1,1], verify:[1,1], trades:[1,2], holders:[1,2], candles:[1,2], quote:[3,4], proofs:[0,0], certificate:[1,1], receipt:[1,1], 'receipt-check':[1,2], hash:[1,2] };
   if (!Object.hasOwn(counts, cmd)) throw new Error(`unknown command: ${cmd}`);
   if (extra.length || args.length-1 < counts[cmd][0] || args.length-1 > counts[cmd][1]) throw new Error(`invalid arguments for ${cmd}; see thusctl help`);
   const out = value => write(JSON.stringify(value, null, 2) + '\n');
@@ -64,6 +65,7 @@ export async function runCli(input, { env = process.env, fetchImpl = fetch, writ
   let result;
   switch (cmd) {
     case 'status': result = await get('/api/engine/status'); break;
+    case 'guard': result = await get('/api/guard'); break;
     case 'price': result = await get('/api/prices/sol'); break;
     case 'proofs': result = await get('/api/proofs'); break;
     case 'receipt': result = await get(`/api/engine/receipt/${key(a)}`); if (!checkReceipt(result).ok) throw new Error('server returned an inconsistent receipt'); break;
