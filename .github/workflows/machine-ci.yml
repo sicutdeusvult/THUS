@@ -40,9 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(cat lean-toolchain)" = 'leanprover/lean4:v4.34.0'
-          if [ ! -f lake-manifest.json ]; then
-            lake update
-          fi
+          git ls-files --error-unmatch lake-manifest.json
           test -s lake-manifest.json
           python3 - <<'PY'
           import json
@@ -54,6 +52,22 @@ jobs:
           PY
       - name: Build, check axioms, replay library and test executable
         run: bash research/solanalib/check-machine.sh
+      - name: Confirm every checked-out dependency matches the committed lock
+        working-directory: research/solanalib
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- lake-manifest.json
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          manifest = json.loads(Path('lake-manifest.json').read_text())
+          for dep in manifest['packages']:
+              actual = subprocess.check_output(
+                  ['git', '-C', str(Path(manifest['packagesDir']) / dep['name']), 'rev-parse', 'HEAD'],
+                  text=True).strip()
+              assert actual == dep['rev'], (dep['name'], actual, dep['rev'])
+              print(dep['name'], actual)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: thus-machine-research

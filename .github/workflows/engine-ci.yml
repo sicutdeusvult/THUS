@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   build:
-    # Pin the OS while investigating native LiteSVM 0.8.0 SIGABRT on Ubuntu 26.04.
-    # Keep the identical complete suite and fixture checks on this supported LTS.
+    # Native LiteSVM 0.8.0 SIGABRT reproduces on both Ubuntu 26.04 and 24.04.
+    # Keep the complete suite; collect a native backtrace on failure.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,25 @@ jobs:
           npm run chain:fixture
           node --input-type=module -e "import { skip } from './tests/helpers/chain.mjs'; if (skip) throw new Error(skip);"
       - name: Run complete regression suite with local fixtures
+        id: complete-regression
         run: npm test
+      - name: Diagnose native chain regression failure
+        if: failure() && steps.complete-regression.outcome == 'failure'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gdb >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends gdb
+          fi
+          npm ls --prefix .cache/chain-svm --all
+          # Run the first real chain test in-process so GDB sees its native abort,
+          # not only the parent node --test process. No production RPC or keys.
+          timeout 120s gdb --batch --return-child-result \
+            -ex 'set pagination off' -ex 'set debuginfod enabled off' \
+            -ex run -ex 'thread apply all bt 24' \
+            --args "$(command -v node)" --test-name-pattern='^a launch: checked by Lean' tests/chain-engine.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: thus-lean-0.7.0-generated-artifacts
