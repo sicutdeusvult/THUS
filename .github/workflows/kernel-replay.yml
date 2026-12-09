@@ -22,7 +22,7 @@ jobs:
       - run: python3 -m unittest discover -s research/kernel-replay -p 'test_*.py'
       - run: bash -n research/kernel-replay/run-svm.sh
   capture:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/research/kernel-replay')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/research/kernel-replay' || github.ref == 'refs/heads/research/stake-deactivate'))
     needs: verifier-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -44,7 +44,7 @@ jobs:
           node research/mainnet-replay/stake-observe.mjs capture "$bundle/observation"
           node research/mainnet-replay/stake-observe.mjs verify "$bundle/observation/observation.json"
           (cd "$bundle/observation" && sha256sum --check SHA256SUMS.txt)
-          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean} "$bundle/"
+          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean,ThusDeactivate.lean,deactivate_fixture.py} "$bundle/"
       - uses: actions/upload-artifact@v4
         with:
           name: thus-svm-public-input
