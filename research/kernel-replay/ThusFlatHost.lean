@@ -20,9 +20,12 @@ def repack (before : Buffer) (b : ByteArray) : Buffer :=
 
 theorem repack_refines (before : Buffer) (b : ByteArray) :
     (before.repack b).toBytes = b := by
+  unfold repack
   by_cases h : before.toBytes = b
-  · simp only [repack, if_pos h, h]
-  · simp only [repack, if_neg h, ofBytes_refines]
+  · rw [ite_eq_left h]
+    exact h
+  · rw [ite_eq_right h]
+    exact ofBytes_refines b
 end Buffer
 
 def FlatMemory.repack (before : FlatMemory) (m : Memory) : FlatMemory :=
@@ -102,7 +105,9 @@ theorem runInitializedFlat_refines {σ : Type} (p : Program) (h : SyscallHandler
       Svm.run p h (p.initState cu
         { rodata, stack := Bytes.zeros stackMax, heap := Bytes.zeros heapSize,
           input, resizeDelta := delta } r2) env := by
+  -- The remaining fuel expressions differ only by the initial state's
+  -- compute-meter projection. Reduce that projection definitionally.
   simp only [runInitializedFlat, runReferenceHost_refines, initFlat_refines,
-    flatInitialMemory_refines, Svm.run]
+    flatInitialMemory_refines, Svm.run] <;> rfl
 
 end ThusCompact
