@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Separate internal proof experiment. Never substitute native_decide or mark
+# resource exhaustion as a successful proof.
+set -euo pipefail
+pin() {
+  python3 - "$bundle/pins.json" "$1" <<'PY'
+import json,sys
+print(json.load(open(sys.argv[1]))[sys.argv[2]])
+PY
+}
+
+if [[ "${1:-}" == --offline ]]; then
+  shift
+  bundle=$1; svm=$2; raw=$3; work=$4; out=$5; outer_net=$6
+  test "$(id -u)" -ne 0
+  test "$(readlink /proc/self/ns/net)" != "$outer_net"
+  cd "$work/svm"
+  test "$(cat lean-toolchain)" = "$(pin toolchain)"
+  lean --version | tee "$out/lean-version.txt"
+  bash scripts/check_layers.sh
+  lake build Svm.Exec Svm.Spec.Mainnet Svm.Test.ExecAudit | tee "$out/upstream-build.txt"
+  python3 "$bundle/verify.py" features data/mainnet_features.json Svm/Spec/Features.lean \
+    "$bundle/pins.json" ThusHistoricalFeatures.lean
+  lib="$PWD/.lake/build/lib/lean"
+  lake env lean -o "$lib/ThusHistoricalFeatures.olean" ThusHistoricalFeatures.lean
+  cp "$bundle"/ThusExportStakeLayout.lean "$bundle"/ThusStakeKernelModel.lean \
+     "$bundle"/ThusCheckStakeTerms.lean "$bundle"/ThusKernelUnsigned.lean \
+     "$bundle"/ThusKernelAuthorized.lean .
+  cp LICENSE "$out/UPSTREAM-LICENSE"
+  lake env lean --run ThusExportStakeLayout.lean "$svm" "$out/layout.json"
+  python3 "$bundle/gen_kernel_terms.py" "$svm" "$raw" "$out/layout.json" \
+    "$bundle/observation/stake.so" "$out/ThusStakeTerms.lean"
+  cp "$out/ThusStakeTerms.lean" .
+  # Source elaboration is separate from proof evaluation; both are bounded.
+  timeout --kill-after=15s 600s lake env lean -o "$lib/ThusStakeTerms.olean" ThusStakeTerms.lean \
+    2>&1 | tee "$out/term-build.txt"
+  timeout --kill-after=15s 600s lake env lean -o "$lib/ThusStakeKernelModel.olean" ThusStakeKernelModel.lean \
+    2>&1 | tee "$out/model-build.txt"
+  lake env leanchecker ThusStakeKernelModel
+  timeout --kill-after=15s 300s lake env lean --run ThusCheckStakeTerms.lean "$svm" \
+    2>&1 | tee "$out/executable-link.txt"
+  grep -Fx 'Executable link passed: exact term bytes, full loaded metadata/text, two preloaded/full entrypoint outcomes.' "$out/executable-link.txt"
+  cp ThusHistoricalFeatures.lean ThusStakeKernelModel.lean ThusCheckStakeTerms.lean \
+     ThusExportStakeLayout.lean ThusKernelUnsigned.lean ThusKernelAuthorized.lean "$out/"
+  # Try the lower-cost unsigned case first. Each proof has a separate time
+  # and virtual-memory bound. A timeout, elaborator failure, wrong result
+  # or kernel failure is a failing gate; retain logs for optimization.
+  failed=0
+  for module in ThusKernelUnsigned ThusKernelAuthorized; do
+    if (ulimit -v 10485760; timeout --kill-after=15s 600s lake env lean \
+          -o "$lib/$module.olean" "$module.lean") 2>&1 | tee "$out/$module.log"; then
+      if timeout --kill-after=15s 600s lake env leanchecker "$module" \
+            2>&1 | tee "$out/$module-leanchecker.log"; then
+        printf '%s\n' "$module kernel build and independent replay passed" | tee -a "$out/proof-status.txt"
+      else
+        printf '%s\n' "$module independent replay failed" | tee -a "$out/proof-status.txt"
+        failed=1
+      fi
+    else
+      printf '%s\n' "$module kernel build failed or exceeded its resource budget" | tee -a "$out/proof-status.txt"
+      failed=1
+    fi
+  done
+  test "$failed" -eq 0
+  cat > ThusStakeKernelAudit.lean <<'LEAN'
+import ThusKernelUnsigned
+import ThusKernelAuthorized
+#print axioms ThusStakeKernel.preloaded_refines
+#print axioms ThusStakeKernel.linked_words_refine
+#print axioms ThusStakeKernel.kernel_unsigned
+#print axioms ThusStakeKernel.kernel_authorized
+LEAN
+  lake env lean ThusStakeKernelAudit.lean | tee "$out/kernel-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/kernel-axioms.txt" "$out/kernel-audit.json"
+  git diff --exit-code
+  cp "$bundle/pins.json" "$bundle/observation/identity.json" "$out/"
+  cp "$raw/raw-differential.json" "$svm/deactivate-fixture.json" "$out/"
+  printf '%s\n' "Upstream: $(git rev-parse HEAD)" "Lean: $(pin toolchain)" \
+    'Two closed kernel proof results for preloaded reference BPF semantics; ELF loader linkage and agreement with full instruction entrypoint checked executably.' \
+    'Synthetic state, historical features, not a historical transaction, universal runtime equivalence or kernel ELF loader proof.' > "$out/BUILD-INFO.txt"
+  (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+  exit 0
+fi
+
+bundle=$1; svm=$2; raw=$3; work=$4; out=$5
+mkdir -p "$work/home" "$out"
+(cd "$svm" && sha256sum --check SHA256SUMS.txt)
+(cd "$raw" && sha256sum --check SHA256SUMS.txt)
+test "$(stat -c %s "$bundle/observation/stake.so")" -eq "$(pin elfBytes)"
+printf '%s  %s\n' "$(pin elfSha256)" "$bundle/observation/stake.so" | sha256sum --check
+mkdir "$work/svm"
+git init -q "$work/svm"
+git -C "$work/svm" -c core.hooksPath=/dev/null remote add origin "$(pin svmRepo)"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+  git -C "$work/svm" -c core.hooksPath=/dev/null fetch --depth=1 origin "$(pin svmCommit)"
+git -C "$work/svm" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+test "$(git -C "$work/svm" rev-parse HEAD)" = "$(pin svmCommit)"
+test "$(cat "$work/svm/lean-toolchain")" = "$(pin toolchain)"
+archive="$work/$(pin leanArchive)"
+curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' \
+  "https://github.com/leanprover/lean4-nightly/releases/download/nightly-2026-11-17/$(pin leanArchive)" -o "$archive"
+test "$(stat -c %s "$archive")" -eq "$(pin leanArchiveBytes)"
+printf '%s  %s\n' "$(pin leanArchiveSha256)" "$archive" | sha256sum --check
+mkdir "$work/toolchain"
+tar --zstd -xf "$archive" -C "$work/toolchain" --strip-components=1
+rm "$archive"
+test -x "$work/toolchain/bin/lean"
+outer_net=$(readlink /proc/self/ns/net)
+sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+  env -i HOME="$work/home" PATH="$work/toolchain/bin:/usr/bin:/bin" LC_ALL=C \
+  bash "$bundle/run-stake-kernel.sh" --offline "$bundle" "$svm" "$raw" "$work" "$out" "$outer_net"
