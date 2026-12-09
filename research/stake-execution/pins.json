@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "modelRepo": "https://github.com/kaylum54/lean-stake-model.git",
+  "modelCommit": "4516bd81ead4d65c6b9053912b02fe7b95b83ac7",
+  "stakeRepo": "https://github.com/solana-program/stake.git",
+  "stakeCommit": "4cf7a41c977ebc525f241ebf19e7fbe3f6fed3b5",
+  "leanVersion": "4.36.0",
+  "leanArchiveSha256": "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb",
+  "leanArchiveBytes": 607649028,
+  "rustVersion": "1.98.1",
+  "cargoLockGitBlob": "3716af6874a418039f62beff0a2dea4cd6c56dd2",
+  "molluskVersion": "0.18.1",
+  "runtimeVersion": "4.4.2",
+  "sbpfVersion": "0.24.0",
+  "seed": 20261208,
+  "generatedCases": 3600,
+  "handCases": 4,
+  "modelHandCases": 90,
+  "auditTargets": 108,
+  "elfBytes": 212056,
+  "elfSha256": "3d2d39c596ce8be2d47816b4ee5db9fc759d80fde54b08c930ad0b6daed64c2c"
+}
