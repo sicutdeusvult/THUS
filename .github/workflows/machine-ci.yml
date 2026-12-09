@@ -68,6 +68,8 @@ jobs:
               assert actual == dep['rev'], (dep['name'], actual, dep['rev'])
               print(dep['name'], actual)
           PY
+      - name: Package and verify the audited Machine distribution
+        run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
         with:
           name: thus-machine-research
@@ -75,4 +77,11 @@ jobs:
             research/solanalib/.lake/build/bin/thus-machine
             research/solanalib/audit.txt
             research/solanalib/lake-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-machine-0.1.0-linux-x86_64
+          path: |
+            research/solanalib/dist/*.tar.gz
+            research/solanalib/dist/*.sha256
           if-no-files-found: error
