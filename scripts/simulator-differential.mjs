@@ -10,7 +10,8 @@ import { startBank, svmMissing } from '../tests/helpers/bank.mjs';
 
 const bin=path.resolve('research/solanalib/.lake/build/bin/thus-simulator');
 assert.ok(fs.existsSync(bin),'build the native Simulator before differential tests');
-assert.equal(svmMissing(),'the pinned local bank and fixtures must be installed');
+const missing=svmMissing();
+assert.equal(missing,'','the pinned local bank and fixtures must be installed: '+missing);
 const model=(a,b,steps,status=0)=>{
   const args=['replay',String(a),String(b),...steps.map(([dir,n])=>dir+':'+n+':1:1:1')];
   const r=spawnSync(bin,args,{encoding:'utf8',timeout:10000});
