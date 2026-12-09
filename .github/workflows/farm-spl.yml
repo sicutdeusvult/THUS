@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'research/farm-spl/**'
+      - 'research/farm-program/**'
       - '.github/workflows/farm-spl.yml'
       - 'package-lock.json'
       - 'tests/helpers/bank.mjs'
@@ -10,6 +11,7 @@ on:
   pull_request:
     paths:
       - 'research/farm-spl/**'
+      - 'research/farm-program/**'
       - '.github/workflows/farm-spl.yml'
       - 'package-lock.json'
       - 'tests/helpers/bank.mjs'
@@ -32,6 +34,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Validate SPL byte layouts and ledger delta rejection cases
         run: node --test research/farm-spl/boundary.test.mjs
+      - name: Check Farm account-state candidate
+        run: node --test research/farm-program/account-state.test.mjs
       - name: Install existing pinned LiteSVM fixtures
         run: npm run chain:fixture
       - name: Test real local SPL instruction deltas and atomic rollback
