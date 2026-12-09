@@ -20,3 +20,8 @@ lean_lib ThusSimulator
 
 lean_exe «thus-simulator» where
   root := `SimulatorMain
+
+lean_lib ThusDex
+
+lean_exe «thus-dex» where
+  root := `DexMain
