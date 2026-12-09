@@ -75,13 +75,27 @@ theorem preloaded_refines (invoke : Invoker) (env : ExecEnv) (t : TxnCtx)
       bpfExecute invoke env t instr cu rp deprecated := by
   simp only [executeImage, linked]
 
+/-- Prove record-update identity on an abstract program. Do not unfold the
+concrete 23,367-word array when proving the structural equality. -/
+private theorem replaceText_refines (p : Program) (words : Array UInt64)
+    (h : words = p.text) :
+    {p with text := words} = p := by
+  subst words
+  cases p
+  rfl
+
+/-- Abstract loader-to-program bridge. The text projection of toProgram is
+definitionally l.textWords, regardless of the concrete loaded image. -/
+private theorem loadedText_refines (l : Elf.Loaded) (f : FeatureSet)
+    (words : Array UInt64) (h : words = l.textWords) :
+    {l.toProgram f with text := words} = l.toProgram f :=
+  replaceText_refines (l.toProgram f) words h
+
 /-- Word equality links the generated explicit text to the model's decoder.
 Executable verification checks this premise on all 23,367 words. -/
 theorem linked_words_refine (h : linkedWords = linkedLoaded.textWords) :
-    linkedProgram = linkedLoaded.toProgram historicalFeatures := by
-  unfold linkedProgram
-  rw [h]
-  rfl
+    linkedProgram = linkedLoaded.toProgram historicalFeatures :=
+  loadedText_refines linkedLoaded historicalFeatures linkedWords h
 
 def sameAccount (a b : Account) : Bool :=
   a.lamports == b.lamports && decide (a.owner = b.owner) &&
