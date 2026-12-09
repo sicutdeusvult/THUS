@@ -52,11 +52,14 @@ private theorem replaceMemory_ite (mem : Memory) (c : Prop) [Decidable c]
 
 theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
     pushFrame p (m.setMem mem) = (pushFrame p m).map (fun m' => m'.setMem mem) := by
-  -- Apply the same depth hypothesis to both independently occurring ifs.
-  by_cases h : m.frames.length + 1 ≥ maxCallDepth
-  · simp only [pushFrame, frames_memory, ite_eq_left h] <;> rfl
-  · simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
-      setFrames_memory, setReg_memory, ite_eq_right h] <;> rfl
+  -- Normalize both projections before splitting either conditional.
+  simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
+    setFrames_memory, setReg_memory]
+  split
+  · rename_i h
+    rw [ite_eq_left h] <;> rfl
+  · rename_i h
+    rw [ite_eq_right h] <;> rfl
 
 /-- All decoded non-memory instructions are independent of their backing
 memory, including the complete state returned on a syscall dispatch.
@@ -88,14 +91,16 @@ theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
       split <;> rfl
   | call src imm =>
     simp only [Svm.exec, pc_memory, pushFrame_memory]
+    -- Keep replaceMemory folded while commuting it through the conditionals.
+    -- Unfolding it in this pass would expose an opaque match instead.
     cases hf : pushFrame p m <;>
-      simp only [Except.map, replaceMemory_ite, replaceMemory,
-        setPc_memory, advance_memory] <;> rfl
+      simp only [Except.map, setPc_memory, advance_memory, replaceMemory_ite] <;>
+      rfl
   | callx d src imm =>
     simp only [Svm.exec, pushFrame_memory, getReg_memory]
     cases hf : pushFrame p m <;>
-      simp only [Except.map, getReg_memory, pc_memory, replaceMemory_ite,
-        replaceMemory, setPc_memory] <;> rfl
+      simp only [Except.map, getReg_memory, pc_memory, setPc_memory,
+        replaceMemory_ite] <;> rfl
   | exit =>
     simp only [Svm.exec, frames_memory]
     cases m.frames <;> rfl
