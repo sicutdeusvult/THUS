@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'research/kernel-replay/**'
+      - 'research/stake-execution/pins.json'
       - '.github/workflows/kernel-replay.yml'
   pull_request:
     paths:
       - 'research/kernel-replay/**'
+      - 'research/stake-execution/pins.json'
       - '.github/workflows/kernel-replay.yml'
   workflow_dispatch:
 permissions:
@@ -20,9 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s research/kernel-replay -p 'test_*.py'
-      - run: bash -n research/kernel-replay/run-svm.sh
+      - run: bash -n research/kernel-replay/run-svm.sh && bash -n research/kernel-replay/run-mollusk-raw.sh
   capture:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/research/kernel-replay' || github.ref == 'refs/heads/research/stake-deactivate'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/research/kernel-replay' || github.ref == 'refs/heads/research/stake-deactivate' || github.ref == 'refs/heads/research/stake-raw-differential'))
     needs: verifier-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -44,7 +46,8 @@ jobs:
           node research/mainnet-replay/stake-observe.mjs capture "$bundle/observation"
           node research/mainnet-replay/stake-observe.mjs verify "$bundle/observation/observation.json"
           (cd "$bundle/observation" && sha256sum --check SHA256SUMS.txt)
-          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean,ThusDeactivate.lean,deactivate_fixture.py} "$bundle/"
+          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean,ThusDeactivate.lean,deactivate_fixture.py,raw_deactivate.rs,raw_compare.py,mollusk-profile.json,run-mollusk-raw.sh} "$bundle/"
+          cp research/stake-execution/pins.json "$bundle/stake-pins.json"
       - uses: actions/upload-artifact@v4
         with:
           name: thus-svm-public-input
@@ -70,4 +73,30 @@ jobs:
         with:
           name: thus-kernel-replay-evidence
           path: ${{ runner.temp }}/svm-evidence/
+          if-no-files-found: warn
+  raw-differential:
+    needs: [capture, replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-svm-public-input
+          path: ${{ runner.temp }}/svm-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-kernel-replay-evidence
+          path: ${{ runner.temp }}/svm-evidence
+      - name: Run pinned Mollusk and compare complete visible account bytes
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/svm-input/run-mollusk-raw.sh" \
+            "$RUNNER_TEMP/svm-input" "$RUNNER_TEMP/svm-evidence" \
+            "$RUNNER_TEMP/mollusk-work" "$RUNNER_TEMP/mollusk-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-stake-raw-differential-evidence
+          path: ${{ runner.temp }}/mollusk-evidence/
           if-no-files-found: warn
