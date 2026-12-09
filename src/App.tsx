@@ -12,6 +12,7 @@ import { Fees } from './pages/Fees'
 import { Engine } from './pages/Engine'
 import { Guard } from './pages/Guard'
 import { EvidenceExplorer } from './pages/EvidenceExplorer'
+import { DexLab } from './pages/DexLab'
 
 function NotFound() {
   return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Open the markets</Link></div></div>
@@ -30,6 +31,7 @@ function Waiting({ error, retry }: { error: string | null; retry: () => void }) 
 export function App() {
   const { pathname } = useLocation()
   if (pathname === '/evidence' || pathname === '/evidence/') return <EvidenceExplorer />
+  if (pathname === '/dex-lab' || pathname === '/dex-lab/') return <DexLab />
   return (
     <ConfigProvider fallback={(error, retry) => <Waiting error={error} retry={retry} />}>
       <WalletProvider>

@@ -4,10 +4,16 @@ on:
     paths:
       - 'research/solanalib/**'
       - '.github/workflows/machine-ci.yml'
+      - 'src/lib/dex-lab.mjs'
+      - 'scripts/dex-differential.mjs'
+      - 'tests/dex-lab.test.mjs'
   pull_request:
     paths:
       - 'research/solanalib/**'
       - '.github/workflows/machine-ci.yml'
+      - 'src/lib/dex-lab.mjs'
+      - 'scripts/dex-differential.mjs'
+      - 'tests/dex-lab.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -81,6 +87,8 @@ jobs:
           node scripts/simulator-differential.mjs
       - name: Build and audit the DEX arithmetic reference
         run: bash research/solanalib/check-dex.sh
+      - name: Compare native Lean DEX with browser BigInt
+        run: node scripts/dex-differential.mjs
       - name: Package and verify the audited Machine distribution
         run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
@@ -113,5 +121,6 @@ jobs:
           path: |
             research/solanalib/.lake/build/bin/thus-dex
             research/solanalib/dex-audit.txt
+            research/solanalib/dex-differential.json
             research/solanalib/lake-manifest.json
           if-no-files-found: error

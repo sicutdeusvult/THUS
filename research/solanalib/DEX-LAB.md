@@ -15,3 +15,7 @@ Run from research/solanalib: bash check-dex.sh. Example: .lake/build/bin/thus-de
 Outputs are decimal strings, inputs are raw u64 integers, status 0 indicates an admitted modeled calculation, 1 rejection, 2 malformed input. Before a new contract can hold funds: complete LP issuance and account lifecycle specification, authorization, exact mint/token/vault constraints, withdrawal progress, actual runtime implementation/differential tests, formal correspondence, independent review and separate deployment approval. The Farm workstream remains a separately funded, single-sided candidate as described in THUS-FARM-SPEC.md.
 
 The packaged CI evidence is unsigned; no production contract is deployed or frozen.
+
+## Browser lab and differential evidence
+
+The standalone /dex-lab page uses a separate BigInt implementation without API/config/wallet providers. CI compares the actual compiled Lean executable with browser arithmetic on deterministic and boundary inputs, and checks real Chromium local calculation and responsive layouts. This is model-level differential evidence, not a test of a deployed AMM.

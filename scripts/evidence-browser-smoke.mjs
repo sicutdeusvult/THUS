@@ -126,6 +126,36 @@ try {
   assert.equal(requests.slice(baseline).filter(u=>/^https?:/.test(u)).length,0,'inspection attempted a network request');
   assert.equal(exceptions.length,0,exceptions.join('\n'));
   console.log('Evidence Explorer: real Chromium offline file inspection, inert Lean source, zero API requests and four viewport widths passed.');
+  stage='loading standalone DEX Lab';
+  await call('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  await call('Page.navigate',{url:origin+'/dex-lab'});
+  await until(()=>evaluate("document.querySelector('#dex-x') !== null"),'standalone DEX Lab');
+  assert.match(await evaluate("document.querySelector('h1').textContent"),/DEX Lab/);
+  assert.equal(requests.filter(u=>u.startsWith(origin+'/api/')).length,0);
+  await evaluate('document.fonts.ready.then(()=>true)');
+  const dexBaseline=requests.length;
+  await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await evaluate("document.querySelector('button[type=submit]').click()");
+  await until(()=>evaluate("!!document.querySelector('[data-dex-value=\"Output units\"]')"),'DEX quote');
+  assert.equal(await evaluate("document.querySelector('[data-dex-value=\"Output units\"]').textContent"),'180');
+  assert.equal(await evaluate("document.querySelector('[data-dex-value=\"Input fee retained\"]').textContent"),'1');
+  await evaluate("Array.from(document.querySelectorAll('button[aria-pressed]')).find(x=>x.textContent==='Proportional redemption').click()");
+  await until(()=>evaluate("!!document.querySelector('#dex-shares')"),'redemption form');
+  await evaluate("document.querySelector('button[type=submit]').click()");
+  await until(()=>evaluate("!!document.querySelector('[data-dex-value=\"Redeem X units\"]')"),'DEX redemption');
+  assert.equal(await evaluate("document.querySelector('[data-dex-value=\"Redeem X units\"]').textContent"),'300');
+  assert.equal(await evaluate("document.querySelector('[data-dex-value=\"Redeem Y units\"]').textContent"),'600');
+  stage='checking DEX Lab responsive layout';
+  for(const width of [320,390,768,1440]){
+    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+    await sleep(100);
+    const layout=await evaluate("({width:innerWidth, scroll:document.documentElement.scrollWidth})");
+    assert.ok(layout.scroll<=layout.width+1,'DEX Lab overflow at '+width+': '+JSON.stringify(layout));
+  }
+  assert.equal(requests.slice(dexBaseline).filter(u=>/^https?:/.test(u)).length,0,'DEX Lab attempted a network request');
+  assert.equal(exceptions.length,0,exceptions.join('\n'));
+  console.log('DEX Lab: real Chromium offline quote, redemption, zero API requests and four viewport widths passed.');
+
 } catch (error) {
   testError = error;
   console.error('Evidence browser smoke failed during '+stage+':',error);

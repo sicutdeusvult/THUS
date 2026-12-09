@@ -748,3 +748,10 @@ fieldset.stack > legend.legend { padding: 0; margin-bottom: 14px; } /* a legend 
 .guard-change summary{cursor:pointer;line-height:1.6}.guard-change summary span{display:block}
 @media(max-width:1100px){.guard-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.guard-program .engine-details{grid-template-columns:minmax(0,1fr)}}
+
+/* Offline DEX Lab: reuse the evidence layout and existing THUS colors. */
+.dex-input-grid,.dex-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dex-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dex-results article{display:flex;flex-direction:column;gap:6px;background:var(--ultra);border:1px solid var(--line);border-radius:var(--r-md);padding:12px;min-width:0}
+.dex-results strong{font-size:clamp(.95rem,2vw,1.3rem);overflow-wrap:anywhere}
+@media(max-width:600px){.dex-input-grid,.dex-results{grid-template-columns:minmax(0,1fr)}}
