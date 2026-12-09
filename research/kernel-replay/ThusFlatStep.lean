@@ -52,19 +52,52 @@ private theorem replaceMemory_ite (mem : Memory) (c : Prop) [Decidable c]
 
 theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
     pushFrame p (m.setMem mem) = (pushFrame p m).map (fun m' => m'.setMem mem) := by
-  -- Normalize both projections before splitting either conditional.
-  simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
-    setFrames_memory, setReg_memory]
-  split
-  · rename_i h
-    rw [ite_eq_left h] <;> rfl
-  · rename_i h
-    rw [ite_eq_right h] <;> rfl
+  -- Change the whole goal by definitional equality, including its
+  -- Decidable instances. Rewriting the frames projection in isolation
+  -- can leave the instance attached to the original proposition.
+  let frame : Frame :=
+    { r6 := m.getReg 6, r7 := m.getReg 7, r8 := m.getReg 8, r9 := m.getReg 9,
+      r10 := m.getReg 10, pc := m.pc }
+  let next := (m.setFrames (frame :: m.frames)).setReg 10
+    (m.getReg 10 + UInt64.ofNat p.stackBump)
+  change
+    (if m.frames.length + 1 ≥ maxCallDepth then
+       (Except.error Fault.callDepthExceeded : Except Fault Machine)
+     else Except.ok (next.setMem mem)) =
+      (if m.frames.length + 1 ≥ maxCallDepth then
+         (Except.error Fault.callDepthExceeded : Except Fault Machine)
+       else Except.ok next).map (fun m' => m'.setMem mem)
+  by_cases h : m.frames.length + 1 ≥ maxCallDepth
+  · simp only [ite_eq_left h, Except.map] <;> rfl
+  · simp only [ite_eq_right h, Except.map] <;> rfl
+
+/-- Keep each call proof separate so kernel checking does not need to
+reduce one large proof containing every instruction branch. The local
+recursion budget applies only to symbolic refinement lemmas, not the
+closed Stake execution witnesses. -/
+set_option maxRecDepth 8192 in
+private theorem directCall_memory (p : Program) (m : Machine) (mem : Memory)
+    (src : Reg) (imm : U32) :
+    Svm.exec p (m.setMem mem) (.call src imm) =
+      replaceMemory mem (Svm.exec p m (.call src imm)) := by
+  simp only [Svm.exec, pc_memory, pushFrame_memory]
+  cases hf : pushFrame p m <;>
+    simp only [Except.map, setPc_memory, advance_memory, replaceMemory_ite] <;> rfl
+
+set_option maxRecDepth 8192 in
+private theorem indirectCall_memory (p : Program) (m : Machine) (mem : Memory)
+    (d src : Reg) (imm : U32) :
+    Svm.exec p (m.setMem mem) (.callx d src imm) =
+      replaceMemory mem (Svm.exec p m (.callx d src imm)) := by
+  simp only [Svm.exec, pushFrame_memory, getReg_memory]
+  cases hf : pushFrame p m <;>
+    simp only [Except.map, getReg_memory, setPc_memory, replaceMemory_ite] <;> rfl
 
 /-- All decoded non-memory instructions are independent of their backing
 memory, including the complete state returned on a syscall dispatch.
 The hypothesis is a classification of the instruction, not a native
 execution assumption. Load/store have separate proved implementations. -/
+set_option maxRecDepth 8192 in
 theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
     (control : touchesMemory i = false) :
     Svm.exec p (m.setMem mem) i = replaceMemory mem (Svm.exec p m i) := by
@@ -89,18 +122,8 @@ theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
   | jmp w c d src off =>
     cases w <;> simp only [Svm.exec, getReg_memory, sx_memory, pc_memory] <;>
       split <;> rfl
-  | call src imm =>
-    simp only [Svm.exec, pc_memory, pushFrame_memory]
-    -- Keep replaceMemory folded while commuting it through the conditionals.
-    -- Unfolding it in this pass would expose an opaque match instead.
-    cases hf : pushFrame p m <;>
-      simp only [Except.map, setPc_memory, advance_memory, replaceMemory_ite] <;>
-      rfl
-  | callx d src imm =>
-    simp only [Svm.exec, pushFrame_memory, getReg_memory]
-    cases hf : pushFrame p m <;>
-      simp only [Except.map, getReg_memory, pc_memory, setPc_memory,
-        replaceMemory_ite] <;> rfl
+  | call src imm => exact directCall_memory p m mem src imm
+  | callx d src imm => exact indirectCall_memory p m mem d src imm
   | exit =>
     simp only [Svm.exec, frames_memory]
     cases m.frames <;> rfl
