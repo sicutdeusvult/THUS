@@ -171,6 +171,17 @@ LEAN
   lake env lean ThusFlatMemoryAudit.lean | tee "$out/flat-memory-axioms.txt"
   python3 "$bundle/audit_stake_kernel.py" "$out/flat-memory-axioms.txt" "$out/flat-memory-audit.json" --stage flat-memory
   cp ThusFlatMemory.lean ThusFlatMemoryAudit.lean "$out/"
+  # Full-state memory-instruction refinement: positive meter, exact
+  # fetch/decode, grow/translate/load/store, unchanged failure state.
+  # This is a partial stepper; unsupported instructions are not skipped.
+  cp "$bundle/ThusFlatAccess.lean" "$bundle/ThusAccessAudit.lean" .
+  bounded_lean ThusFlatAccess "$lib" "$out/ThusFlatAccess.resources.txt" \
+    2>&1 | tee "$out/access-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusFlatAccess \
+    2>&1 | tee "$out/access-leanchecker.txt"
+  lake env lean ThusAccessAudit.lean | tee "$out/access-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/access-axioms.txt" "$out/access-audit.json" --stage access
+  cp ThusFlatAccess.lean ThusAccessAudit.lean "$out/"
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"
