@@ -23,10 +23,23 @@ const dir = await mkdtemp(path.join(tmpdir(), 'thus-evidence-browser-'));
 const chromePath = process.env.CHROME_PATH;
 if (!chromePath) throw new Error('Set CHROME_PATH to an installed Chromium/Chrome executable.');
 const children = [];
-let ws;
+let ws, browserCall, stage = 'starting preview', testError;
+const exited = child => child.exitCode !== null || child.signalCode !== null;
+async function stopChild(child) {
+  // The Linux runner launches Chrome with several descendant processes. A dedicated
+  // process group lets us stop the entire browser, not just its parent wrapper.
+  const signal = name => {
+    if (!child.pid) return;
+    try { process.kill(-child.pid, name); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+  };
+  signal('SIGTERM');
+  if (!exited(child)) await Promise.race([new Promise(resolve=>child.once('exit',resolve)),sleep(3000)]);
+  signal('SIGKILL');
+  if (!exited(child)) await Promise.race([new Promise(resolve=>child.once('exit',resolve)),sleep(3000)]);
+}
 try {
   const start = (command, args) => {
-    const child = spawn(command,args,{stdio:['ignore','ignore','pipe']});
+    const child = spawn(command,args,{stdio:['ignore','ignore','pipe'],detached:true});
     child.stderr.on('data', b=>process.stderr.write(b));
     child.on('error', e=>console.error(e.message));
     children.push(child); return child;
@@ -34,12 +47,18 @@ try {
   start(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4173','--strictPort']);
   const origin = 'http://127.0.0.1:4173';
   await until(async()=> (await fetch(origin+'/evidence')).ok, 'Vite preview');
+  stage='starting Chromium';
   const profile=path.join(dir,'profile');
   start(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank']);
   const port=await until(async()=> (await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0], 'Chromium debugging port');
   const target=await until(async()=> (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page' && x.webSocketDebuggerUrl), 'Chromium page');
+  stage='connecting DevTools';
   ws=new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('DevTools WebSocket connection timed out')),15000);
+    ws.addEventListener('open',()=>{clearTimeout(timer);resolve();},{once:true});
+    ws.addEventListener('error',e=>{clearTimeout(timer);reject(new Error('DevTools WebSocket connection failed: '+(e.message || 'unknown error')));},{once:true});
+  });
   let id=0; const pending=new Map(), requests=[], exceptions=[];
   ws.addEventListener('message', ev=>{
     const msg=JSON.parse(ev.data);
@@ -54,11 +73,13 @@ try {
     const timer=setTimeout(()=>{pending.delete(seq);reject(new Error('CDP timeout: '+method));},15000);
     pending.set(seq,{resolve,reject,timer});ws.send(JSON.stringify({id:seq,method,params}));
   });
+  browserCall=call;
   const evaluate=async expression=>{
     const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-    if(r.exceptionDetails)throw new Error(r.exceptionDetails.text);
+    if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
+  stage='loading standalone Evidence Explorer';
   await call('Page.enable');await call('Runtime.enable');await call('Network.enable');await call('DOM.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await call('Page.navigate',{url:origin+'/evidence'});
@@ -67,13 +88,17 @@ try {
   assert.equal(await evaluate("window.isSecureContext && !!crypto.subtle"),true);
   // No API initialization should be needed to render or inspect a local file.
   assert.equal(requests.filter(u=>u.startsWith(origin+'/api/')).length,0);
+  stage='preparing local receipt';
   const source='theorem trivialTrue : True := trivial\n-- <script>window.injected=true</script>\n';
   const pin=createHash('sha256').update(source).digest('hex');
   const coin={id:'thus-browser',name:'Thus',ticker:'THUS',mode:'mainnet',certificate:source,kernel:{backend:'lean'},lean:{checked:true},chain:{certificate:{sha256:pin}},createdAt:'2026-12-09'};
   const r=makeReceipt(evidenceOf(coin,null),source,{release:'0.7.0',toolchain:'sicutdeusvult/thus-lean:v4.36.0-thus.3',commit:'a'.repeat(40)});
   const fixture=path.join(dir,'evidence.json');
   await writeFile(fixture,JSON.stringify(r));
+  // Wait for initial layout and fonts before taking the offline request baseline.
+  await evaluate('document.fonts.ready.then(()=>true)');
   const baseline=requests.length;
+  stage='inspecting local file offline';
   await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   const document=await call('DOM.getDocument');
   const input=await call('DOM.querySelector',{nodeId:document.root.nodeId,selector:'#evidence-file'});
@@ -81,11 +106,13 @@ try {
   await until(()=>evaluate("!document.querySelector('button[type=submit]').disabled"),'file selected');
   await evaluate("document.querySelector('button[type=submit]').click()");
   await until(()=>evaluate("!!document.querySelector('[aria-label=\"Local verification result\"]')"),'local receipt result');
+  stage='checking receipt findings and inert source';
   const body=await evaluate('document.body.innerText');
   assert.match(body,/Matches file digest/);assert.match(body,/Not run locally/);assert.match(body,/Historical claim/);assert.match(body,/Unsigned/);
   assert.equal(await evaluate("document.querySelector('.local-certificate').textContent"),source);
   assert.equal(await evaluate("document.querySelector('.local-certificate script') === null && !window.injected"),true);
   await evaluate("document.querySelectorAll('.local-details').forEach(x=>x.open=true)");
+  stage='checking responsive layouts';
   for(const width of [320,390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     await sleep(100);
@@ -95,8 +122,22 @@ try {
   assert.equal(requests.slice(baseline).filter(u=>/^https?:/.test(u)).length,0,'inspection attempted a network request');
   assert.equal(exceptions.length,0,exceptions.join('\n'));
   console.log('Evidence Explorer: real Chromium offline file inspection, inert Lean source, zero API requests and four viewport widths passed.');
+} catch (error) {
+  testError = error;
+  console.error('Evidence browser smoke failed during '+stage+':',error);
+  throw error;
 } finally {
-  ws?.close();
-  for(const child of children){if(child.exitCode===null){child.kill('SIGTERM');await Promise.race([new Promise(resolve=>child.once('exit',resolve)),sleep(2000)]);if(child.exitCode===null)child.kill('SIGKILL');}}
-  await rm(dir,{recursive:true,force:true});
+  try {
+    // Ask Chromium to close normally first. It may close the socket before
+    // acknowledging Browser.close, so bound the request and then reap the group.
+    if (browserCall && ws?.readyState === WebSocket.OPEN) {
+      await Promise.race([browserCall('Browser.close').catch(()=>{}),sleep(1500)]);
+    }
+    ws?.close();
+    await Promise.all(children.map(stopChild));
+    await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  } catch (cleanupError) {
+    console.error('Evidence browser cleanup failed:',cleanupError);
+    if (!testError) throw cleanupError;
+  }
 }
