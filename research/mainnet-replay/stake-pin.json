@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "source": {
+    "repo": "https://github.com/kaylum54/lean-stake-model",
+    "commit": "4516bd81ead4d65c6b9053912b02fe7b95b83ac7",
+    "path": "CONTRACT.md"
+  },
+  "genesisHash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "program": "Stake11111111111111111111111111111111111111",
+  "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+  "minContextSlot": 478972514,
+  "deploymentSlot": "443232000",
+  "authority": null,
+  "bytes": 212056,
+  "sha256": "3d2d39c596ce8be2d47816b4ee5db9fc759d80fde54b08c930ad0b6daed64c2c"
+}
