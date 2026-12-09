@@ -18,6 +18,7 @@ FLAT_MEMORY_NAMES={'ThusCompact.FlatMemory.translate_refines','ThusCompact.FlatM
 ACCESS_NAMES={'ThusCompact.FlatMemory.grow_preserves_flat','ThusCompact.FlatMemory.grow_refines','ThusCompact.execLoad_refines','ThusCompact.execStore_refines','ThusCompact.withCu_refines','ThusCompact.stepLoad_refines','ThusCompact.stepStore_refines','ThusCompact.stepAccess_sound','ThusCompact.compact_roundtrip','ThusCompact.readonly_fault','ThusCompact.unsupported_is_none'}
 STEP_NAMES={'ThusCompact.pushFrame_memory','ThusCompact.control_memory','ThusCompact.execControl_refines','ThusCompact.execFlat_refines','ThusCompact.flatWithCu_refines','ThusCompact.stepFlat_refines','ThusCompact.mixed_witness','ThusCompact.dispatch_witness','ThusCompact.branch_witness','ThusCompact.runFlatFuel_refines','ThusCompact.flatNoSyscalls_refines','ThusCompact.runner_mixed_witness','ThusCompact.runner_host_witness','ThusCompact.runner_host_failure_witness'}
 HOST_NAMES={'ThusCompact.Buffer.ofBytes_refines','ThusCompact.Buffer.repack_refines','ThusCompact.FlatMemory.repack_refines','ThusCompact.FlatVmState.repack_refines','ThusCompact.referenceHost_refines','ThusCompact.runReferenceHost_refines','ThusCompact.flatInitialMemory_refines','ThusCompact.initFlat_refines','ThusCompact.runInitializedFlat_refines','ThusStakeKernel.bpfExecuteFlat_refines','ThusStakeKernel.executeLinkedFlat_refines','ThusStakeKernel.witnessFlat_refines'}
+FLAT_SLICE_NAMES={'ThusCompact.finishFlat_slice_eq','ThusCompact.resumeFlat_checked','ThusCompact.doneFlat_checked','ThusCompact.flatChain_sound','ThusCompact.flatChain_reference','ThusStakeKernel.flatSlice_refines','ThusStakeKernel.linked_flat_entry_checkpoint'}
 def audit(text, names=NAMES):
     found={}
     for line in text.splitlines():
@@ -38,13 +39,14 @@ def audit(text, names=NAMES):
                      'Four isolated native-selected memory-operation witnesses and exact word checks; no complete state chain or reachability proof.' if names==MEMORY_WITNESS_NAMES else
                      'Complete-state refinement of supported load/store VM steps, using reference input growth; no complete VM or Stake trace proof.' if names==ACCESS_NAMES else
                      'Compact instruction and conditional bounded-runner refinement with synthetic witnesses; actual host syscall correspondence and full Stake traces remain unproved.' if names==STEP_NAMES else
+                     'Compact segment composition and projected linked three-instruction checkpoint only; no complete Stake trace proved.' if names==FLAT_SLICE_NAMES else
                      'Exact conservative reference-host adapter and complete BPF instruction/witness equivalence; closed kernel outcomes and efficient compact syscall implementation remain unproved.'),
             'universalRuntimeEquivalence':False,'historicalTransactionProof':False,
             'kernelLoaderProof':False}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('log',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--stage',choices=('full','slice','entry','prefix','memory','memory-witness','flat-memory','access','step','host'),default='full')
-    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES,'memory':MEMORY_NAMES,'memory-witness':MEMORY_WITNESS_NAMES,'flat-memory':FLAT_MEMORY_NAMES,'access':ACCESS_NAMES,'step':STEP_NAMES,'host':HOST_NAMES}[a.stage]
+    p.add_argument('--stage',choices=('full','slice','entry','prefix','memory','memory-witness','flat-memory','access','step','host','flat-slice'),default='full')
+    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES,'memory':MEMORY_NAMES,'memory-witness':MEMORY_WITNESS_NAMES,'flat-memory':FLAT_MEMORY_NAMES,'access':ACCESS_NAMES,'step':STEP_NAMES,'host':HOST_NAMES,'flat-slice':FLAT_SLICE_NAMES}[a.stage]
     result=audit(a.log.read_text(),names)
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
     print(f'Stake kernel audit ({a.stage}): {len(names)} named theorem targets passed.')

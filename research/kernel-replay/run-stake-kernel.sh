@@ -206,6 +206,12 @@ LEAN
   done
   lake env lean ThusHostAudit.lean | tee "$out/host-axioms.txt"
   python3 "$bundle/audit_stake_kernel.py" "$out/host-axioms.txt" "$out/host-audit.json" --stage host
+  cp "$bundle/ThusFlatSlice.lean" "$bundle/ThusFlatEntryCheckpoint.lean" .
+  bounded_lean ThusFlatSlice "$lib" "$out/ThusFlatSlice.resources.txt" \
+    2>&1 | tee "$out/flat-slice-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusFlatSlice \
+    2>&1 | tee "$out/flat-slice-replay.txt"
+  cp ThusFlatSlice.lean ThusFlatEntryCheckpoint.lean "$out/"
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"
@@ -252,6 +258,23 @@ LEAN
           lake env lean ThusPrefixAudit.lean | tee "$out/prefix-axioms.txt"
           python3 "$bundle/audit_stake_kernel.py" "$out/prefix-axioms.txt" "$out/prefix-audit.json" --stage prefix
           cp ThusStakeEntryPrefix.lean ThusCheckpointChain.lean ThusPrefixAudit.lean ThusEntryAudit.lean "$out/"
+          bounded_lean ThusFlatEntryCheckpoint "$lib" "$out/ThusFlatEntryCheckpoint.resources.txt" \
+            2>&1 | tee "$out/flat-entry-checkpoint-build.txt"
+          timeout --kill-after=15s 600s lake env leanchecker ThusFlatEntryCheckpoint \
+            2>&1 | tee "$out/flat-entry-checkpoint-replay.txt"
+          cat > ThusFlatSliceAudit.lean <<'LEAN'
+import ThusFlatEntryCheckpoint
+#print axioms ThusCompact.finishFlat_slice_eq
+#print axioms ThusCompact.resumeFlat_checked
+#print axioms ThusCompact.doneFlat_checked
+#print axioms ThusCompact.flatChain_sound
+#print axioms ThusCompact.flatChain_reference
+#print axioms ThusStakeKernel.flatSlice_refines
+#print axioms ThusStakeKernel.linked_flat_entry_checkpoint
+LEAN
+          lake env lean ThusFlatSliceAudit.lean | tee "$out/flat-slice-axioms.txt"
+          python3 "$bundle/audit_stake_kernel.py" "$out/flat-slice-axioms.txt" "$out/flat-slice-audit.json" --stage flat-slice
+          cp ThusFlatSliceAudit.lean "$out/"
           echo 'First three linked Stake instruction transitions proved; remaining execution still requires proof.' | tee -a "$out/proof-status.txt"
         fi
       else
