@@ -137,6 +137,26 @@ LEAN
   cp ThusCompactBuffer.lean ThusMemoryAudit.lean ThusMemoryWitnessAudit.lean "$out/"
   cp "$bundle/gen_memory_witness.py" "$out/"
   echo 'Compact buffer refinements and four isolated memory operation certificates passed; full trace proof remains mandatory.'
+  # Compact flat-region translation and memory correspondence are separate
+  # from reachability, input growth, syscalls and the full proof gate.
+  cp "$bundle/ThusFlatMemory.lean" .
+  (ulimit -v 10485760; timeout --kill-after=15s 600s lake env lean \
+    -o "$lib/ThusFlatMemory.olean" ThusFlatMemory.lean) \
+    2>&1 | tee "$out/flat-memory-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusFlatMemory \
+    2>&1 | tee "$out/flat-memory-leanchecker.txt"
+  cat > ThusFlatMemoryAudit.lean <<'LEAN'
+import ThusFlatMemory
+#print axioms ThusCompact.FlatMemory.translate_refines
+#print axioms ThusCompact.FlatMemory.load_refines
+#print axioms ThusCompact.FlatMemory.store_refines
+#print axioms ThusCompact.FlatMemory.flat_boundaries
+#print axioms ThusCompact.FlatMemory.input_boundaries
+#print axioms ThusCompact.FlatMemory.compact_stack_store
+LEAN
+  lake env lean ThusFlatMemoryAudit.lean | tee "$out/flat-memory-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/flat-memory-axioms.txt" "$out/flat-memory-audit.json" --stage flat-memory
+  cp ThusFlatMemory.lean ThusFlatMemoryAudit.lean "$out/"
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"
