@@ -1,3 +1,4 @@
+import Svm.Spec.Runtime.Executor
 import ThusFlatHost
 
 /-! Connect the bounded compact VM to the actual reference BPF instruction
