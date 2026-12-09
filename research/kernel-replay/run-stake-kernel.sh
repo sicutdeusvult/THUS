@@ -88,9 +88,16 @@ LEAN
   python3 "$bundle/audit_stake_kernel.py" "$out/memory-axioms.txt" "$out/memory-audit.json" --stage memory
   python3 "$bundle/gen_memory_witness.py" "$out" "$svm"
   cp "$out/ThusStakeMemoryWitnesses.lean" "$out/ThusCheckMemoryTerms.lean" .
-  (ulimit -v 10485760; /usr/bin/time -v -o "$out/ThusStakeMemoryWitnesses.resources.txt" \
-    timeout --kill-after=15s 600s lake env lean \
-    -o "$lib/ThusStakeMemoryWitnesses.olean" ThusStakeMemoryWitnesses.lean) \
+  # Run Lake's environment setup outside the proof process's address-space
+  # limit. The actual Lean compiler retains exactly the same resource caps.
+  # A single Lean worker avoids extra thread stacks under that limit.
+  echo 'Building isolated memory witnesses (one Lean worker; 10 GiB VM cap).'
+  lake env bash -c '
+    set -euo pipefail
+    ulimit -v 10485760
+    exec /usr/bin/time -v -o "$1" timeout --kill-after=15s 600s \
+      lean --threads=1 -o "$2" ThusStakeMemoryWitnesses.lean
+  ' bash "$out/ThusStakeMemoryWitnesses.resources.txt" "$lib/ThusStakeMemoryWitnesses.olean" \
     2>&1 | tee "$out/memory-witness-build.txt"
   timeout --kill-after=15s 600s lake env leanchecker ThusStakeMemoryWitnesses
   cat > ThusMemoryWitnessAudit.lean <<'LEAN'
