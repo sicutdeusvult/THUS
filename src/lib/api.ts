@@ -1,4 +1,4 @@
-import type { Candles, Check, Coin, CoinState, Config, FeesView, Holders, LaunchStatus, Markets, Nightly, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Programs, Proofs, Quote, Sent, Side, Source, Trades, WalletView, Relist, EngineStatus, Evidence, PriceStatus } from './types'
+import type { Candles, Check, Coin, CoinState, Config, FeesView, Holders, LaunchStatus, Markets, Nightly, OnChain, PreparedClaim, PreparedGraduation, PreparedLaunch, PreparedTrade, Programs, Proofs, Quote, Sent, Side, Source, Trades, WalletView, Relist, EngineStatus, Evidence, PriceStatus, GuardStatus } from './types'
 
 /** An answer the server gave in words. `check` is there when a launch was refused for not being stated well; `signature` when a
  *  transaction was sent and the chain did not say in time what became of it. */
@@ -25,6 +25,7 @@ export interface TradeBody { coin: string; side: 'buy' | 'sell'; amount: string;
 export const api = {
   config: () => call<Config>('/api/config'),
   engine: () => call<EngineStatus>('/api/engine/status'),
+  guard: () => call<GuardStatus>('/api/guard'),
   price: () => call<PriceStatus>('/api/prices/sol'),
   evidence: (key: string) => call<Evidence>(`/api/engine/inspect/${encodeURIComponent(key)}`),
   check: (body: LaunchBody) => post<Check>('/api/check', body),

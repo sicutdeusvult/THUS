@@ -162,3 +162,23 @@ export interface Source { file: string; text: string; sha256: string; checked: b
 export interface PriceStatus { enabled: boolean; state: 'off' | 'available' | 'cached' | 'refreshing' | 'unavailable'; price: Usd | null; maxAgeSeconds: number; providers: { host: string; failures: number; lastError: string | null; lastSuccess: string | null; retryAt: string | null }[] }
 export interface EngineStatus { schema: number; mode: Mode; at: string; kernel: KernelStatus; proofs: Config['proofs']; chain: { ready: boolean; programs: WatchNotice['state']; tape: { enabled: boolean; historyErrors: number; holderErrors: number; coins: number; trades: number; running: boolean; lastPass: string | null } } | null; usd: PriceStatus; foundation: { repository: string; commit: string; toolchain: string; integration: string } }
 export interface Evidence { schema: number; generatedAt: string; scope: string; coin: { id: string; name: string; ticker: string; mode: Mode; sample: boolean; mint: string | null; pool: string | null; graduatedPool: string | null; signature: string | null; slot: number | null; createdAt: string }; proof: { state: 'certificate-reported-checked' | 'launch-model-checked' | 'not-checked'; kernel: string | null; kernelSha256: string | null; axioms: string[] | null }; certificate: { sha256: string | null; recordedSha256: string | null; state: 'missing' | 'not-pinned' | 'matches-record' | 'differs-from-record'; path: string }; chain: { state: 'not-on-chain' | 'unavailable' | 'matches' | 'differs'; at: string | null; rows: ChainRow[] } }
+
+export type GuardFreshness = 'fresh' | 'stale' | 'unavailable' | 'disabled'
+export interface GuardProgramObservation {
+  program: string; contextSlot: number; loader: string; programData: string | null; deploymentSlot: number | null
+  authority: string | null; exec: string; bytes: number; rawSha256: string; rawBytes: number; observedAt: string
+}
+export interface GuardMintObservation {
+  mint: string; contextSlot: number; owner: string; supply: string; decimals: number
+  mintAuthority: string | null; freezeAuthority: string | null; observedAt: string
+}
+export interface GuardStatus {
+  schema: 1; enabled: boolean; cluster: string; commitment: 'finalized'; scanning: boolean; checkedAt: string | null
+  everyMinutes: number; maxAgeSeconds: number; scope: string
+  coverage: { registeredMints: number; monitoredMints: number; omittedMints: number }
+  programs: { id: string; name: string; program: string; state: GuardFreshness; last: GuardProgramObservation | null; problem: string | null
+    codeMatch: 'matches-pinned' | 'differs-from-pinned' | 'unknown'; codeAuthority: 'no-upgrade-authority' | 'upgrade-authority-present' | 'unknown'; pinnedExec: string; pinnedBytes: number }[]
+  mints: { id: string; name: string; ticker: string; mint: string; wantSupply: string | null; state: GuardFreshness; last: GuardMintObservation | null; problem: string | null; configuration: 'matches' | 'differs' | 'unknown' }[]
+  changes: { kind: 'program' | 'mint'; address: string; at: string; contextSlot: number; fields: { field: string; before: string | number | null; after: string | number | null }[] }[]
+  pinned?: { repo: string; commit: string }
+}
