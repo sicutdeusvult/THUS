@@ -16,6 +16,7 @@ MEMORY_NAMES={'ThusCompact.Buffer.flatten_size','ThusCompact.Buffer.size_refines
 MEMORY_WITNESS_NAMES={'ThusStakeMemory.unsigned_load_word','ThusStakeMemory.unsigned_load_compact','ThusStakeMemory.unsigned_load_reference','ThusStakeMemory.unsigned_store_word','ThusStakeMemory.unsigned_store_compact','ThusStakeMemory.unsigned_store_reference','ThusStakeMemory.authorized_load_word','ThusStakeMemory.authorized_load_compact','ThusStakeMemory.authorized_load_reference','ThusStakeMemory.authorized_store_word','ThusStakeMemory.authorized_store_compact','ThusStakeMemory.authorized_store_reference'}
 FLAT_MEMORY_NAMES={'ThusCompact.FlatMemory.translate_refines','ThusCompact.FlatMemory.load_refines','ThusCompact.FlatMemory.store_refines','ThusCompact.FlatMemory.flat_boundaries','ThusCompact.FlatMemory.input_boundaries','ThusCompact.FlatMemory.compact_stack_store'}
 ACCESS_NAMES={'ThusCompact.FlatMemory.grow_preserves_flat','ThusCompact.FlatMemory.grow_refines','ThusCompact.execLoad_refines','ThusCompact.execStore_refines','ThusCompact.withCu_refines','ThusCompact.stepLoad_refines','ThusCompact.stepStore_refines','ThusCompact.stepAccess_sound','ThusCompact.compact_roundtrip','ThusCompact.readonly_fault','ThusCompact.unsupported_is_none'}
+STEP_NAMES={'ThusCompact.pushFrame_memory','ThusCompact.control_memory','ThusCompact.execControl_refines','ThusCompact.execFlat_refines','ThusCompact.flatWithCu_refines','ThusCompact.stepFlat_refines','ThusCompact.mixed_witness','ThusCompact.dispatch_witness','ThusCompact.branch_witness'}
 def audit(text, names=NAMES):
     found={}
     for line in text.splitlines():
@@ -34,13 +35,14 @@ def audit(text, names=NAMES):
                      'Generic compact memory refinements and large synthetic buffer example; no full VM equivalence.' if names==MEMORY_NAMES else
                      'Compact flat-region translation and load/store correspondence, reference input regions retained; no growth or complete VM proof.' if names==FLAT_MEMORY_NAMES else
                      'Four isolated native-selected memory-operation witnesses and exact word checks; no complete state chain or reachability proof.' if names==MEMORY_WITNESS_NAMES else
-                     'Complete-state refinement of supported load/store VM steps, using reference input growth; no complete VM or Stake trace proof.'),
+                     'Complete-state refinement of supported load/store VM steps, using reference input growth; no complete VM or Stake trace proof.' if names==ACCESS_NAMES else
+                     'Compact single-instruction dispatch refinement and synthetic witnesses; host syscall execution and full Stake traces remain unproved.'),
             'universalRuntimeEquivalence':False,'historicalTransactionProof':False,
             'kernelLoaderProof':False}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('log',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--stage',choices=('full','slice','entry','prefix','memory','memory-witness','flat-memory','access'),default='full')
-    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES,'memory':MEMORY_NAMES,'memory-witness':MEMORY_WITNESS_NAMES,'flat-memory':FLAT_MEMORY_NAMES,'access':ACCESS_NAMES}[a.stage]
+    p.add_argument('--stage',choices=('full','slice','entry','prefix','memory','memory-witness','flat-memory','access','step'),default='full')
+    a=p.parse_args();names={'full':NAMES,'slice':SLICE_NAMES,'entry':ENTRY_NAMES,'prefix':PREFIX_NAMES,'memory':MEMORY_NAMES,'memory-witness':MEMORY_WITNESS_NAMES,'flat-memory':FLAT_MEMORY_NAMES,'access':ACCESS_NAMES,'step':STEP_NAMES}[a.stage]
     result=audit(a.log.read_text(),names)
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
     print(f'Stake kernel audit ({a.stage}): {len(names)} named theorem targets passed.')

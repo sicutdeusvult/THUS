@@ -1,0 +1,258 @@
+import ThusFlatAccess
+
+/-! Compact instruction dispatch. Reuse the pinned reference register and
+control-flow semantics on a memoryless shadow for non-memory instructions.
+Prove that reinstating the entire compact memory projection gives exactly
+the reference result, including syscall dispatch, exit, faults, frames and
+meter. Memory accesses use the already proved compact access module.
+This is a candidate for a single-step refinement, not a syscall handler,
+full instruction trace, or change to Lean's trusted kernel. -/
+namespace ThusCompact
+open Svm
+
+def touchesMemory : Instr → Bool
+  | .load .. | .store .. => true
+  | _ => false
+
+def replaceMemory (mem : Memory) : ExecResult → ExecResult
+  | .next m => .next (m.setMem mem)
+  | .syscall k m => .syscall k (m.setMem mem)
+  | .exit m => .exit (m.setMem mem)
+  | .fault f => .fault f
+
+private theorem getReg_memory (m : Machine) (mem : Memory) (r : Reg) :
+    (m.setMem mem).getReg r = m.getReg r := rfl
+private theorem pc_memory (m : Machine) (mem : Memory) :
+    (m.setMem mem).pc = m.pc := rfl
+private theorem frames_memory (m : Machine) (mem : Memory) :
+    (m.setMem mem).frames = m.frames := rfl
+private theorem sx_memory (m : Machine) (mem : Memory) (o : Operand) :
+    o.sx (m.setMem mem) = o.sx m := by cases o <;> rfl
+private theorem zx_memory (m : Machine) (mem : Memory) (o : Operand) :
+    o.zx (m.setMem mem) = o.zx m := by cases o <;> rfl
+private theorem setReg_memory (m : Machine) (mem : Memory) (r : Reg) (v : U64) :
+    (m.setMem mem).setReg r v = (m.setReg r v).setMem mem := rfl
+private theorem setPc_memory (m : Machine) (mem : Memory) (pc : Nat) :
+    (m.setMem mem).setPc pc = (m.setPc pc).setMem mem := rfl
+private theorem advance_memory (m : Machine) (mem : Memory) (n : Nat) :
+    (m.setMem mem).advance n = (m.advance n).setMem mem := rfl
+private theorem setFrames_memory (m : Machine) (mem : Memory) (frames : List Frame) :
+    (m.setMem mem).setFrames frames = (m.setFrames frames).setMem mem := rfl
+
+theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
+    pushFrame p (m.setMem mem) = (pushFrame p m).map (fun m' => m'.setMem mem) := by
+  simp only [pushFrame, frames_memory, getReg_memory, pc_memory,
+    setFrames_memory, setReg_memory]
+  split <;> rfl
+
+/-- All decoded non-memory instructions are independent of their backing
+memory, including the complete state returned on a syscall dispatch.
+The hypothesis is a classification of the instruction, not a native
+execution assumption. Load/store have separate proved implementations. -/
+theorem control_memory (p : Program) (m : Machine) (mem : Memory) (i : Instr)
+    (control : touchesMemory i = false) :
+    Svm.exec p (m.setMem mem) i = replaceMemory mem (Svm.exec p m i) := by
+  cases i with
+  | alu w op d src =>
+    simp only [Svm.exec, getReg_memory, sx_memory]
+    cases aluEval p.version w op src.isImm (m.getReg d) (src.sx m) <;> rfl
+  | neg w d => rfl
+  | pqr w op d src =>
+    simp only [Svm.exec, getReg_memory, sx_memory, zx_memory]
+    cases pqrEval w op (m.getReg d) (src.sx m) (src.zx m) <;> rfl
+  | hor64 d imm => rfl
+  | lddw d lo =>
+    simp only [Svm.exec, pc_memory]
+    cases p.text[m.pc+1]? <;> rfl
+  | endian big d bits =>
+    simp only [Svm.exec, getReg_memory]
+    cases endianEval big bits (m.getReg d) <;> rfl
+  | load sz d src off => cases control
+  | store sz d off src => cases control
+  | ja off => rfl
+  | jmp w c d src off =>
+    cases w <;> simp only [Svm.exec, getReg_memory, sx_memory, pc_memory] <;>
+      split <;> rfl
+  | call src imm =>
+    simp only [Svm.exec, pc_memory, pushFrame_memory]
+    cases hf : pushFrame p m <;>
+      simp only [Except.map] <;>
+      repeat' first | rfl | (split <;> simp_all [replaceMemory, setPc_memory, advance_memory])
+  | callx d src imm =>
+    simp only [Svm.exec, pushFrame_memory, getReg_memory]
+    cases hf : pushFrame p m <;>
+      simp only [Except.map] <;>
+      repeat' first | rfl | (split <;> simp_all [replaceMemory, getReg_memory, setPc_memory])
+  | exit =>
+    simp only [Svm.exec, frames_memory]
+    cases m.frames <;> rfl
+
+inductive FlatExec where
+  | next (m : FlatMachine)
+  | syscall (key : U32) (m : FlatMachine)
+  | exit (m : FlatMachine)
+  | fault (f : Fault)
+
+def FlatExec.toRef : FlatExec → ExecResult
+  | .next m => .next m.toMachine
+  | .syscall k m => .syscall k m.toMachine
+  | .exit m => .exit m.toMachine
+  | .fault f => .fault f
+
+def FlatExec.fromAccess : AccessResult → FlatExec
+  | .next m => .next m
+  | .fault f => .fault f
+
+private theorem fromAccess_refines (r : AccessResult) :
+    (FlatExec.fromAccess r).toRef = r.toRef := by cases r <;> rfl
+
+private def restore (mem : FlatMemory) (m : Machine) : FlatMachine :=
+  { reg := m.reg, pc := m.pc, frames := m.frames, mem }
+
+def FlatExec.fromControl (mem : FlatMemory) : ExecResult → FlatExec
+  | .next m => .next (restore mem m)
+  | .syscall k m => .syscall k (restore mem m)
+  | .exit m => .exit (restore mem m)
+  | .fault f => .fault f
+
+private theorem fromControl_refines (mem : FlatMemory) (r : ExecResult) :
+    (FlatExec.fromControl mem r).toRef = replaceMemory mem.toMemory r := by
+  cases r <;> rfl
+
+def execControl (p : Program) (m : FlatMachine) (i : Instr) : FlatExec :=
+  FlatExec.fromControl m.mem (Svm.exec p (m.toMachine.setMem Memory.empty) i)
+
+theorem execControl_refines (p : Program) (m : FlatMachine) (i : Instr)
+    (control : touchesMemory i = false) :
+    (execControl p m i).toRef = Svm.exec p m.toMachine i := by
+  rw [execControl, fromControl_refines, ← control_memory p
+    (m.toMachine.setMem Memory.empty) m.mem.toMemory i control]
+  rfl
+
+def execFlat (p : Program) (m : FlatMachine) : Instr → FlatExec
+  | .load sz d src off => FlatExec.fromAccess (execLoad p m sz d src off)
+  | .store sz d off src => FlatExec.fromAccess (execStore p m sz d off src)
+  | i => execControl p m i
+
+theorem execFlat_refines (p : Program) (m : FlatMachine) (i : Instr) :
+    (execFlat p m i).toRef = Svm.exec p m.toMachine i := by
+  cases i <;> simp only [execFlat, fromAccess_refines]
+  all_goals first
+    | exact execLoad_refines p m _ _ _ _
+    | exact execStore_refines p m _ _ _ _
+    | exact execControl_refines p m _ rfl
+
+inductive FlatStep where
+  | next (s : FlatVmState)
+  | syscall (key : U32) (s : FlatVmState)
+  | exit (s : FlatVmState)
+  | fault (f : Fault) (s : FlatVmState)
+
+def FlatStep.toRef : FlatStep → StepResult
+  | .next s => .next s.toRef
+  | .syscall k s => .syscall k s.toRef
+  | .exit s => .exit s.toRef
+  | .fault f s => .fault f s.toRef
+
+def FlatExec.withCu (r : FlatExec) (before : FlatMachine) (cu : Nat) : FlatStep :=
+  match r with
+  | .next m => .next ⟨m, cu⟩
+  | .syscall k m => .syscall k ⟨m, cu⟩
+  | .exit m => .exit ⟨m, cu⟩
+  | .fault f => .fault f ⟨before, cu⟩
+
+theorem flatWithCu_refines (r : FlatExec) (before : FlatMachine) (cu : Nat) :
+    (r.withCu before cu).toRef = r.toRef.withCu before.toMachine cu := by
+  cases r <;> rfl
+
+/-- Total instruction dispatch. A host call is returned as a syscall
+boundary; this function never substitutes a host result. -/
+def stepFlat (p : Program) (s : FlatVmState) : FlatStep :=
+  match s.cu with
+  | 0 => .fault .exceededMaxInstructions s
+  | cu+1 =>
+    match p.text[s.machine.pc]? with
+    | none => .fault .executionOverrun { s with cu }
+    | some w =>
+      match decode p.version (RawInstr.ofWord w) with
+      | none => .fault .unsupportedInstruction { s with cu }
+      | some i => (execFlat p s.machine i).withCu s.machine cu
+
+/-- Correspondence for every reference instruction step, including
+exhausted meter, overrun, invalid decode, exit and syscall dispatch. -/
+theorem stepFlat_refines (p : Program) (s : FlatVmState) :
+    (stepFlat p s).toRef = Svm.step p s.toRef := by
+  have meter : s.toRef.cu = s.cu := rfl
+  have pc : s.toRef.pc = s.machine.pc := rfl
+  have machine : s.toRef.toMachine = s.machine.toMachine := rfl
+  have projectedPc : s.machine.toMachine.pc = s.machine.pc := rfl
+  cases hc : s.cu with
+  | zero =>
+    simp only [stepFlat, Svm.step, meter, hc, FlatStep.toRef]
+  | succ cu =>
+    cases hw : p.text[s.machine.pc]? with
+    | none =>
+      simp only [stepFlat, Svm.step, meter, pc, machine, projectedPc, hc, hw,
+        FlatStep.toRef, FlatVmState.toRef]
+    | some w =>
+      cases hd : decode p.version (RawInstr.ofWord w) with
+      | none =>
+        simp only [stepFlat, Svm.step, meter, pc, machine, projectedPc, hc, hw, hd,
+          FlatStep.toRef, FlatVmState.toRef]
+      | some i =>
+        simp only [stepFlat, Svm.step, meter, pc, machine, projectedPc, hc, hw, hd,
+          flatWithCu_refines, execFlat_refines]
+
+/-- Five-instruction example using the same full-size compact stack
+as the access module. It exercises arithmetic, store/load and exit. -/
+def mixedProgram : Program :=
+  { accessProgram with
+    text := #[0x00000028000000b7, 0x0000000200000007,
+              0x00000000fff80a7b, 0x00000000fff8a079, 0x95] }
+
+def mixedWitness : Bool :=
+  let initial := { accessState 0x200001000 with cu := 5 }
+  match stepFlat mixedProgram initial with
+  | .next a =>
+    match stepFlat mixedProgram a with
+    | .next b =>
+      match stepFlat mixedProgram b with
+      | .next c =>
+        match stepFlat mixedProgram c with
+        | .next d =>
+          match stepFlat mixedProgram d with
+          | .exit e =>
+            e.machine.getReg 0 == 42 && e.machine.pc == 4 && e.cu == 0 &&
+            e.machine.mem.stack.size == 262144 &&
+            e.machine.mem.stack.loadLE 4088 8 == 42
+          | _ => false
+        | _ => false
+      | _ => false
+    | _ => false
+  | _ => false
+
+def dispatchWitness : Bool :=
+  let p := { accessProgram with text := #[0x0000000700000085],
+             isSyscall := fun k => k == 7 }
+  match stepFlat p (accessState 0x200001000) with
+  | .syscall k s => k == 7 && s.cu == 1 && s.machine.pc == 1 &&
+      s.machine.mem.stack.size == 262144
+  | _ => false
+
+def branchWitness : Bool :=
+  let p := { accessProgram with text := #[0x0000000000010005, 0x95, 0x95] }
+  match stepFlat p (accessState 0x200001000) with
+  | .next a =>
+    match stepFlat p a with
+    | .exit b => b.machine.pc == 2 && b.cu == 0
+    | _ => false
+  | _ => false
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem mixed_witness : mixedWitness = true := by decide +kernel
+
+theorem dispatch_witness : dispatchWitness = true := by decide +kernel
+theorem branch_witness : branchWitness = true := by decide +kernel
+
+end ThusCompact

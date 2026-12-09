@@ -182,6 +182,16 @@ LEAN
   lake env lean ThusAccessAudit.lean | tee "$out/access-axioms.txt"
   python3 "$bundle/audit_stake_kernel.py" "$out/access-axioms.txt" "$out/access-audit.json" --stage access
   cp ThusFlatAccess.lean ThusAccessAudit.lean "$out/"
+  # Full compact instruction dispatch refinement. Host-call execution
+  # and full trace certificates remain separate proof obligations.
+  cp "$bundle/ThusFlatStep.lean" "$bundle/ThusStepAudit.lean" .
+  bounded_lean ThusFlatStep "$lib" "$out/ThusFlatStep.resources.txt" \
+    2>&1 | tee "$out/step-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusFlatStep \
+    2>&1 | tee "$out/step-leanchecker.txt"
+  lake env lean ThusStepAudit.lean | tee "$out/step-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/step-axioms.txt" "$out/step-audit.json" --stage step
+  cp ThusFlatStep.lean ThusStepAudit.lean "$out/"
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"

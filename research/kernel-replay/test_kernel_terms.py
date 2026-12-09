@@ -2,7 +2,7 @@ import unittest
 import re
 from pathlib import Path
 from gen_kernel_terms import balanced, byte_terms, word_terms
-from audit_stake_kernel import audit, NAMES, SLICE_NAMES, ENTRY_NAMES, PREFIX_NAMES, MEMORY_NAMES, MEMORY_WITNESS_NAMES, FLAT_MEMORY_NAMES, ACCESS_NAMES
+from audit_stake_kernel import audit, NAMES, SLICE_NAMES, ENTRY_NAMES, PREFIX_NAMES, MEMORY_NAMES, MEMORY_WITNESS_NAMES, FLAT_MEMORY_NAMES, ACCESS_NAMES, STEP_NAMES
 
 class KernelLinkTests(unittest.TestCase):
     def test_literal_generation(self):
@@ -38,7 +38,7 @@ class KernelLinkTests(unittest.TestCase):
         self.assertEqual(required-set(names),set(),'missing driver inputs in capture manifest')
 
     def test_partial_audits_cannot_satisfy_full_gate(self):
-        for names in (SLICE_NAMES,ENTRY_NAMES,PREFIX_NAMES,MEMORY_NAMES,MEMORY_WITNESS_NAMES,FLAT_MEMORY_NAMES,ACCESS_NAMES):
+        for names in (SLICE_NAMES,ENTRY_NAMES,PREFIX_NAMES,MEMORY_NAMES,MEMORY_WITNESS_NAMES,FLAT_MEMORY_NAMES,ACCESS_NAMES,STEP_NAMES):
             log='\n'.join(f"'{n}' does not depend on any axioms" for n in sorted(names))
             self.assertEqual(audit(log,names)['targets'],len(names))
             with self.assertRaises(ValueError):
