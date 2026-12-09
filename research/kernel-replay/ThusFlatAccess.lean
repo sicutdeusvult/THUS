@@ -18,8 +18,21 @@ theorem grow_preserves_flat (cfg : MemCfg) (m : Memory) (addr : U64) (n : Nat) :
     (m.growForWrite cfg addr n).rodata = m.rodata ∧
     (m.growForWrite cfg addr n).stack = m.stack ∧
     (m.growForWrite cfg addr n).heap = m.heap := by
-  unfold Memory.growForWrite
-  repeat' first | exact ⟨rfl, rfl, rfl⟩ | split
+  -- Reduce the nested lets before splitting the reference rule. Each
+  -- branch either returns m or updates only input and resizeDelta.
+  simp only [Memory.growForWrite]
+  split
+  · exact ⟨rfl, rfl, rfl⟩
+  · dsimp only
+    split
+    · exact ⟨rfl, rfl, rfl⟩
+    · dsimp only
+      split
+      · exact ⟨rfl, rfl, rfl⟩
+      · split
+        · exact ⟨rfl, rfl, rfl⟩
+        · dsimp only
+          split <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- Delegate the input-growth calculation to the exact reference rule.
 It examines the input metadata and resize counter, not the flat buffers.
@@ -33,8 +46,6 @@ private theorem rebuild (g : Memory) (ro st hp : ByteArray)
     ({ rodata := ro, stack := st, heap := hp, input := g.input,
        resizeDelta := g.resizeDelta } : Memory) = g := by
   rw [← hr, ← hs, ← hh]
-  cases g
-  rfl
 
 theorem grow_refines (m : FlatMemory) (cfg : MemCfg) (addr : U64) (n : Nat) :
     (m.grow cfg addr n).toMemory = m.toMemory.growForWrite cfg addr n := by
@@ -153,7 +164,10 @@ theorem stepLoad_refines (p : Program) (s : FlatVmState) (cu : Nat)
     (decoded : decode p.version (RawInstr.ofWord w) = some (.load sz d src off)) :
     ((execLoad p s.machine sz d src off).withCu s.machine cu).toRef = Svm.step p s.toRef := by
   rw [withCu_refines, execLoad_refines]
-  simp only [Svm.step, vm_meter, vm_pc, vm_machine, meter, word, decoded]
+  -- Use the projected Machine PC in the fetch equality, not just
+  -- the outer VmState projection which simp may already have reduced.
+  have fetch : p.text[s.machine.toMachine.pc]? = some w := word
+  simp only [Svm.step, vm_meter, vm_machine, meter, fetch, decoded]
 
 theorem stepStore_refines (p : Program) (s : FlatVmState) (cu : Nat)
     (sz : MemSz) (d : Reg) (off : U16) (src : Operand) (w : U64)
@@ -161,7 +175,8 @@ theorem stepStore_refines (p : Program) (s : FlatVmState) (cu : Nat)
     (decoded : decode p.version (RawInstr.ofWord w) = some (.store sz d off src)) :
     ((execStore p s.machine sz d off src).withCu s.machine cu).toRef = Svm.step p s.toRef := by
   rw [withCu_refines, execStore_refines]
-  simp only [Svm.step, vm_meter, vm_pc, vm_machine, meter, word, decoded]
+  have fetch : p.text[s.machine.toMachine.pc]? = some w := word
+  simp only [Svm.step, vm_meter, vm_machine, meter, fetch, decoded]
 
 /-- Partial executable stepper: none means unsupported by this compact
 module, NOT an instruction failure or permission to skip an instruction.
