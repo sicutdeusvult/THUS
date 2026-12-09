@@ -15,3 +15,8 @@ lean_lib ThusMachine
 @[default_target]
 lean_exe «thus-machine» where
   root := `MachineMain
+
+lean_lib ThusSimulator
+
+lean_exe «thus-simulator» where
+  root := `SimulatorMain
