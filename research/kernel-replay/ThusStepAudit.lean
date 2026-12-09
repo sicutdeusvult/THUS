@@ -8,3 +8,8 @@ import ThusFlatStep
 #print axioms ThusCompact.mixed_witness
 #print axioms ThusCompact.dispatch_witness
 #print axioms ThusCompact.branch_witness
+#print axioms ThusCompact.runFlatFuel_refines
+#print axioms ThusCompact.flatNoSyscalls_refines
+#print axioms ThusCompact.runner_mixed_witness
+#print axioms ThusCompact.runner_host_witness
+#print axioms ThusCompact.runner_host_failure_witness

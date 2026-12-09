@@ -370,4 +370,122 @@ theorem mixed_witness : mixedWitness = true := by decide +kernel
 theorem dispatch_witness : dispatchWitness = true := by decide +kernel
 theorem branch_witness : branchWitness = true := by decide +kernel
 
+
+/-! Bounded compact execution with an explicit host interface. The
+handler correspondence below is a hypothesis to be proved for the
+actual host, not a certificate for any external/native execution. -/
+
+structure FlatOutcome (σ : Type) where
+  status : Completion Fault
+  vm : FlatVmState
+  env : σ
+
+def FlatOutcome.toRef (o : FlatOutcome σ) : Outcome σ :=
+  ⟨o.status, o.vm.toRef, o.env⟩
+
+abbrev FlatHandler (σ : Type) := U32 → FlatVmState → σ → FlatOutcome σ
+
+def runFlatFuel {σ : Type} (p : Program) (h : FlatHandler σ) :
+    Nat → FlatVmState → σ → FlatOutcome σ
+  | 0, s, env => ⟨.fail .exceededMaxInstructions, { s with cu := 0 }, env⟩
+  | fuel + 1, s, env =>
+    match stepFlat p s with
+    | .next s' => runFlatFuel p h fuel s' env
+    | .exit s' => ⟨.ok (), s', env⟩
+    | .fault f s' => ⟨.fail f, s', env⟩
+    | .syscall key s' =>
+      let o := h key s' env
+      let vm := { o.vm with cu := min o.vm.cu s'.cu }
+      match o.status with
+      | .ok () => runFlatFuel p h fuel vm o.env
+      | .error e => ⟨.error e, vm, o.env⟩
+
+/-- Compose total instruction refinement with an explicitly related host.
+This is equality of the entire result, not a register/byte projection.
+The hypothesis covers all host states, including failures and gaps.
+No claim is made here that the Stake host implements this interface. -/
+theorem runFlatFuel_refines {σ : Type} (p : Program) (fh : FlatHandler σ)
+    (h : SyscallHandler σ)
+    (host : ∀ k s env, (fh k s env).toRef = h k s.toRef env)
+    (fuel : Nat) (s : FlatVmState) (env : σ) :
+    (runFlatFuel p fh fuel s env).toRef = Svm.runFuel p h fuel s.toRef env := by
+  induction fuel generalizing s env with
+  | zero => rfl
+  | succ n ih =>
+    have hr := stepFlat_refines p s
+    cases hs : stepFlat p s with
+    | next s' =>
+      rw [hs] at hr
+      simpa only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef] using ih s' env
+    | exit s' =>
+      rw [hs] at hr
+      simp only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef]
+      rfl
+    | fault f s' =>
+      rw [hs] at hr
+      simp only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef]
+      rfl
+    | syscall k s' =>
+      rw [hs] at hr
+      have hh := host k s' env
+      cases hc : fh k s' env with
+      | mk status vm env' =>
+        rw [hc] at hh
+        change (⟨status, vm.toRef, env'⟩ : Outcome σ) = h k s'.toRef env at hh
+        cases status with
+        | ok u =>
+          cases u
+          simpa only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef, hc, ← hh] using
+            ih {vm with cu := min vm.cu s'.cu} env'
+        | error e =>
+          simp only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef, hc, ← hh]
+          rfl
+
+def flatNoSyscalls : FlatHandler Unit :=
+  fun _ s env => ⟨.fail (.syscallError .syscall), s, env⟩
+
+theorem flatNoSyscalls_refines (k : U32) (s : FlatVmState) (env : Unit) :
+    (flatNoSyscalls k s env).toRef = Svm.noSyscalls k s.toRef env := rfl
+
+def runnerMixedWitness : Bool :=
+  let o := runFlatFuel mixedProgram flatNoSyscalls 5
+    { accessState 0x200001000 with cu := 5 } ()
+  match o.status with
+  | .ok () => o.vm.machine.getReg 0 == 42 && o.vm.cu == 0 &&
+      o.vm.machine.pc == 4 && o.vm.machine.mem.stack.loadLE 4088 8 == 42
+  | .error _ => false
+
+private def runnerHostProgram : Program :=
+  { accessProgram with text := #[0x0000000700000085, 0x95],
+    isSyscall := fun k => k == 7 }
+
+-- Synthetic handlers only: deliberately request an increased meter
+-- to exercise the exact reference min clamp, including on failure.
+private def runnerHost (fail : Bool) : FlatHandler Nat :=
+  fun _ s env =>
+    ⟨if fail then .fail (.syscallError .syscall) else .ok (),
+      { s with cu := 100 }, env + 1⟩
+
+def runnerHostWitness : Bool :=
+  let o := runFlatFuel runnerHostProgram (runnerHost false) 2
+    (accessState 0x200001000) 0
+  match o.status with
+  | .ok () => o.vm.cu == 0 && o.vm.machine.pc == 1 && o.env == 1
+  | .error _ => false
+
+def runnerHostFailureWitness : Bool :=
+  let o := runFlatFuel runnerHostProgram (runnerHost true) 2
+    (accessState 0x200001000) 0
+  match o.status with
+  | .error (.failed (.syscallError .syscall)) =>
+    o.vm.cu == 1 && o.vm.machine.pc == 1 && o.env == 1
+  | _ => false
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem runner_mixed_witness : runnerMixedWitness = true := by decide +kernel
+
+theorem runner_host_witness : runnerHostWitness = true := by decide +kernel
+theorem runner_host_failure_witness : runnerHostFailureWitness = true := by decide +kernel
+
 end ThusCompact
