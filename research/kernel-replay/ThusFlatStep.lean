@@ -71,18 +71,93 @@ theorem pushFrame_memory (p : Program) (m : Machine) (mem : Memory) :
   · simp only [ite_eq_left h, Except.map] <;> rfl
   · simp only [ite_eq_right h, Except.map] <;> rfl
 
+/-- A frame push followed by an internal call target, used only to
+factor the symbolic proof. -/
+private def callTarget (p : Program) (m : Machine) (target : Nat) : ExecResult :=
+  match pushFrame p m with
+  | .ok m' => .next (m'.setPc target)
+  | .error f => .fault f
+
+private theorem callTarget_memory (p : Program) (m : Machine) (mem : Memory)
+    (target : Nat) :
+    callTarget p (m.setMem mem) target =
+      replaceMemory mem (callTarget p m target) := by
+  simp only [callTarget, pushFrame_memory]
+  cases hf : pushFrame p m <;> rfl
+
+/-- Compose two already proved branch equalities without simplifying
+the condition or either unselected branch. -/
+private theorem ite_memory (mem : Memory) (c : Prop) [Decidable c]
+    (a a' b b' : ExecResult)
+    (ha : a' = replaceMemory mem a) (hb : b' = replaceMemory mem b) :
+    (if c then a' else b') = replaceMemory mem (if c then a else b) := by
+  rw [ha, hb, replaceMemory_ite]
+
+/-- Abstract all guards and targets before proving the direct-call
+decision tree. In particular, do not reduce the entrypoint hash or
+inverse PC hash while constructing the refinement proof. This helper
+is not part of the executable compact stepper. -/
+private def directCallTree (p : Program) (m : Machine) (imm : U32)
+    (static zero one syscall badRel entry badHash : Prop)
+    [Decidable static] [Decidable zero] [Decidable one] [Decidable syscall]
+    [Decidable badRel] [Decidable entry] [Decidable badHash]
+    (relTarget hashTarget : Nat) : ExecResult :=
+  if static then
+    if zero then
+      if syscall then .syscall imm m.advance else .fault .unsupportedInstruction
+    else if one then
+      if badRel then .fault .unsupportedInstruction
+      else callTarget p m relTarget
+    else .fault .unsupportedInstruction
+  else if syscall then .syscall imm m.advance
+  else if entry then callTarget p m p.entryPc
+  else if badHash then .fault .unsupportedInstruction
+  else callTarget p m hashTarget
+
+private theorem directCallTree_memory (p : Program) (m : Machine) (mem : Memory)
+    (imm : U32) (static zero one syscall badRel entry badHash : Prop)
+    [Decidable static] [Decidable zero] [Decidable one] [Decidable syscall]
+    [Decidable badRel] [Decidable entry] [Decidable badHash]
+    (relTarget hashTarget : Nat) :
+    directCallTree p (m.setMem mem) imm static zero one syscall badRel entry
+        badHash relTarget hashTarget =
+      replaceMemory mem
+        (directCallTree p m imm static zero one syscall badRel entry
+          badHash relTarget hashTarget) := by
+  unfold directCallTree
+  apply ite_memory
+  · apply ite_memory
+    · apply ite_memory
+      · rfl
+      · rfl
+    · apply ite_memory
+      · apply ite_memory
+        · rfl
+        · exact callTarget_memory p m mem relTarget
+      · rfl
+  · apply ite_memory
+    · rfl
+    · apply ite_memory
+      · exact callTarget_memory p m mem p.entryPc
+      · apply ite_memory
+        · rfl
+        · exact callTarget_memory p m mem hashTarget
+
 set_option maxRecDepth 8192 in
-/-- Keep each call proof separate so kernel checking does not need to
-reduce one large proof containing every instruction branch. The local
-recursion budget applies only to symbolic refinement lemmas, not the
-closed Stake execution witnesses. -/
+/-- Instantiate the abstract decision-tree proof with the exact guards
+and targets from the pinned reference instruction semantics. -/
 private theorem directCall_memory (p : Program) (m : Machine) (mem : Memory)
     (src : Reg) (imm : U32) :
     Svm.exec p (m.setMem mem) (.call src imm) =
       replaceMemory mem (Svm.exec p m (.call src imm)) := by
-  simp only [Svm.exec, pc_memory, pushFrame_memory]
-  cases hf : pushFrame p m <;>
-    simp only [Except.map, setPc_memory, advance_memory, replaceMemory_ite] <;> rfl
+  let rel : Int := (m.pc : Int) + imm.toInt32.toInt + 1
+  let hashed : Nat := (pchashInverse imm).toNat
+  simp only [Svm.exec, pc_memory]
+  exact directCallTree_memory p m mem imm
+    (p.version.staticSyscalls = true) (src.val = 0) (src.val = 1)
+    (p.isSyscall imm = true) (rel < 0 ∨ rel ≥ (p.text.size : Int))
+    (imm = entrypointKey) (hashed ≥ p.text.size ∨ !p.isCalldest hashed)
+    rel.toNat hashed
 
 set_option maxRecDepth 8192 in
 private theorem indirectCall_memory (p : Program) (m : Machine) (mem : Memory)
