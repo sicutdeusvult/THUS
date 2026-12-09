@@ -132,13 +132,18 @@ def generate(svm, raw, layout_path, elf_path, output):
                   'end ThusStakeKernel\n')
     source='\n\n'.join(pieces)
     output.write_text(source)
-    # A separate diagnostic proof isolates entrypoint lookup from the full
-    # VM reduction. Failure must not be interpreted as a full proof result.
+    # Each exact prefix word is independently checked in the kernel.
+    # Do not silently adapt the proof to different program instructions.
+    require(words[9776:9779]==[0x12bf,0xa1bf,0xffffffc000000107],
+            'Stake entrypoint prefix changed')
     (output.parent/'ThusKernelEntry.lean').write_text(
         'import ThusStakeTerms\nnamespace ThusStakeKernel\n'
-        'set_option maxRecDepth 65536 in\nset_option maxHeartbeats 20000000 in\n'
-        'theorem kernel_entry_word : linkedWords[9776]? = some '+hex(words[9776])+' := by\n'
-        '  decide +kernel\nend ThusStakeKernel\n')
+        +''.join('set_option maxRecDepth 65536 in\nset_option maxHeartbeats 20000000 in\n'
+                 f'theorem {name} : linkedWords[{pc}]? = some {hex(words[pc])} := by\n'
+                 '  decide +kernel\n'
+                 for name,pc in [('kernel_entry_word',9776),('kernel_entry_word_9777',9777),
+                                 ('kernel_entry_word_9778',9778)])
+        +'end ThusStakeKernel\n')
     result={'schema':1,'scope':'Concrete terms generated from exact checked inputs; not a proof',
             'elfSha256':ELF,'loadedImageSha256':IMAGE,'loadedWordsSha256':WORDS,
             'termSourceSha256':sha(source.encode()),'byteTerms':{k:sha(v) for k,v in data.items()},

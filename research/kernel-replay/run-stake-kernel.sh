@@ -25,7 +25,8 @@ if [[ "${1:-}" == --offline ]]; then
   lake env lean -o "$lib/ThusHistoricalFeatures.olean" ThusHistoricalFeatures.lean
   cp "$bundle"/ThusExportStakeLayout.lean "$bundle"/ThusStakeKernelModel.lean \
      "$bundle"/ThusCheckStakeTerms.lean "$bundle"/ThusKernelUnsigned.lean \
-     "$bundle"/ThusKernelAuthorized.lean "$bundle"/ThusKernelSlice.lean "$bundle"/ThusTraceStake.lean .
+     "$bundle"/ThusKernelAuthorized.lean "$bundle"/ThusKernelSlice.lean "$bundle"/ThusTraceStake.lean \
+     "$bundle"/ThusStakeEntryPrefix.lean "$bundle"/ThusCheckpointChain.lean .
   cp LICENSE "$out/UPSTREAM-LICENSE"
   lake env lean --run ThusExportStakeLayout.lean "$svm" "$out/layout.json"
   python3 "$bundle/gen_kernel_terms.py" "$svm" "$raw" "$out/layout.json" \
@@ -75,9 +76,39 @@ LEAN
             2>&1 | tee "$out/$module-leanchecker.log"; then
         printf '%s\n' "$module kernel build and independent replay passed" | tee -a "$out/proof-status.txt"
         if [[ "$module" == ThusKernelEntry ]]; then
-          printf '%s\n' 'import ThusKernelEntry' '#print axioms ThusStakeKernel.kernel_entry_word' > ThusEntryAudit.lean
+          cat > ThusEntryAudit.lean <<'LEAN'
+import ThusKernelEntry
+#print axioms ThusStakeKernel.kernel_entry_word
+#print axioms ThusStakeKernel.kernel_entry_word_9777
+#print axioms ThusStakeKernel.kernel_entry_word_9778
+LEAN
           lake env lean ThusEntryAudit.lean | tee "$out/entry-axioms.txt"
           python3 "$bundle/audit_stake_kernel.py" "$out/entry-axioms.txt" "$out/entry-audit.json" --stage entry
+          # Each checkpoint theorem uses reference semantics on complete
+          # state with symbolic memory. Do not treat this prefix as full replay.
+          lake env lean -o "$lib/ThusCheckpointChain.olean" ThusCheckpointChain.lean \
+            2>&1 | tee "$out/chain-build.txt"
+          lake env leanchecker ThusCheckpointChain
+          (ulimit -v 10485760; /usr/bin/time -v -o "$out/ThusStakeEntryPrefix.resources.txt" \
+            timeout --kill-after=15s 600s lake env lean \
+              -o "$lib/ThusStakeEntryPrefix.olean" ThusStakeEntryPrefix.lean) \
+            2>&1 | tee "$out/prefix-build.txt"
+          timeout --kill-after=15s 600s lake env leanchecker ThusStakeEntryPrefix \
+            2>&1 | tee "$out/prefix-leanchecker.txt"
+          cat > ThusPrefixAudit.lean <<'LEAN'
+import ThusStakeEntryPrefix
+import ThusCheckpointChain
+#print axioms ThusStakeKernel.prefixSteps
+#print axioms ThusStakeKernel.linked_entry_prefix
+#print axioms ThusStakeKernel.initial_entry_checkpoint
+#print axioms ThusStakeKernel.entry_checkpoint_shape
+#print axioms ThusStakeKernel.resume_entry_checkpoint
+#print axioms ThusKernelSlice.chain_sound
+LEAN
+          lake env lean ThusPrefixAudit.lean | tee "$out/prefix-axioms.txt"
+          python3 "$bundle/audit_stake_kernel.py" "$out/prefix-axioms.txt" "$out/prefix-audit.json" --stage prefix
+          cp ThusStakeEntryPrefix.lean ThusCheckpointChain.lean ThusPrefixAudit.lean ThusEntryAudit.lean "$out/"
+          echo 'First three linked Stake instruction transitions proved; remaining execution still requires proof.' | tee -a "$out/proof-status.txt"
         fi
       else
         printf '%s\n' "$module independent replay failed" | tee -a "$out/proof-status.txt"

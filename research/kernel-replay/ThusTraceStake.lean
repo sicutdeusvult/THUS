@@ -43,8 +43,12 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
   let mut records := #[record 0 s]
   let mut terminal : Option (Outcome InvokeCtx) := none
   let mut attempts := 0
+  let mut syscalls := 0
   for i in [0:200001] do
     attempts := i+1
+    match step p s with
+    | .syscall _ _ => syscalls := syscalls + 1
+    | _ => pure ()
     match runSlice p h 1 s ctx with
     | .more next nextCtx =>
       unless next.cu < s.cu do
@@ -71,10 +75,10 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
   IO.FS.writeFile (dir / (label ++ "-native-checkpoints.json"))
     ("{\"schema\":\"thus-native-checkpoints-v1\",\"case\":\"" ++ label ++
      "\",\"kernelChecked\":false,\"completeStateCertificates\":false,\"stepAttempts\":" ++
-     toString attempts ++ ",\"stride\":64,\"computeConsumed\":" ++
+     toString attempts ++ ",\"syscallInstructions\":" ++ toString syscalls ++ ",\"stride\":64,\"computeConsumed\":" ++
      toString (200000-finished.cu) ++ ",\"expectedOutcomeMatched\":true,\"checkpoints\":[" ++
      String.intercalate "," records.toList ++ "]}\n")
-  IO.println s!"{label}: segmented executable trace matched, {attempts} step attempts; no checkpoint kernel proof."
+  IO.println s!"{label}: segmented executable trace matched, {attempts} step attempts, {syscalls} syscall instructions; native trace only."
 
 def main (args : List String) : IO Unit := do
   let [path] := args
