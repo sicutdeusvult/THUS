@@ -6,7 +6,9 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pin the OS while investigating native LiteSVM 0.8.0 SIGABRT on Ubuntu 26.04.
+    # Keep the identical complete suite and fixture checks on this supported LTS.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +34,9 @@ jobs:
           node --test tests/chain-units.test.mjs
       - name: Fetch and verify pinned local chain fixtures
         run: |
+          node --version
+          ldd --version | head -n 1
+          free -h
           npm run chain:fixture
           node --input-type=module -e "import { skip } from './tests/helpers/chain.mjs'; if (skip) throw new Error(skip);"
       - name: Run complete regression suite with local fixtures

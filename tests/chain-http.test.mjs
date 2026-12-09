@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Keypair } from '@solana/web3.js';
 import { createApp } from '../server.mjs';
+// Compare the HTTP contract to the packaged version, not a prior release.
+const expectedRelease = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 import { startBank } from './helpers/bank.mjs';
 import { skip, sign, PNG } from './helpers/chain.mjs';
 
@@ -29,7 +31,7 @@ test('on chain, the server says so, shows no samples, and takes no preview launc
   const { body } = await get('/api/config'); assert.equal(body.mode, 'mainnet'); assert.equal(body.samples, false); assert.equal(body.kernel.backend, 'lean');
   assert.deepEqual([body.chain.cluster, body.chain.ready, body.chain.problem, body.chain.feeWallet, body.chain.openCap, body.chain.gradCap, body.chain.raiseFee, body.chain.creatorSideBps, body.chain.quote], ['mainnet', true, null, fee.publicKey.toBase58(), 50_000_000_000, 450_000_000_000, 0, 8000, 'SOL']);
   assert.equal(JSON.stringify(body).includes('127.0.0.1:9'), false, 'the RPC endpoint is nobody else\'s business');
-  assert.deepEqual((await get('/api/health')).body, { ok: true, release: '0.6.1', mode: 'mainnet', chain: true }); assert.equal((await get('/api/coins')).body.total, 0);
+  assert.deepEqual((await get('/api/health')).body, { ok: true, release: expectedRelease, mode: 'mainnet', chain: true }); assert.equal((await get('/api/coins')).body.total, 0);
   const old = await post('/api/coins', launchBody()); assert.equal(old.status, 409); assert.match(old.body.error, /launches on chain/);
   /* the live check on the form already speaks for the chain */
   const two = await post('/api/check', launchBody({ shares: [{ weight: 1 }, { weight: 1 }] })); assert.equal(two.body.ok, false); assert.equal(two.body.chain, true); assert.match(two.body.problems.join(' '), /pays one wallet/);
