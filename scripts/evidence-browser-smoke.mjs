@@ -107,8 +107,12 @@ try {
   await evaluate("document.querySelector('button[type=submit]').click()");
   await until(()=>evaluate("!!document.querySelector('[aria-label=\"Local verification result\"]')"),'local receipt result');
   stage='checking receipt findings and inert source';
-  const body=await evaluate('document.body.innerText');
-  assert.match(body,/Matches file digest/);assert.match(body,/Not run locally/);assert.match(body,/Historical claim/);assert.match(body,/Unsigned/);
+  // innerText applies CSS text-transform:capitalize; assert the actual visible
+  // result labels by textContent rather than presentation-dependent casing.
+  const findings=await evaluate("Array.from(document.querySelectorAll('.local-findings strong.engine-state')).map(x=>({text:x.textContent,visible:x.getClientRects().length>0 && getComputedStyle(x).visibility==='visible'}))");
+  assert.equal(findings.length,6);
+  assert.ok(findings.every(x=>x.visible),'all six findings must be visible');
+  assert.deepEqual(findings.map(x=>x.text),['Matches file digest','not supplied','matches record','Not run locally','Historical claim','Unsigned']);
   assert.equal(await evaluate("document.querySelector('.local-certificate').textContent"),source);
   assert.equal(await evaluate("document.querySelector('.local-certificate script') === null && !window.injected"),true);
   await evaluate("document.querySelectorAll('.local-details').forEach(x=>x.open=true)");
