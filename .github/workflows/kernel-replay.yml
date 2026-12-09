@@ -1,0 +1,73 @@
+name: THUS Kernel Replay research
+on:
+  push:
+    paths:
+      - 'research/kernel-replay/**'
+      - '.github/workflows/kernel-replay.yml'
+  pull_request:
+    paths:
+      - 'research/kernel-replay/**'
+      - '.github/workflows/kernel-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verifier-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s research/kernel-replay -p 'test_*.py'
+      - run: bash -n research/kernel-replay/run-svm.sh
+  capture:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/research/kernel-replay')
+    needs: verifier-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Capture the exact mainnet Stake code region
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/svm-input"
+          mkdir "$bundle"
+          node --test research/mainnet-replay/stake-observe.test.mjs
+          node research/mainnet-replay/stake-observe.mjs capture "$bundle/observation"
+          node research/mainnet-replay/stake-observe.mjs verify "$bundle/observation/observation.json"
+          (cd "$bundle/observation" && sha256sum --check SHA256SUMS.txt)
+          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean} "$bundle/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-svm-public-input
+          path: ${{ runner.temp }}/svm-input/
+          if-no-files-found: error
+  replay:
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-svm-public-input
+          path: ${{ runner.temp }}/svm-input
+      - name: Audit upstream refinements, replay kernel witnesses and load exact Stake ELF
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/svm-input/run-svm.sh" \
+            "$RUNNER_TEMP/svm-input" "$RUNNER_TEMP/svm-work" "$RUNNER_TEMP/svm-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-kernel-replay-evidence
+          path: ${{ runner.temp }}/svm-evidence/
+          if-no-files-found: warn
