@@ -25,3 +25,8 @@ lean_lib ThusDex
 
 lean_exe «thus-dex» where
   root := `DexMain
+
+lean_lib ThusFarm
+
+lean_exe «thus-farm» where
+  root := `FarmMain

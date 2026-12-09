@@ -89,6 +89,8 @@ jobs:
         run: bash research/solanalib/check-dex.sh
       - name: Compare native Lean DEX with browser BigInt
         run: node scripts/dex-differential.mjs
+      - name: Build and audit the Farm accounting kernel
+        run: bash research/solanalib/check-farm.sh
       - name: Package and verify the audited Machine distribution
         run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
@@ -122,5 +124,13 @@ jobs:
             research/solanalib/.lake/build/bin/thus-dex
             research/solanalib/dex-audit.txt
             research/solanalib/dex-differential.json
+            research/solanalib/lake-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-0.1.0-research
+          path: |
+            research/solanalib/.lake/build/bin/thus-farm
+            research/solanalib/farm-audit.txt
             research/solanalib/lake-manifest.json
           if-no-files-found: error
