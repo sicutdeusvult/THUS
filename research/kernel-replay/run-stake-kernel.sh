@@ -192,6 +192,18 @@ LEAN
   lake env lean ThusStepAudit.lean | tee "$out/step-axioms.txt"
   python3 "$bundle/audit_stake_kernel.py" "$out/step-axioms.txt" "$out/step-audit.json" --stage step
   cp ThusFlatStep.lean ThusStepAudit.lean "$out/"
+  # Correctness bridge to the actual reference host and BPF instruction.
+  # These proof obligations are independent of closed kernel reduction.
+  cp "$bundle/ThusFlatHost.lean" "$bundle/ThusFlatStakeExecute.lean" "$bundle/ThusHostAudit.lean" .
+  cp ThusFlatHost.lean ThusFlatStakeExecute.lean ThusHostAudit.lean "$out/"
+  for module in ThusFlatHost ThusFlatStakeExecute; do
+    bounded_lean "$module" "$lib" "$out/$module.resources.txt" \
+      2>&1 | tee "$out/$module-build.txt"
+    timeout --kill-after=15s 600s lake env leanchecker "$module" \
+      2>&1 | tee "$out/$module-leanchecker.txt"
+  done
+  lake env lean ThusHostAudit.lean | tee "$out/host-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/host-axioms.txt" "$out/host-audit.json" --stage host
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"
