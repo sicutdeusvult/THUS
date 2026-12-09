@@ -26,3 +26,10 @@ test('server and exchange error text cannot leak credentials',async()=>{const s=
 test('public providers first: no Jupiter dependency, optional Bitstamp rescue',async()=>{const s=fixture({THUS_USD_PROVIDER_ORDER:''});s.primary=429;const u=s.open();await u.ask();assert.equal(u.view().source,'api.exchange.coinbase.com');assert.deepEqual(s.calls.map(c=>c.host),['api.exchange.coinbase.com']);assert.equal(u.status().revision,'0.6.1');const t=fixture({THUS_USD_PROVIDER_ORDER:''});t.coinbase=429;t.kraken=503;const rescue=openUsd({env:{},now:()=>t.now,log:()=>{},fetchImpl:async(url,init)=>new URL(url).host==='www.bitstamp.net'?response({last:'145',timestamp:String(t.now/1000),pair:'SOL/USD',market_type:'SPOT'}):t.fetch(url,init)});await rescue.ask();assert.equal(rescue.view().sol,145);assert.equal(rescue.view().source,'www.bitstamp.net');});
 test('dated prices cannot gain a new lifetime through repeated polling',async()=>{const s=fixture();let t=s.now-300000;const u=openUsd({env:{THUS_USD_PROVIDER_ORDER:'coinbase',THUS_USD_FALLBACK:'0'},now:()=>s.now,log:()=>{},fetchImpl:async()=>response({price:'140.5',time:new Date(t).toISOString()})});await u.ask();assert.equal(Date.parse(u.view().at),t);s.now+=240000;await u.ask();assert.equal(Date.parse(u.view().at),t);s.now+=60001;await u.ask();assert.equal(u.view(),null);});
 test('bad provider names fall back to safe defaults and single-provider mode stays single',async()=>{const s=fixture({THUS_USD_PROVIDER_ORDER:'fake,coinbase'});const u=s.open();await u.ask();assert.equal(u.view().source,'api.exchange.coinbase.com');assert.ok(u.status().configurationWarning);const t=fixture({THUS_USD_PROVIDER_ORDER:'kraken',THUS_USD_FALLBACK:'0'});t.kraken=429;await t.open().ask();assert.equal(t.calls.length,1);assert.equal(t.calls[0].host,'api.kraken.com')});
+
+test('insecure custom price endpoints remain rejected, including loopback', async () => {
+  const s = fixture({ THUS_USD_URL: 'http://127.0.0.1:12345/price', THUS_USD_FALLBACK: '0' });
+  const u = s.open(); await u.ask();
+  assert.equal(u.view().source, 'api.jup.ag');
+  assert.deepEqual(s.calls.map(c => c.host), ['api.jup.ag']);
+});

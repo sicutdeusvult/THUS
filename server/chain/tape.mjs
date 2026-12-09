@@ -109,9 +109,15 @@ export function historyFailure(method, e) {
   const text = String(e?.message || e || '');
   const code = Number.isInteger(e?.code) ? e.code : null;
   const status = Number.isInteger(e?.httpStatus) ? e.httpStatus : Number(text.match(/(?:answered|HTTP|status(?: code)?)\s+(\d{3})\b/i)?.[1] || text.match(/refused the key \((\d{3})\)/)?.[1] || 0) || null;
-  const reason = code === -32015 ? 'unsupported transaction version' : code === -32601 ? 'method unavailable' : code === -32602 ? 'invalid RPC parameters' : code === -32005 ? 'node unhealthy' : status === 429 || /rate limit|too many requests/i.test(text) ? 'rate limited' : status === 401 || status === 403 ? 'authentication or permission denied' : status ? 'HTTP error' : /did not answer|timed? out|timeout|abort/i.test(text) ? 'RPC timeout' : /not answering|could not be reached|no RPC node answered|fetch failed/i.test(text) ? 'RPC unavailable or cooling down' : /invalid history RPC response|unexpected token|JSON parse/i.test(text) ? 'invalid RPC response' : code !== null ? 'JSON-RPC error' : 'read or decoding error';
+  const reason = code === -32015 ? 'unsupported transaction version' : code === -32601 || /\b(?:getTransaction|getSignaturesForAddress) is not available on this plan\b/i.test(text) ? 'method unavailable' : code === -32602 ? 'invalid RPC parameters' : code === -32005 ? 'node unhealthy' : status === 429 || /rate limit|too many requests/i.test(text) ? 'rate limited' : status === 401 || status === 403 ? 'authentication or permission denied' : status ? 'HTTP error' : /did not answer|timed? out|timeout|abort/i.test(text) ? 'RPC timeout' : /not answering|could not be reached|no RPC node answered|fetch failed/i.test(text) ? 'RPC unavailable or cooling down' : /invalid history RPC response|unexpected token|JSON parse/i.test(text) ? 'invalid RPC response' : code !== null ? 'JSON-RPC error' : 'read or decoding error';
   return { method, reason, ...(code !== null ? { code } : {}), ...(status !== null ? { status } : {}) };
 }
+
+// Provider-wide failures stop history requests for this pass; a transaction-specific or pool-specific error must not starve other pools.
+const historyEndpointDown = failure => !!failure && (
+  ['method unavailable', 'node unhealthy', 'rate limited', 'authentication or permission denied', 'RPC timeout', 'RPC unavailable or cooling down'].includes(failure.reason)
+  || (failure.status >= 500 && failure.status < 600)
+);
 
 export function openTape({ conn, historyConn = conn, client, cp, cfg, store, dataDir, env = process.env, log = console.log, now = Date.now, overview, poolAuthorities = {}, perPass = 240 }) {
   const enabled = !/^(0|false|off|no)$/i.test(String(env.THUS_TAPE ?? '1').trim());
@@ -311,13 +317,14 @@ export function openTape({ conn, historyConn = conn, client, cp, cfg, store, dat
       let budget = force ? Infinity : perPass;
       for (const d of (force ? due : due.slice(0, 24))) {
         if (budget <= 0) break;
-        attempts.set(d.key, now());
+        attempts.set(d.key, now()); let endpointDown = false;
         try {
           const r = await sync(d.coin, d.tp, d.on, d.address, d.mark, d.vaults, force ? budget : Math.min(budget, 24));
           budget -= r.read; read += r.read; if (r.whole) synced++;
-          if (r.failed) recordFailure(d, r.failure || historyFailure('getTransaction', null)); else problems.delete(d.key);
+          if (r.failed) { const failure = r.failure || historyFailure('getTransaction', null); recordFailure(d, failure); endpointDown = historyEndpointDown(failure); } else problems.delete(d.key);
         } catch (e) { d.tp[d.on].synced = false; d.tp.dirty = true; recordFailure(d, historyFailure('history processing', e)); }
         save(d.tp);
+        if (endpointDown) break; // Leave unattempted histories for the next pass; holders have their own refresh.
       }
       if (force) { if (holderPass) await holderPass; people = await refreshHolders(true); }
       return { ran: true, due: due.length, synced, read, holders: people };
