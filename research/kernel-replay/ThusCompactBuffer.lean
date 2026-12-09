@@ -86,9 +86,13 @@ theorem flatten_write (b : Buffer) (i : Nat) (v : UInt8) :
     · simp [write, flatten, h, List.set_eq_take_append_cons_drop]
   | leaf xs => rfl
   | join a b ia ib =>
-    by_cases h : i < a.size <;>
-      simp only [write, flatten, List.set_append, flatten_size, h, if_pos, if_neg,
-        ia, ib]
+    by_cases h : i < a.size
+    · have hflat : i < a.flatten.length := by simpa only [flatten_size] using h
+      rw [write, ite_eq_left h, flatten, flatten,
+        List.set_append, ite_eq_left hflat, ia]
+    · have hflat : ¬ i < a.flatten.length := by simpa only [flatten_size] using h
+      rw [write, ite_eq_right h, flatten, flatten,
+        List.set_append, ite_eq_right hflat, flatten_size, ib]
 
 theorem write_refines (b : Buffer) (i : Nat) (v : UInt8) :
     (b.write i v).toBytes = b.toBytes.set! i v := by
