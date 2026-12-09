@@ -1,0 +1,85 @@
+name: THUS Stake execution research
+on:
+  push:
+    paths:
+      - 'research/stake-execution/**'
+      - '.github/workflows/stake-execution.yml'
+  pull_request:
+    paths:
+      - 'research/stake-execution/**'
+      - '.github/workflows/stake-execution.yml'
+  workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Reproduce all 36,000 generated cases instead of the bounded 3,600
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verification-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s research/stake-execution -p 'test_*.py'
+  capture:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/research/stake-execution')
+    needs: verification-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Capture the exact pinned mainnet Stake ELF without sending transactions
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/stake-input"
+          mkdir "$bundle"
+          node --test research/mainnet-replay/stake-observe.test.mjs
+          node research/mainnet-replay/stake-observe.mjs capture "$bundle/observation"
+          node research/mainnet-replay/stake-observe.mjs verify "$bundle/observation/observation.json"
+          (cd "$bundle/observation" && sha256sum --check SHA256SUMS.txt)
+          cp research/stake-execution/{pins.json,verify.py,run-stake.sh} "$bundle/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-stake-public-input
+          path: ${{ runner.temp }}/stake-input/
+          if-no-files-found: error
+  replay:
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      # No checkout of the private THUS repository in this job. Only the
+      # public executable observation and the three research driver files.
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-stake-public-input
+          path: ${{ runner.temp }}/stake-input
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pinned public sources, audit Lean, execute exact ELF and compare
+        env:
+          CASE_COUNT: ${{ inputs.full_suite && '36000' || '3600' }}
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/stake-input/run-stake.sh" \
+            "$RUNNER_TEMP/stake-input" "$RUNNER_TEMP/stake-work" \
+            "$RUNNER_TEMP/stake-evidence" "$CASE_COUNT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-stake-execution-evidence
+          path: ${{ runner.temp }}/stake-evidence/
+          if-no-files-found: warn
