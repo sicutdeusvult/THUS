@@ -1,4 +1,6 @@
 import unittest
+import re
+from pathlib import Path
 from gen_kernel_terms import balanced, byte_terms, word_terms
 from audit_stake_kernel import audit, NAMES, SLICE_NAMES, ENTRY_NAMES, PREFIX_NAMES, MEMORY_NAMES, MEMORY_WITNESS_NAMES, FLAT_MEMORY_NAMES
 
@@ -20,6 +22,21 @@ class KernelLinkTests(unittest.TestCase):
                     log.splitlines()[0],log+'\n'+log):
             with self.assertRaises(ValueError):
                 audit(bad)
+    def test_isolated_kernel_bundle_has_all_driver_inputs(self):
+        root=Path(__file__).resolve().parents[2]
+        workflow=(root/'.github/workflows/kernel-replay.yml').read_text()
+        match=re.search(r'cp research/kernel-replay/\{([^}]+)\} "\$bundle/"',workflow)
+        self.assertIsNotNone(match,'missing capture bundle manifest')
+        names=match.group(1).split(',')
+        self.assertEqual(len(names),len(set(names)))
+        for name in names:
+            self.assertTrue((root/'research/kernel-replay'/name).is_file(),name)
+        script=(root/'research/kernel-replay/run-stake-kernel.sh').read_text()
+        refs=re.findall(r'"\$bundle"/([A-Za-z0-9_.-]+\.(?:lean|py|json|sh|rs))|"\$bundle/([A-Za-z0-9_.-]+\.(?:lean|py|json|sh|rs))"',script)
+        required={a or b for a,b in refs}
+        self.assertIn('ThusFlatMemory.lean',required)
+        self.assertEqual(required-set(names),set(),'missing driver inputs in capture manifest')
+
     def test_partial_audits_cannot_satisfy_full_gate(self):
         for names in (SLICE_NAMES,ENTRY_NAMES,PREFIX_NAMES,MEMORY_NAMES,MEMORY_WITNESS_NAMES,FLAT_MEMORY_NAMES):
             log='\n'.join(f"'{n}' does not depend on any axioms" for n in sorted(names))

@@ -9,6 +9,21 @@ print(json.load(open(sys.argv[1]))[sys.argv[2]])
 PY
 }
 
+# Run Lean after Lake establishes the search path, with the same worker
+# settings that passed the isolated memory witnesses. Preserve existing
+# per-module virtual-memory/time limits; measure rather than assume speedup.
+bounded_lean() {
+  local module=$1 lib=$2 resources=$3
+  lake env bash -c '
+    set -euo pipefail
+    ulimit -v 10485760
+    ulimit -c 0
+    export LEAN_STACK_SIZE_KB=131072 LEAN_NUM_THREADS=1
+    exec /usr/bin/time -v -o "$1" timeout --kill-after=15s 600s \
+      lean --threads=1 --tstack=131072 -DElab.async=false -o "$2" "$3"
+  ' bash "$resources" "$lib/$module.olean" "$module.lean"
+}
+
 if [[ "${1:-}" == --offline ]]; then
   shift
   bundle=$1; svm=$2; raw=$3; work=$4; out=$5; outer_net=$6
@@ -140,8 +155,7 @@ LEAN
   # Compact flat-region translation and memory correspondence are separate
   # from reachability, input growth, syscalls and the full proof gate.
   cp "$bundle/ThusFlatMemory.lean" .
-  (ulimit -v 10485760; timeout --kill-after=15s 600s lake env lean \
-    -o "$lib/ThusFlatMemory.olean" ThusFlatMemory.lean) \
+  bounded_lean ThusFlatMemory "$lib" "$out/ThusFlatMemory.resources.txt" \
     2>&1 | tee "$out/flat-memory-build.txt"
   timeout --kill-after=15s 600s lake env leanchecker ThusFlatMemory \
     2>&1 | tee "$out/flat-memory-leanchecker.txt"
@@ -168,9 +182,7 @@ LEAN
   # or kernel failure is a failing gate; retain logs for optimization.
   failed=0
   for module in ThusKernelEntry ThusKernelUnsigned ThusKernelAuthorized; do
-    if (ulimit -v 10485760; /usr/bin/time -v -o "$out/$module.resources.txt" \
-          timeout --kill-after=15s 600s lake env lean \
-          -o "$lib/$module.olean" "$module.lean") 2>&1 | tee "$out/$module.log"; then
+    if bounded_lean "$module" "$lib" "$out/$module.resources.txt" 2>&1 | tee "$out/$module.log"; then
       if timeout --kill-after=15s 600s lake env leanchecker "$module" \
             2>&1 | tee "$out/$module-leanchecker.log"; then
         printf '%s\n' "$module kernel build and independent replay passed" | tee -a "$out/proof-status.txt"
@@ -188,9 +200,7 @@ LEAN
           lake env lean -o "$lib/ThusCheckpointChain.olean" ThusCheckpointChain.lean \
             2>&1 | tee "$out/chain-build.txt"
           lake env leanchecker ThusCheckpointChain
-          (ulimit -v 10485760; /usr/bin/time -v -o "$out/ThusStakeEntryPrefix.resources.txt" \
-            timeout --kill-after=15s 600s lake env lean \
-              -o "$lib/ThusStakeEntryPrefix.olean" ThusStakeEntryPrefix.lean) \
+          bounded_lean ThusStakeEntryPrefix "$lib" "$out/ThusStakeEntryPrefix.resources.txt" \
             2>&1 | tee "$out/prefix-build.txt"
           timeout --kill-after=15s 600s lake env leanchecker ThusStakeEntryPrefix \
             2>&1 | tee "$out/prefix-leanchecker.txt"
