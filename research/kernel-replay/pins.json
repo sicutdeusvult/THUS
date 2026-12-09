@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "svmRepo": "https://github.com/asymmetric-research/lean-svm.git",
+  "svmCommit": "4b2128c4b277dc7b3f54b4cb57f711cc53f7833a",
+  "toolchain": "leanprover/lean4-nightly:nightly-2026-11-17",
+  "leanArchive": "lean-4.37.0-nightly-2026-11-17-linux.tar.zst",
+  "leanArchiveBytes": 659023989,
+  "leanArchiveSha256": "d058da899c5d2ae4fc2cc4fa7933938b8d7dfc90d06bf8ddf5c29c09f158348a",
+  "featureSlot": 469268065,
+  "featureCount": 313,
+  "activeFeatures": 253,
+  "featureSnapshotBlob": "4ba3aef701f31b49f3fc0287907a113d413de774",
+  "featureDefinitionsBlob": "fcdd3a4df148c1f34aa7bdd13ecae26a48b5ca27",
+  "elfBytes": 212056,
+  "elfSha256": "3d2d39c596ce8be2d47816b4ee5db9fc759d80fde54b08c930ad0b6daed64c2c"
+}
