@@ -720,3 +720,18 @@ fieldset.stack > legend.legend { padding: 0; margin-bottom: 14px; } /* a legend 
   .page-market .toolbar-choices .market-phase-seg { flex-basis: 100%; justify-content: space-between; }
   .page-market .toolbar-choices .market-phase-seg .seg-item { flex: 1 1 auto; }
 }
+
+/* Standalone local evidence inspector. Never depends on a wallet or config request. */
+.local-evidence{display:flex;flex-direction:column;gap:18px;width:min(1120px,100%);margin:0 auto;padding:clamp(16px,4vw,48px);min-height:100vh;min-width:0}
+.local-evidence .panel{min-width:0}
+.local-form{gap:10px;min-width:0}
+.local-form label{font-weight:750;font-size:.85rem}
+.local-form input{width:100%;min-width:0;color:var(--paper);background:var(--ultra);border:1px solid var(--line);border-radius:var(--r-md);padding:12px;min-height:44px;font:inherit}
+.local-form input[type=file]::file-selector-button{border:0;border-radius:8px;padding:8px 12px;background:var(--lemon);color:var(--deep);font:inherit;font-weight:800;margin-right:10px;cursor:pointer}
+.local-findings{grid-template-columns:repeat(3,minmax(0,1fr))}
+.local-details{min-width:0;padding:12px 0;border-top:1px solid var(--line)}
+.local-details summary{cursor:pointer;font-weight:800;line-height:1.5;padding:6px 0;color:var(--paper)}
+.local-details p{margin:8px 0}
+.local-certificate{max-height:420px;overflow:auto;background:var(--ultra);border-radius:var(--r-md);padding:12px;font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+@media(max-width:850px){.local-findings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.local-findings{grid-template-columns:minmax(0,1fr)}.local-evidence{padding:16px;gap:12px}.local-form .btn{width:100%}}

@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import { ConfigProvider, WalletProvider } from './lib/app'
 import { Shell } from './components/Shell'
 import { Dots } from './components/Dots'
@@ -10,6 +10,7 @@ import { Proofs, Source } from './pages/Proofs'
 import { Docs } from './pages/Docs'
 import { Fees } from './pages/Fees'
 import { Engine } from './pages/Engine'
+import { EvidenceExplorer } from './pages/EvidenceExplorer'
 
 function NotFound() {
   return <div className="panel stack"><h1 className="h1">Nothing is stated here.</h1><p className="muted">This address is not a page of THUS.</p><div><Link to="/" className="btn btn-primary">Open the markets</Link></div></div>
@@ -26,6 +27,8 @@ function Waiting({ error, retry }: { error: string | null; retry: () => void }) 
 }
 
 export function App() {
+  const { pathname } = useLocation()
+  if (pathname === '/evidence' || pathname === '/evidence/') return <EvidenceExplorer />
   return (
     <ConfigProvider fallback={(error, retry) => <Waiting error={error} retry={retry} />}>
       <WalletProvider>

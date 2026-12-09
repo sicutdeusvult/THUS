@@ -20,10 +20,16 @@ jobs:
         env:
           THUS_VERIFY_ATTESTATION: "1"
           GH_TOKEN: ${{ github.token }}
+      - name: Local evidence inspection in Chromium
+        timeout-minutes: 3
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_PATH"
+          node scripts/evidence-browser-smoke.mjs
       - name: Expose the pinned toolchain for tests
         run: |
           echo "LAKE=$PWD/.cache/lean-toolchain/lean-4.36.0-thus.3-linux/bin/lake" >> "$GITHUB_ENV"
-      - run: node --test tests/usd.test.mjs tests/engine-view.test.mjs tests/evidence-receipt.test.mjs tests/market-display.test.mjs tests/cli.test.mjs tests/release.test.mjs tests/toolchain.test.mjs tests/kernel.test.mjs tests/proofs.test.mjs
+      - run: node --test tests/usd.test.mjs tests/engine-view.test.mjs tests/evidence-receipt.test.mjs tests/evidence-local.test.mjs tests/market-display.test.mjs tests/cli.test.mjs tests/release.test.mjs tests/toolchain.test.mjs tests/kernel.test.mjs tests/proofs.test.mjs
       - run: npm run lean:lint
       - name: Check native proof build and chain-unit regressions
         run: |
