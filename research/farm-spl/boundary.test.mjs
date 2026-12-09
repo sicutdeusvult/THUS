@@ -84,3 +84,15 @@ test('delta verifier rejects hidden mutations, altered context and spending untr
   const surplus=snapshot({principal:5n,user:995n});
   assert.throws(()=>verifyFarmDelta(a,surplus,{kind:'deposit',amount:'5',reserved:'0'}),/liability delta/);
 });
+
+
+test('funding and deposit preserve existing donations without crediting them as liabilities',()=>{
+  const a=snapshot({principal:5n,rewards:3n,user:992n,modeled:ledger()});
+  const b=snapshot({principal:5n,rewards:303n,user:692n,modeled:ledger(0n,300n)});
+  const c=snapshot({principal:105n,rewards:303n,user:592n,modeled:ledger(100n,290n,10n)});
+  assert.equal(verifyFarmDelta(a,b,{kind:'fund',amount:'300'}).checked,true);
+  assert.equal(verifyFarmDelta(b,c,{kind:'deposit',amount:'100',reserved:'10'}).checked,true);
+  assert.deepEqual(inspectFarmSnapshot(c).uncreditedSurplus,{principal:'5',rewards:'3'});
+  const credited=snapshot({principal:105n,rewards:303n,user:592n,modeled:ledger(105n,293n,10n)});
+  assert.throws(()=>verifyFarmDelta(b,credited,{kind:'deposit',amount:'100',reserved:'10'}),/liability delta/);
+});
