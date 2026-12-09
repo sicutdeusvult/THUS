@@ -435,8 +435,18 @@ theorem runFlatFuel_refines {σ : Type} (p : Program) (fh : FlatHandler σ)
         cases status with
         | ok u =>
           cases u
+          -- Transport the induction hypothesis through the complete
+          -- reference-state projection after the exact meter clamp.
+          -- Do not rely on simp's transparency to identify the two
+          -- independently elaborated record updates.
+          have meterEq :
+              ({vm with cu := min vm.cu s'.cu} : FlatVmState).toRef =
+                {vm.toRef with cu := min vm.toRef.cu s'.toRef.cu} := rfl
+          have continuationEq :=
+            (ih {vm with cu := min vm.cu s'.cu} env').trans
+              (congrArg (fun v => Svm.runFuel p h n v env') meterEq)
           simpa only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef, hc, ← hh] using
-            ih {vm with cu := min vm.cu s'.cu} env'
+            continuationEq
         | error e =>
           simp only [runFlatFuel, Svm.runFuel, hs, ← hr, FlatStep.toRef, hc, ← hh]
           rfl
@@ -456,7 +466,8 @@ def runnerMixedWitness : Bool :=
   | .error _ => false
 
 private def runnerHostProgram : Program :=
-  { accessProgram with text := #[0x0000000700000085, 0x95],
+  { accessProgram with
+    text := #[0x0000000700000085, 0x95]
     isSyscall := fun k => k == 7 }
 
 -- Synthetic handlers only: deliberately request an increased meter
