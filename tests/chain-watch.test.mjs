@@ -17,7 +17,6 @@ const read = async r => ({ status: r.status, body: r.headers.get('content-type')
 const get = async p => read(await fetch(base + p));
 const post = async (p, body, headers = {}) => read(await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }));
 const opts = { skip, timeout: 120_000 };
-const key = a => ({ toBytes: () => new PublicKey(a).toBytes() });
 /* the builds the local chain was started from: the ones this release pins, or a cluster's own (npm run chain:fixture -- --chain) */
 const LOADED = skip ? [] : BUILDS.map(b => ({ ...b, ...execOf(fs.readFileSync(path.join(FIXTURES, b.file))) }));
 const pinned = b => BUILDS.some(x => x.program === b.program && x.exec === b.exec && x.bytes === b.bytes); const allPinned = LOADED.slice(0, 2).every(pinned);
@@ -57,8 +56,8 @@ test('a launch waits while the curve program is a build the tests have not run a
   const w = await world({ env: { THUS_HOLD_UNTESTED: '1' }, engine: asTested }); let v = await w.chain.watch.look(); assert.equal(v.state, 'tested');
   const first = await w.launch({ ticker: 'BEFORE' }); assert.ok(first.coin.id);
   /* the account that holds the curve program's code gets other bytes and a later slot: to the watch, a new deployment */
-  const dataAt = v.programs[0].programData; const a = w.B.svm.getAccount(key(dataAt)); const data = Buffer.from(a.data); data.writeBigUInt64LE(BigInt(w.B.slot() + 5), 4); data[data.length - 1] ^= 0x5a; data[100] ^= 0x01;
-  w.B.svm.setAccount(key(dataAt), { lamports: a.lamports, data, owner: a.owner, executable: a.executable, rentEpoch: a.rentEpoch ?? 0n });
+  const dataAt = v.programs[0].programData; const a = w.B.svm.getAccount(dataAt); assert.equal(a.exists, true); const data = Buffer.from(a.data); data.writeBigUInt64LE(BigInt(w.B.slot() + 5), 4); data[data.length - 1] ^= 0x5a; data[100] ^= 0x01;
+  w.B.svm.setAccount({ address: dataAt, lamports: a.lamports, data, programAddress: a.programAddress, executable: a.executable, space: BigInt(data.length) });
   v = await w.chain.watch.look(); assert.equal(v.state, 'untested'); assert.equal(v.hold, true); assert.equal(v.changes.length, 1);
   await assert.rejects(() => w.prepare({ ticker: 'AFTER' }), e => e.statusCode === 503 && /Meteora's Dynamic Bonding Curve was deployed anew at slot \d+, and THUS's tests have not run against that build yet/.test(e.message));
   assert.deepEqual(w.chain.info().watch.programs.map(p => p.id), ['curve']);

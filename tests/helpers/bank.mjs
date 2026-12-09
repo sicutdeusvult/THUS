@@ -31,25 +31,32 @@ let lite = null;
 /** '' when the bank can be started here, else why not (what the skipped tests print). */
 export function svmMissing() {
   for (const f of Object.values(PROGRAMS)) if (!fs.existsSync(path.join(FIXTURES, f))) return `${f} is not in ${FIXTURES} (npm run chain:fixture)`;
-  try { lite ||= createRequire(path.join(SVM_DIR, 'package.json'))('litesvm'); return ''; } catch (e) { return `litesvm is not installed in ${SVM_DIR} (npm run chain:fixture): ${String(e?.message || e).split('\n')[0].slice(0, 120)}`; }
+  try {
+    const version = JSON.parse(fs.readFileSync(path.join(SVM_DIR, 'node_modules', 'litesvm', 'package.json'), 'utf8')).version;
+    if (version !== '1.4.0') return `expected LiteSVM 1.4.0, found ${version} (npm run chain:fixture)`;
+    lite ||= createRequire(path.join(SVM_DIR, 'package.json'))('litesvm'); return '';
+  } catch (e) { return `litesvm is not installed in ${SVM_DIR} (npm run chain:fixture): ${String(e?.message || e).split('\n')[0].slice(0, 120)}`; }
 }
-/** On x86_64 the SBF JIT leaves the x87 register stack dirty and V8's float `%` (fprem) then returns NaN once. That one NaN is burned here, after
- *  every program execution, so that it never lands inside bn.js. */
-let seed = 9551616.5;
-export function scrub() { let acc = 0; for (let i = 0; i < 8; i++) acc = (67108864.25 * (acc || 1) + seed + i) % 10000000.5; seed = 9551616.5 + (Number.isFinite(acc) ? acc % 3 : 0); return acc; }
+// LiteSVM node-v1.4.0 contains upstream #398: EMMS clears the x87 tag word after
+// SBPF execution, including simulation. Assert the postcondition rather than
+// burning a possible NaN in JavaScript, which can run too late for V8's GC.
+function remainder(a, b) { return a % b; }
+function checkFpu() {
+  if (!Object.is(remainder(-0, 64), -0)) throw new Error('LiteSVM returned with dirty x87 state');
+}
 
 /** Start the bank. `slot` and `now` are where its clock starts; the clock gains a second every 2.5 slots, like the cluster's.
  *  `blockhashCheck: false` is for a bank whose clock runs by itself (a page being clicked through): here a blockhash is the newest one
  *  or none, where a cluster accepts the last 150, so a transaction signed a few blocks ago would be turned away for that alone. */
 export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' /* what a mainnet node answers */, blockhashCheck = true } = {}) {
   const why = svmMissing(); if (why) throw new Error(why); const { LiteSVM, FailedTransactionMetadata, Clock } = lite;
-  const svm = new LiteSVM().withNativeMints().withTransactionHistory(8192n); if (!blockhashCheck) svm.withBlockhashCheck(false); const key = a => ({ toBytes: () => new PublicKey(a).toBytes() });
+  const svm = new LiteSVM().withNativeMints().withTransactionHistory(8192n); if (!blockhashCheck) svm.withBlockhashCheck(false); const key = a => new PublicKey(a).toBase58();
   for (const [id, file] of Object.entries(PROGRAMS)) svm.addProgramFromFile(key(id), path.join(FIXTURES, file));
   /* the accounts Meteora's own tests start their validator with: the DAMM v2 configs a curve graduates under among them */
-  const accountsDir = path.join(FIXTURES, 'accounts'); if (fs.existsSync(accountsDir)) for (const f of fs.readdirSync(accountsDir).filter(n => n.endsWith('.json')).sort()) { const j = JSON.parse(fs.readFileSync(path.join(accountsDir, f), 'utf8')); const a = j.account; svm.setAccount(key(j.pubkey), { lamports: BigInt(a.lamports), data: Buffer.from(a.data[0], 'base64'), owner: new PublicKey(a.owner), executable: Boolean(a.executable), rentEpoch: 0n }); }
+  const accountsDir = path.join(FIXTURES, 'accounts'); if (fs.existsSync(accountsDir)) for (const f of fs.readdirSync(accountsDir).filter(n => n.endsWith('.json')).sort()) { const j = JSON.parse(fs.readFileSync(path.join(accountsDir, f), 'utf8')); const a = j.account; const data = Buffer.from(a.data[0], 'base64'); svm.setAccount({ address: key(j.pubkey), lamports: BigInt(a.lamports), data, programAddress: key(a.owner), executable: Boolean(a.executable), space: BigInt(data.length) }); }
   const clockAt = (s, t) => { const c = svm.getClock(); svm.setClock(new Clock(BigInt(s), c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, BigInt(t))); }; svm.warpToSlot(BigInt(slot)); clockAt(slot, now);
   const slotNow = () => Number(svm.getClock().slot); const timeNow = () => Number(svm.getClock().unixTimestamp); const history = new Map(); const order = []; const known = new Set(); const signatureLists = { count: 0 }; const refused = new Set(); /* methods this endpoint does not serve, for a test of what THUS does then */ const programSearches = { count: 0 };
-  const acct = address => { const a = svm.getAccount(key(address)); if (!a) return null; const data = Buffer.from(a.data); return { lamports: Number(a.lamports), owner: new PublicKey(a.owner.toBytes ? a.owner.toBytes() : a.owner).toBase58(), data: [data.toString('base64'), 'base64'], executable: a.executable, rentEpoch: 0, space: data.length }; };
+  const acct = address => { const a = svm.getAccount(key(address)); if (!a.exists) return null; const data = Buffer.from(a.data); return { lamports: Number(a.lamports), owner: a.programAddress, data: [data.toString('base64'), 'base64'], executable: a.executable, rentEpoch: 0, space: data.length }; };
   const tokenOf = address => { const a = acct(address); if (!a || !TOKEN_PROGRAMS.has(a.owner) || a.space < 165) return null; const d = Buffer.from(a.data[0], 'base64'); if (a.space > 165 && d[165] !== 2) return null; return { mint: new PublicKey(d.subarray(0, 32)).toBase58(), owner: new PublicKey(d.subarray(32, 64)).toBase58(), amount: d.readBigUInt64LE(64), programId: a.owner }; };
   const decimalsOf = mint => { const a = acct(mint); return a ? Buffer.from(a.data[0], 'base64')[44] : 0; }; const lamports = address => Number(svm.getBalance(key(address)) ?? 0n);
   const snapshot = keys => ({ lamports: keys.map(lamports), tokens: keys.map((k, i) => { const t = tokenOf(k); if (!t) return null; const dec = decimalsOf(t.mint); return { accountIndex: i, mint: t.mint, owner: t.owner, programId: t.programId, uiTokenAmount: { amount: t.amount.toString(), decimals: dec, uiAmount: Number(t.amount) / 10 ** dec, uiAmountString: String(Number(t.amount) / 10 ** dec) } }; }).filter(Boolean) });
@@ -78,15 +85,15 @@ export function startBank({ slot = 412_000_000, now = 1_796_300_000, genesis = '
       case 'getBlockTime': return ok(timeNow());
       case 'getTokenAccountBalance': { const t = tokenOf(params[0]); if (!t) return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid param: could not find account' } }; const dec = decimalsOf(t.mint); return ok({ context, value: { amount: t.amount.toString(), decimals: dec, uiAmount: Number(t.amount) / 10 ** dec, uiAmountString: String(Number(t.amount) / 10 ** dec) } }); }
       case 'simulateTransaction': { /* unsigned, like a wallet's preview: signature checks off, the latest blockhash put in, and the accounts asked for returned as they would be AFTER it */
-        const { v, legacy } = parse(params[0]); v.message.recentBlockhash = svm.latestBlockhash(); const bytes = v.serialize(); svm.withSigverify(false); let r; try { r = legacy ? svm.inner.simulateLegacyTransaction(bytes) : svm.inner.simulateVersionedTransaction(bytes); } finally { svm.withSigverify(true); } scrub();
+        const { v, legacy } = parse(params[0]); v.message.recentBlockhash = svm.latestBlockhash(); const bytes = v.serialize(); svm.withSigverify(false); let r; try { r = legacy ? svm.inner.simulateLegacyTransaction(bytes) : svm.inner.simulateVersionedTransaction(bytes); } finally { svm.withSigverify(true); } checkFpu();
         if (r instanceof FailedTransactionMetadata) return ok({ context, value: { err: errOf(r), logs: logsOf(r), unitsConsumed: Number(r.meta().computeUnitsConsumed()), accounts: null } });
-        const info = new lite.SimulatedTransactionInfo(r); const wanted = params[1]?.accounts?.addresses || []; const post = new Map(info.postAccounts().map(([k, a]) => [new PublicKey(k.toBytes()).toBase58(), a])); const bytesOf = o => (o?.toBytes ? o.toBytes() : o);
-        const accounts = wanted.map(a => { const p = post.get(a); if (!p) return acct(a); const data = Buffer.from(field(p, 'data')); return { lamports: Number(field(p, 'lamports')), owner: new PublicKey(bytesOf(field(p, 'owner'))).toBase58(), data: [data.toString('base64'), 'base64'], executable: Boolean(field(p, 'executable')), rentEpoch: 0, space: data.length }; });
+        const info = new lite.SimulatedTransactionInfo(r); const wanted = params[1]?.accounts?.addresses || []; const post = new Map(info.postAccounts().map(a => [a.address, a]));
+        const accounts = wanted.map(a => { const p = post.get(a); if (!p) return acct(a); const data = Buffer.from(p.data); return { lamports: Number(p.lamports), owner: p.programAddress, data: [data.toString('base64'), 'base64'], executable: Boolean(p.executable), rentEpoch: 0, space: data.length }; });
         return ok({ context, value: { err: null, logs: info.meta().logs(), unitsConsumed: Number(info.meta().computeUnitsConsumed()), accounts: wanted.length ? accounts : null } });
       }
       case 'getGenesisHash': return ok(genesis);
       case 'sendTransaction': {
-        const { v, legacy, keys, sig, bytes } = parse(params[0]); const pre = snapshot(keys); const r = legacy ? svm.inner.sendLegacyTransaction(bytes) : svm.inner.sendVersionedTransaction(bytes); scrub();
+        const { v, legacy, keys, sig, bytes } = parse(params[0]); const pre = snapshot(keys); const r = legacy ? svm.inner.sendLegacyTransaction(bytes) : svm.inner.sendVersionedTransaction(bytes); checkFpu();
         if (r instanceof FailedTransactionMetadata) return { jsonrpc: '2.0', id, error: { code: -32002, message: `Transaction simulation failed: ${String(r.toString()).slice(0, 300)}`, data: { err: errOf(r), logs: logsOf(r), unitsConsumed: 0 } } };
         const { top, inner } = shown(v, keys, r); const h = v.message.header; const signer = i => i < h.numRequiredSignatures; const writable = i => (signer(i) ? i < h.numRequiredSignatures - h.numReadonlySignedAccounts : i < keys.length - h.numReadonlyUnsignedAccounts);
         for (const k of keys) known.add(k);

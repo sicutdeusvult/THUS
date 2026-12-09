@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   build:
-    # Native LiteSVM 0.8.0 SIGABRT reproduces on both Ubuntu 26.04 and 24.04.
-    # Keep the complete suite; collect a native backtrace on failure.
+    # Keep the complete native chain suite and collect a backtrace on failure.
+    # LiteSVM 1.4.0 includes upstream #398 (x87 cleanup); do not skip chain assertions.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
