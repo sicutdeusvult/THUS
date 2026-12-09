@@ -23,15 +23,15 @@ theorem grow_preserves_flat (cfg : MemCfg) (m : Memory) (addr : U64) (n : Nat) :
   simp only [Memory.growForWrite]
   split
   · exact ⟨rfl, rfl, rfl⟩
-  · dsimp only
+  · try dsimp only
     split
     · exact ⟨rfl, rfl, rfl⟩
-    · dsimp only
+    · try dsimp only
       split
       · exact ⟨rfl, rfl, rfl⟩
       · split
         · exact ⟨rfl, rfl, rfl⟩
-        · dsimp only
+        · try dsimp only
           split <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- Delegate the input-growth calculation to the exact reference rule.
