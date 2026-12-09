@@ -45,18 +45,18 @@ private def usage : IO UInt32 := do
 
 private def report (a b : Nat) (steps : List TransferStep) : IO UInt32 := do
   let before := ThusMachine.transferState a b
-  let prefix := "{\"schema\":\"thus-simulator-v1\",\"scope\":\"synthetic System instruction replay\","
+  let jsonHeader := "{\"schema\":\"thus-simulator-v1\",\"scope\":\"synthetic System instruction replay\","
   match replayAt before 0 steps with
   | .error (index, e) =>
     let retained := visibleFinal before steps
-    IO.println (prefix ++ "\"ok\":false,\"failedStep\":" ++ toString index ++
+    IO.println (jsonHeader ++ "\"ok\":false,\"failedStep\":" ++ toString index ++
       ",\"error\":\"" ++ errorCode e ++ "\",\"initial\":" ++ snapshot before ++
       ",\"retained\":" ++ snapshot retained ++ ",\"committed\":false}")
     return 1
   | .ok (trace, after) =>
     let valid := ThusMachine.checkConservation before.lamportSum after.lamportSum
     let ok := if valid then "true" else "false"
-    IO.println (prefix ++ "\"ok\":" ++ ok ++ ",\"initial\":" ++ snapshot before ++
+    IO.println (jsonHeader ++ "\"ok\":" ++ ok ++ ",\"initial\":" ++ snapshot before ++
       ",\"trace\":[" ++ String.intercalate "," (trace.map snapshot) ++
       "],\"final\":" ++ snapshot after ++ ",\"conserved\":" ++ ok ++
       ",\"committed\":false}")
