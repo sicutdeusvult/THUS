@@ -1,4 +1,4 @@
-> **0.6.1 source release candidate:** THUS Lean .2 (115 theorem sources), mandatory audited build gate and four-provider SOL/USD. See [RELEASE-0.6.1.md](RELEASE-0.6.1.md). Existing compiled artifacts must be regenerated before release.
+> **0.7.0 release candidate:** signed THUS Lean .3, mandatory audited rebuild, portable evidence receipts and isolated Machine research. See [release acceptance notes](RELEASE-0.7.0-DRAFT.md). Production rollout requires green CI and read-only deployment checks.
 
 # THUS
 
@@ -14,7 +14,7 @@ Block 0 is on for every coin: a swap in the block that creates a coin pays 88%, 
 
 ## Where this build stands
 
-This is version 0.5. A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
+A server runs in one of two ways, decided by one setting, `THUS_CHAIN`.
 
 | `THUS_CHAIN` | What a launch is |
 |---|---|

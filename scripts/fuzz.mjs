@@ -34,8 +34,7 @@ import bs58 from 'bs58';
 import { world, sign, big, menu, skip as noChain } from '../tests/helpers/chain.mjs';
 import { askModel, findModel } from './lib/model.mjs';
 
-/** A stream of numbers from 0 up to 1 that is the same for the same seed (mulberry32). No float remainder is taken anywhere here:
- *  after a program has run in this process, V8's can be wrong once (tests/helpers/bank.mjs, scrub). */
+/** A stream of numbers from 0 up to 1 that is the same for the same seed (mulberry32). */
 export function rng(seed) {
   let a = createHash('sha256').update(String(seed)).digest().readUInt32LE(0) || 1;
   return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

@@ -92,3 +92,30 @@ test('raw archival error codes survive the RPC adapter without leaking provider 
   } });
   await assert.rejects(() => rpc.history.getParsedTransaction('test'), e => e.code === -32015 && !e.message.includes('SECRET'));
 });
+
+test('provider-wide history failures stop a pass, but recovery reads every pending pool', async t => {
+  const a = coin(1), b = coin(2); let down = true, lists = 0, reads = 0;
+  const tape = fixture(t, { coins: [a, b], conn: {
+    getSignaturesForAddress: async () => { lists++; return [{ signature: 'sig', slot: 1, err: null }]; },
+    getParsedTransaction: async () => { reads++; if (down) throw Object.assign(Error('provider overloaded'), { code: -32005 }); return { slot: 1, transaction: { message: { accountKeys: [], instructions: [] }, signatures: ['sig'] }, meta: { innerInstructions: [], preTokenBalances: [], postTokenBalances: [] } }; }
+  } });
+  const first = await tape.pass({ force: true });
+  assert.deepEqual([first.due, first.synced, first.read, lists, reads], [2, 0, 1, 1, 1]);
+  assert.equal(first.holders, 2);
+  assert.equal(tape.trades(a).synced, false); assert.equal(tape.trades(b).synced, false);
+  down = false;
+  const next = await tape.pass({ force: true });
+  assert.deepEqual([next.due, next.synced, next.read, lists, reads], [2, 2, 2, 3, 3]);
+  assert.equal(tape.trades(a).synced, true); assert.equal(tape.trades(b).synced, true);
+});
+
+test('one unsupported transaction version does not block a healthy pool', async t => {
+  const a = coin(1), b = coin(2);
+  const tape = fixture(t, { coins: [a, b], conn: {
+    getSignaturesForAddress: async pk => pk.toBase58() === a.chain.pool ? [{ signature: 'bad', slot: 1, err: null }] : [],
+    getParsedTransaction: async () => { throw Object.assign(Error('unsupported version'), { code: -32015 }); }
+  } });
+  const pass = await tape.pass({ force: true });
+  assert.deepEqual([pass.due, pass.synced, pass.read], [2, 1, 1]);
+  assert.equal(tape.trades(a).historyError, true); assert.equal(tape.trades(b).synced, true);
+});

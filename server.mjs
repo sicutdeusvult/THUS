@@ -59,6 +59,7 @@ import { rpcDown } from './server/chain/rpc.mjs';
 import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
+import { makeReceipt } from './server/evidence-receipt.mjs';
 import { RELEASE, LEAN_PIN, PACKED_LAKE, assertRelease, lakeIsPinned } from './server/release.mjs';
 import fs from 'node:fs';
 
@@ -121,13 +122,15 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       within('read', req, 'requests'); const proofs = proofsViewCached();
       return json(res, 200, { schema: 1, release: RELEASE, mode, at: new Date().toISOString(), kernel: kernelStatus({ env }), proofs: { checked: proofs.checked, counts: proofs.counts, problem: proofs.problem }, chain: chain ? { ready: chain.status.ready, programs: chain.info().watch?.state ?? 'unread', tape: chain.tape.status() } : null, usd: usd.status(), foundation: FOUNDATION });
     }
-    const inspect = p.match(/^\/api\/engine\/inspect\/([A-Za-z0-9-]{3,44})$/);
+    const inspect = p.match(/^\/api\/engine\/(inspect|receipt)\/([A-Za-z0-9-]{3,44})$/);
     if (inspect && method === 'GET') {
-      within('read', req, 'requests'); const key = inspect[1]; const coin = coins.get(key) || (isWallet(key) ? coins.find(key) : null);
+      within('read', req, 'requests'); const key = inspect[2]; const coin = coins.get(key) || (isWallet(key) ? coins.find(key) : null);
       if (!coin) throw fail('no such THUS launch', 404);
       let observed = null, unavailable = false;
       if (chain && coin.chain) { try { observed = await chain.onchain(coin.id); } catch { unavailable = true; } }
-      return json(res, 200, evidenceOf(coin, observed, { unavailable }));
+      const evidence = evidenceOf(coin, observed, { unavailable });
+      if (inspect[1] === 'receipt') return json(res, 200, makeReceipt(evidence, coin.certificate, { release: RELEASE, toolchain: LEAN_PIN.toolchain, commit: LEAN_PIN.commit }), { 'Content-Disposition': 'attachment; filename="thus-evidence.json"' });
+      return json(res, 200, evidence);
     }
     if (p === '/api/config' && method === 'GET') {
       const proofs = proofsViewCached();

@@ -30,7 +30,7 @@ import { BUILDS, SOURCE, execOf, programDataOf, programDataHead, PROGRAM_DATA_HE
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DIR = path.resolve(process.env.THUS_SVM_DIR || path.join(ROOT, '.cache', 'chain-svm')); const FIX = path.join(DIR, 'fixtures');
-const REPO = `${SOURCE.repo}.git`; const COMMIT = SOURCE.commit; const FROM = SOURCE.path; const LITESVM = '0.8.0';
+const REPO = `${SOURCE.repo}.git`; const COMMIT = SOURCE.commit; const FROM = SOURCE.path; const LITESVM = '1.4.0'; // First Node release containing the native x87/MMX cleanup (LiteSVM #398).
 const WANT = Object.fromEntries(BUILDS.map(b => [b.file, b.sha256]));
 const sha = f => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const have = () => Object.entries(WANT).every(([f, h]) => fs.existsSync(path.join(FIX, f)) && sha(path.join(FIX, f)) === h) && fs.existsSync(path.join(FIX, 'accounts'));
@@ -62,8 +62,11 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 if (!fs.existsSync(path.join(DIR, 'package.json'))) fs.writeFileSync(path.join(DIR, 'package.json'), JSON.stringify({ name: 'thus-chain-svm', private: true, description: 'LiteSVM for the chain tests (npm run chain:fixture)' }, null, 2));
-if (fs.existsSync(path.join(DIR, 'node_modules', 'litesvm'))) console.log('litesvm already installed');
+const litePackage = path.join(DIR, 'node_modules', 'litesvm', 'package.json');
+const installedLite = () => fs.existsSync(litePackage) ? JSON.parse(fs.readFileSync(litePackage, 'utf8')).version : null;
+if (installedLite() === LITESVM) console.log(`litesvm ${LITESVM} already installed`);
 else { execFileSync('npm', ['install', '--prefix', DIR, '--no-audit', '--no-fund', '--save-exact', `litesvm@${LITESVM}`], { stdio: 'inherit' }); console.log(`litesvm ${LITESVM} installed in ${DIR}`); }
+if (installedLite() !== LITESVM) throw new Error(`expected LiteSVM ${LITESVM}, got ${installedLite()}`);
 
 /** The programs and the starting accounts as a cluster holds them, into `into`. The endpoint is named by its host only: the rest of it is usually a key. */
 async function readChain(rpcUrl) {

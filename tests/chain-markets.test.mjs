@@ -20,9 +20,12 @@ const opts = { skip, timeout: 120_000 };
 before(async () => {
   if (skip) return;
   price = http.createServer((req, res) => { priced.asked++; res.writeHead(priced.status, { 'content-type': 'application/json' }); res.end(JSON.stringify(priced.body)); }); await new Promise(r => price.listen(0, '127.0.0.1', r));
+  // Exercise the production HTTPS-only URL policy, routing only this fixture's requests to the local HTTP server.
+  const priceUrl = `https://127.0.0.1:${price.address().port}/price?ids=SOL`;
+  const fixtureFetch = (url, init) => { assert.equal(String(url), priceUrl, 'no external price source in the chain test'); return fetch(priceUrl.replace('https:', 'http:'), init); };
   B = startBank(); B.fund(creator.publicKey, 50); B.fund(fee.publicKey, 30); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_TAPE_RPS: '1000', THUS_USD_URL: `http://127.0.0.1:${price.address().port}/price?ids=SOL` },
-    chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, now: () => B.time() * 1000, log: m => logs.push(m) } });
+  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_TAPE_RPS: '1000', THUS_USD_URL: priceUrl, THUS_USD_FALLBACK: '0' },
+    chainOptions: { connection: B.connection, fetchImpl: fixtureFetch, pollMs: 1, clockMs: 0, stateMs: 0, now: () => B.time() * 1000, log: m => logs.push(m) } });
   await new Promise(r => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`; H = await hands({ chain: app.chain, B, creator });
 });
 after(() => { app?.server.close(); price?.close(); });

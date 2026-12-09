@@ -1,0 +1,78 @@
+name: THUS Machine research checks
+on:
+  push:
+    paths:
+      - 'research/solanalib/**'
+      - '.github/workflows/machine-ci.yml'
+  pull_request:
+    paths:
+      - 'research/solanalib/**'
+      - '.github/workflows/machine-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  machine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned official Lean 4.34.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/lean-4.34.0-linux.tar.zst"
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' \
+            https://github.com/leanprover/lean4/releases/download/v4.34.0/lean-4.34.0-linux.tar.zst \
+            --output "$archive"
+          echo "caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  $archive" | sha256sum --check
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
+          rm "$archive"
+          "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" --version | grep -F 'version 4.34.0,'
+          echo "$RUNNER_TEMP/lean-4.34.0-linux/bin" >> "$GITHUB_PATH"
+      - name: Resolve pinned research dependencies
+        shell: bash
+        working-directory: research/solanalib
+        env:
+          MATHLIB_NO_CACHE_ON_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          test "$(cat lean-toolchain)" = 'leanprover/lean4:v4.34.0'
+          git ls-files --error-unmatch lake-manifest.json
+          test -s lake-manifest.json
+          python3 - <<'PY'
+          import json
+          with open('lake-manifest.json') as f:
+              manifest = json.load(f)
+          deps = {p['name']: p for p in manifest['packages']}
+          assert deps['solanalib']['rev'] == '06f9e500a973055139810516bd23f39697799794'
+          assert deps['mathlib']['rev'] == '5ed2965256430c3649e86755f9576b54eca72435'
+          PY
+      - name: Build, check axioms, replay library and test executable
+        run: bash research/solanalib/check-machine.sh
+      - name: Confirm every checked-out dependency matches the committed lock
+        working-directory: research/solanalib
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- lake-manifest.json
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          manifest = json.loads(Path('lake-manifest.json').read_text())
+          for dep in manifest['packages']:
+              actual = subprocess.check_output(
+                  ['git', '-C', str(Path(manifest['packagesDir']) / dep['name']), 'rev-parse', 'HEAD'],
+                  text=True).strip()
+              assert actual == dep['rev'], (dep['name'], actual, dep['rev'])
+              print(dep['name'], actual)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-machine-research
+          path: |
+            research/solanalib/.lake/build/bin/thus-machine
+            research/solanalib/audit.txt
+            research/solanalib/lake-manifest.json
+          if-no-files-found: error
