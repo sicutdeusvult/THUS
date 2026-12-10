@@ -18,17 +18,15 @@ structure Meter where
 def initial : Meter := ⟨0, 0, 0, 0, 0⟩
 
 def advance (rate : Nat) (s : Meter) (dt : Nat) : Meter :=
-  { s with elapsed := s.elapsed + dt,
-    exposure := s.exposure + s.principal * dt,
-    pending := s.pending + s.principal * dt * rate }
+  ⟨s.elapsed + dt, s.principal, s.exposure + s.principal * dt,
+    s.settled, s.pending + s.principal * dt * rate⟩
 
 def deposit (s : Meter) (amount : Nat) : Meter :=
   { s with principal := s.principal + amount }
 
 def settle (s : Meter) (amount accrued payoutScaled : Nat) : Meter :=
-  { s with principal := s.principal - amount,
-    settled := s.settled + payoutScaled,
-    pending := s.pending - accrued }
+  ⟨s.elapsed, s.principal - amount, s.exposure,
+    s.settled + payoutScaled, s.pending - accrued⟩
 
 def Valid (cap rate : Nat) (s : Meter) : Prop :=
   s.principal ≤ cap ∧ s.exposure ≤ cap * s.elapsed ∧
@@ -96,10 +94,11 @@ theorem paid_within_budget {cap rate duration budget den paid : Nat} {s : Meter}
   have ha := payout_envelope h
   have hb := Nat.mul_le_mul_right rate (Nat.mul_le_mul_left cap ht)
   have hc : paid * den ≤ budget * den := by omega
-  by_contra hn
-  have hl : budget < paid := by omega
-  have hm := Nat.mul_lt_mul_of_pos_right hl hd
-  omega
+  by_cases hle : paid ≤ budget
+  · exact hle
+  · have hl : budget < paid := by omega
+    have hm := Nat.mul_lt_mul_of_pos_right hl hd
+    omega
 
 theorem reserve_not_exhausted_before_end
     {cap rate duration budget den paid : Nat} {s : Meter}
@@ -110,9 +109,10 @@ theorem reserve_not_exhausted_before_end
   have ha := payout_envelope h
   have hb := Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_left ht hc) hr
   have hh : paid * den < budget * den := by omega
-  by_contra hn
-  have hl : budget ≤ paid := by omega
-  have hm := Nat.mul_le_mul_right den hl
-  omega
+  by_cases hlt : paid < budget
+  · exact hlt
+  · have hl : budget ≤ paid := by omega
+    have hm := Nat.mul_le_mul_right den hl
+    omega
 
 end ThusFarmBudget
