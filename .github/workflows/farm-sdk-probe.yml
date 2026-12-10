@@ -26,20 +26,22 @@ jobs:
           path: ${{ runner.temp }}/farm-sdk-baseline
       - name: Offline graph verifier tests
         run: PYTHONPATH=research/farm-program python3 -m unittest discover -s research/farm-sdk-probe -p 'test_*.py' -v
-      - name: Resolve alternative metadata only
+      - name: Verify the exact screened lock and metadata only
         run: |
           set -euo pipefail
           rustup toolchain install 1.85.1 --profile minimal --no-self-update
           mkdir "$RUNNER_TEMP/farm-sdk-probe"
-          cp research/farm-sdk-probe/{Cargo.toml,probe.rs} "$RUNNER_TEMP/farm-sdk-probe/"
+          PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/locked_pda.py --check-lock research/farm-sdk-probe
+          cp research/farm-sdk-probe/{Cargo.toml,Cargo.lock,probe.rs} "$RUNNER_TEMP/farm-sdk-probe/"
           cd "$RUNNER_TEMP/farm-sdk-probe"
-          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback rustup run 1.85.1 cargo generate-lockfile
           rustup run 1.85.1 cargo metadata --locked --no-deps --format-version 1 > manifest-metadata.json
           sha256sum Cargo.toml Cargo.lock manifest-metadata.json > SDK-PROBE.sha256
       - name: Verify exact candidate archives and screen every version
         run: |
           set -euo pipefail
           PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/probe.py "$RUNNER_TEMP/farm-sdk-baseline" "$RUNNER_TEMP/farm-sdk-probe" "$RUNNER_TEMP/farm-sdk-probe/SDK-PROBE.json"
+      - name: Inspect exact registry PDA implementation (no compilation)
+        run: PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/locked_pda.py --source-review research/farm-sdk-probe "$RUNNER_TEMP/farm-sdk-probe/PDA-SOURCE.json"
       - name: Preserve candidate and findings
         if: always()
         uses: actions/upload-artifact@v4

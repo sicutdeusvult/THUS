@@ -1,0 +1,149 @@
+{
+  "scope": "local fixture reference vectors, not runtime proof",
+  "programHex": "0909090909090909090909090909090909090909090909090909090909090909",
+  "mint": "11111111111111111111111111111112",
+  "actorHex": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+  "vectors": [
+    {
+      "role": "farm",
+      "farmId": "0",
+      "addressHex": "2468679f4ea5ca9189d77f75157d39c8e8107502b34149d6c01c2ceae8978941",
+      "bump": 255
+    },
+    {
+      "role": "authority",
+      "farmId": "0",
+      "addressHex": "738c4b9dd9bb67bc37ee31378eb205cc2a61fa5b75d262cd206ae37fdcd5a783",
+      "bump": 255
+    },
+    {
+      "role": "principal",
+      "farmId": "0",
+      "addressHex": "e8d369553686383dbde48f32beaccb9f41c761f4952e714702bd35f250df9c1d",
+      "bump": 251
+    },
+    {
+      "role": "reward",
+      "farmId": "0",
+      "addressHex": "3a30f296cdf3afc7bb00297a33569117f148ed05f509ccf10aa1c351165b6a4f",
+      "bump": 253
+    },
+    {
+      "role": "position",
+      "farmId": "0",
+      "addressHex": "7b488bf1c6200848e72a14a21ff4de9c4f062c27227445ca7427ca162a1c178c",
+      "bump": 255,
+      "nonce": "0"
+    },
+    {
+      "role": "position",
+      "farmId": "0",
+      "addressHex": "fd323b0e3255d520932e1a30a3a2a9cac73107866a203060addc51731b087699",
+      "bump": 253,
+      "nonce": "1"
+    },
+    {
+      "role": "position",
+      "farmId": "0",
+      "addressHex": "68c6b6dc2abeece464b493edfad30b01be748d16df4c1f6fed952cc5f805f3f1",
+      "bump": 255,
+      "nonce": "18446744073709551615"
+    },
+    {
+      "role": "farm",
+      "farmId": "1",
+      "addressHex": "39f39b6a4ecf59c75d191e37058272c30f796c4599ef5193ca8851f65bddc338",
+      "bump": 253
+    },
+    {
+      "role": "authority",
+      "farmId": "1",
+      "addressHex": "60a7a4cb91cfa04130cef6a4fdc58da9e74cec72a13e4ced3ebf66468fe29f61",
+      "bump": 254
+    },
+    {
+      "role": "principal",
+      "farmId": "1",
+      "addressHex": "1814c74b7edf24ad5a63cc316834c88dfe149febd05dec25d082b899b1640100",
+      "bump": 254
+    },
+    {
+      "role": "reward",
+      "farmId": "1",
+      "addressHex": "d557b0afb6c222918c092537efe82db1ad3d11776227877b44ef79a5037c4645",
+      "bump": 255
+    },
+    {
+      "role": "position",
+      "farmId": "1",
+      "addressHex": "55f5b36be574d10d603368bd48474a6c302b557dd37d2ed0669e7771b1fdcbe5",
+      "bump": 255,
+      "nonce": "0"
+    },
+    {
+      "role": "position",
+      "farmId": "1",
+      "addressHex": "3150fc6eb4a9c4a8512548a4486897d6ea540182e03a2e19c0355a01b0505d80",
+      "bump": 254,
+      "nonce": "1"
+    },
+    {
+      "role": "position",
+      "farmId": "1",
+      "addressHex": "dac58ba1be1ed5be2927536c792f4194eab1c6e5e31714a3132db5c1037c69fd",
+      "bump": 255,
+      "nonce": "18446744073709551615"
+    },
+    {
+      "role": "farm",
+      "farmId": "18446744073709551615",
+      "addressHex": "82d19796b5edff3646cacfaa073aa2ec8c2b74ac4b75f039200d66dd0424394e",
+      "bump": 253
+    },
+    {
+      "role": "authority",
+      "farmId": "18446744073709551615",
+      "addressHex": "e0a2c055b46d18ecda961e266e65836945c573cfd1bdd275b1d9e2edca4c0481",
+      "bump": 253
+    },
+    {
+      "role": "principal",
+      "farmId": "18446744073709551615",
+      "addressHex": "5c4a68b43592af4cc8ee3db3fa888e9655924b0efd5cf484c646252fc896aa36",
+      "bump": 255
+    },
+    {
+      "role": "reward",
+      "farmId": "18446744073709551615",
+      "addressHex": "7bb886aff9e3653133529e44109f21000eccdfda59e3de354ad9dfbbcb532ea9",
+      "bump": 253
+    },
+    {
+      "role": "position",
+      "farmId": "18446744073709551615",
+      "addressHex": "cf811b15fae5a73dde05d39d4a3e1589254a1fb9262c6d92fb49e8fdc3dde268",
+      "bump": 255,
+      "nonce": "0"
+    },
+    {
+      "role": "position",
+      "farmId": "18446744073709551615",
+      "addressHex": "c7d66d2118aa99747d9c4acbf38683eb8dd6c86bc65e46e7b622d9ca58ceecc0",
+      "bump": 255,
+      "nonce": "1"
+    },
+    {
+      "role": "position",
+      "farmId": "18446744073709551615",
+      "addressHex": "d25c098519874604f3dafda27efba2aa21aaf8fdac8c80abc3d835b0d4c07084",
+      "bump": 255,
+      "nonce": "18446744073709551615"
+    },
+    {
+      "role": "ata",
+      "farmId": "0",
+      "addressHex": "a044cde2a755a2f0c86df434008e3b4eb4f338eb8ed9d80aa35bdc55b1d60769",
+      "bump": 254
+    }
+  ]
+}

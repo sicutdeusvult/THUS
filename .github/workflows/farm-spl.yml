@@ -4,6 +4,7 @@ on:
     paths:
       - 'research/farm-spl/**'
       - 'research/farm-program/**'
+      - 'research/farm-sdk-probe/pda-vectors*'
       - '.github/workflows/farm-spl.yml'
       - 'package-lock.json'
       - 'tests/helpers/bank.mjs'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'research/farm-spl/**'
       - 'research/farm-program/**'
+      - 'research/farm-sdk-probe/pda-vectors*'
       - '.github/workflows/farm-spl.yml'
       - 'package-lock.json'
       - 'tests/helpers/bank.mjs'
@@ -36,6 +38,8 @@ jobs:
         run: node --test research/farm-spl/boundary.test.mjs
       - name: Check Farm account-state candidate
         run: node --test research/farm-program/account-state.test.mjs
+      - name: Cross-check independent canonical PDA fixture vectors
+        run: node --test research/farm-sdk-probe/pda-vectors.test.mjs
       - name: Install existing pinned LiteSVM fixtures
         run: npm run chain:fixture
       - name: Test real local SPL instruction deltas and atomic rollback
