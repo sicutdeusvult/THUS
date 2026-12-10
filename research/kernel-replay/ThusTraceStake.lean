@@ -42,6 +42,94 @@ private def fullVmRecord (dir : System.FilePath) (label : String)
     ",\"heapBytes\":" ++ toString s.mem.heap.size ++
     ",\"input\":[" ++ String.intercalate "," inputs.toList ++ "]}"
 
+/- Native host-context serialization for these two fixtures. Numeric and
+boolean values are emitted without lossy floating-point conversion. The
+five absent sysvars and unavailable epoch stakes are checked explicitly;
+the three present sysvars carry BOTH decoded values and raw bytes.
+The finite feature table is enumerated from the pinned SDK model.
+This is evidence generation, not a proof of equality or reachability. -/
+private def jList (xs : List String) : String :=
+  "[" ++ String.intercalate "," xs ++ "]"
+
+private def jObj (xs : List (String × String)) : String :=
+  "{" ++ String.intercalate "," (xs.map fun (k,v) => "\"" ++ k ++ "\":" ++ v) ++ "}"
+
+private def jBytes (b : ByteArray) : String :=
+  jList (b.data.toList.map (fun x => toString x.toNat))
+
+private def jNatOpt : Option Nat → String
+  | none => "null"
+  | some n => toString n
+
+private def jInstr (i : InstrInfo) : String :=
+  jObj [("programIdx", toString i.programIdx), ("data", jBytes i.data),
+    ("accounts", jList (i.accounts.toList.map fun a =>
+      jList [toString a.indexInTxn, toString a.indexInCaller,
+        toString a.isWritable, toString a.isSigner]))]
+
+private def jTxn (t : TxnCtx) : String :=
+  jObj [("keys", jList (t.keys.toList.map fun k => jBytes k.bytes)),
+    ("accounts", jList (t.accounts.toList.map fun a =>
+      jObj [("lamports", toString a.lamports), ("owner", jBytes a.owner.bytes),
+        ("executable", toString a.executable), ("data", jBytes a.data)])),
+    ("resizeDelta", toString t.resizeDelta),
+    ("returnData", jObj [("programId", jBytes t.returnData.programId.bytes),
+      ("data", jBytes t.returnData.data)]),
+    ("stack", jList (t.stack.map fun f =>
+      jObj [("instr", jInstr f.instr), ("startLamports", toString f.startLamports)])),
+    ("trace", jList (t.trace.toList.map fun f =>
+      jObj [("instr", jInstr f.instr), ("stackHeight", toString f.stackHeight)])),
+    ("currentIdx", toString t.currentIdx),
+    ("txnInstrData", jList (t.txnInstrData.toList.map jBytes))]
+
+private def jSysvars (v : SysvarCache) : IO String := do
+  let some c := v.clockEntry | throw (IO.userError "Clock absent from host snapshot")
+  let some r := v.rentEntry | throw (IO.userError "Rent absent from host snapshot")
+  let some e := v.epochRewardsEntry | throw (IO.userError "EpochRewards absent from host snapshot")
+  unless v.epochScheduleEntry.isNone && v.slotHashesEntry.isNone &&
+      v.stakeHistoryEntry.isNone && v.lastRestartSlotEntry.isNone &&
+      v.recentBlockhashesEntry.isNone do
+    throw (IO.userError "Unexpected sysvar in fixture host snapshot")
+  return jObj [
+    ("clock", jObj [("data", jBytes c.data), ("value", jList [
+      toString c.value.slot, toString c.value.epochStartTimestamp.toInt,
+      toString c.value.epoch, toString c.value.leaderScheduleEpoch,
+      toString c.value.unixTimestamp.toInt])]),
+    ("rent", jObj [("data", jBytes r.data), ("value", jList [
+      toString r.value.lamportsPerByteYear, toString r.value.exemptionThresholdBits,
+      toString r.value.burnPercent.toNat])]),
+    ("epochRewards", jObj [("data", jBytes e.data), ("value", jList [
+      toString e.value.distributionStartHeight, toString e.value.partitionCount,
+      jBytes e.value.parentBlockhash, toString e.value.totalPoints,
+      toString e.value.totalRewards, toString e.value.distributedRewards,
+      toString e.value.active])]),
+    ("epochSchedule", "null"), ("slotHashes", "null"), ("stakeHistory", "null"),
+    ("lastRestartSlot", "null"), ("recentBlockhashes", "null")]
+
+private def hostRecord (dir : System.FilePath) (label : String)
+    (attempt : Nat) (ctx : InvokeCtx) (terminal : Bool) : IO Unit := do
+  match ctx.epochStakes with
+  | .unavailable => pure ()
+  | .known .. => throw (IO.userError "Unexpected epoch stake function in fixture")
+  let sysvars ← jSysvars ctx.sysvars
+  let features := jList (Feature.all.toList.map fun f =>
+    jList [toString f.idPrefix.toNat, toString (ctx.features.active f),
+      toString (ctx.features.activationSlot f)])
+  let metas := jList (ctx.accMetas.toList.map fun a =>
+    jList [toString a.originalDataLen, toString a.vmAddr, toString a.vmKeyAddr,
+      toString a.vmOwnerAddr, toString a.vmLamportsAddr, toString a.vmDataAddr,
+      jNatOpt a.regionIdx])
+  let regions := jList (ctx.regions.toList.map fun r =>
+    jList [toString r.bufOff, toString r.regionSz, toString r.addressSpaceReserved,
+      toString r.writable, toString r.vaddrOffset, jNatOpt r.account, toString r.direct])
+  IO.FS.writeFile (dir / (label ++ "-host-" ++ toString attempt ++ ".json"))
+    (jObj [("schema", "\"thus-native-host-v1\""), ("case", "\"" ++ label ++ "\""),
+      ("stepAttempts", toString attempt), ("terminal", toString terminal),
+      ("kernelChecked", "false"), ("features", features), ("txn", jTxn ctx.txn),
+      ("instr", jInstr ctx.instr), ("isDeprecated", toString ctx.isDeprecated),
+      ("heapSz", toString ctx.heapSz), ("sysvars", sysvars), ("accMetas", metas),
+      ("regions", regions), ("epochStakes", "\"unavailable\"")] ++ "\n")
+
 /-- Record the complete selected region before/after an observed memory
 operation. These files are untrusted witness candidates until linked and
 checked by the compact representation's proofs. -/
@@ -99,6 +187,7 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
   IO.FS.writeBinFile (dir / (label ++ "-vm-rodata.bin")) initial.mem.rodata
   let first ← fullVmRecord dir label 0 s initial.mem.rodata
   let mut vmRecords := #[first]
+  hostRecord dir label 0 ctx false
   let mut terminal : Option (Outcome InvokeCtx) := none
   let mut attempts := 0
   let mut syscalls := 0
@@ -150,7 +239,11 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
         records := records.push (record attempts s)
         let checkpoint ← fullVmRecord dir label attempts s initial.mem.rodata
         vmRecords := vmRecords.push checkpoint
+        hostRecord dir label attempts ctx false
     | .done o =>
+      match o.status with
+      | .ok () => hostRecord dir label attempts o.env true
+      | .error e => throw (IO.userError s!"Unexpected VM termination: {repr e}")
       terminal := some o
       records := records.push (record attempts o.vm)
       let checkpoint ← fullVmRecord dir label attempts o.vm initial.mem.rodata
@@ -180,7 +273,7 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
     ("{\"schema\":\"thus-native-vm-checkpoints-v1\",\"case\":\"" ++ label ++
      "\",\"kernelChecked\":false,\"hostEnvironmentCaptured\":false,\"checkpoints\":[" ++
      String.intercalate "," vmRecords.toList ++ "]}\n")
-  IO.println s!"{label}: {vmRecords.size} full VM snapshot candidates exported (host context not captured)."
+  IO.println s!"{label}: {vmRecords.size} full VM snapshot candidates exported (host context captured separately)."
   IO.println s!"{label}: segmented executable trace matched, {attempts} step attempts, {syscalls} syscall instructions; native trace only."
 
 def main (args : List String) : IO Unit := do
