@@ -1,0 +1,64 @@
+name: THUS Farm offline SDK build preparation
+on:
+  push:
+    paths:
+      - 'research/farm-sbf/preflight/offline*'
+      - 'research/farm-sbf/preflight/test_offline_vendor.py'
+      - '.github/workflows/farm-offline-vendor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: farm-sdk-source-review-inputs
+          run-id: 48502894064
+          github-token: ${{ github.token }}
+          repository: sicutdeusvult/THUS
+          path: ${{ runner.temp }}/farm-source-review
+      - name: Test offline vendor verifier
+        run: |
+          python3 -m unittest discover -s research/farm-sbf/preflight -p test_offline_vendor.py -v
+          bash -n research/farm-sbf/preflight/offline-build.sh
+      - name: Prepare exact local dependency source replacement
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/farm-offline"
+          python3 research/farm-sbf/preflight/offline_vendor.py prepare research/farm-sbf "$RUNNER_TEMP/farm-source-review" "$RUNNER_TEMP/farm-offline/vendor" "$RUNNER_TEMP/farm-offline/vendor.json"
+      - name: Prove Cargo can resolve the exact lock offline
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          work="$RUNNER_TEMP/farm-offline"
+          mkdir "$work/home" "$work/cargo-home"
+          python3 - "$work/vendor" "$work/cargo-home/config.toml" <<'PY'
+          import json,sys
+          from pathlib import Path
+          Path(sys.argv[2]).write_text('[source.crates-io]\nreplace-with="verified-vendor"\n[source.verified-vendor]\ndirectory='+json.dumps(sys.argv[1])+'\n[net]\noffline=true\n')
+          PY
+          rustup_home="$(rustup show home)"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$work/home" PATH="$HOME/.cargo/bin:/usr/bin:/bin" RUSTUP_HOME="$rustup_home" CARGO_HOME="$work/cargo-home" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && rustup run 1.85.1 cargo metadata --manifest-path research/farm-sbf/Cargo.toml --locked --offline --format-version 1' bash "$outer_net" > "$work/offline-metadata.json"
+          git diff --exit-code -- research/farm-sbf/Cargo.lock
+      - name: Record missing review receipt without claiming a build
+        run: |
+          test ! -f research/farm-sbf/source-review-approval.json
+          echo 'Preparation only: dependency source and license review not complete. Farm build not invoked.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farm-offline-build-preparation
+          path: |
+            ${{ runner.temp }}/farm-offline/vendor.json
+            ${{ runner.temp }}/farm-offline/offline-metadata.json
+          if-no-files-found: warn
