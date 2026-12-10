@@ -1,5 +1,5 @@
-// Local genesis-fixture adapter candidate only. No account creation,
-// initialization, arbitrary CPI or production configuration instructions.
+// Local fixture adapter with atomic position creation during deposit.
+// Farm/vault initialization, closure and production configuration remain absent.
 // Build is intentionally gated on a separately reviewed SDK lock and SBF toolchain.
 use super::*;
 #[cfg(not(feature = "modular-runtime"))]
@@ -81,11 +81,66 @@ fn capture(a:&[AccountInfo<'_>])->Result<Vec<Snapshot>,ProgramError>{
         lamports:**x.try_borrow_lamports()?,signer:x.is_signer,writable:x.is_writable,
         executable:x.executable,data:x.try_borrow_data()?.to_vec()})).collect()
 }
-fn process_instruction(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramResult{
+// The only new lifecycle path is a deposit with a tenth account: the
+// canonical read-only executable System Program. Existing 8/9-account
+// genesis fixtures retain their exact prior admission and transfer rules.
+fn create_position(program:&Pubkey,all:&[AccountInfo<'_>],e:&Expected,
+    ix:&[u8],slot:u64,rent:&Rent,farm:&Pubkey,id:u64,pos_bump:u8)
+    ->Result<Vec<Snapshot>,ProgramError>{
+    check(all.len()==10)?;
+    let a=&all[..9];let system=&all[9];
+    check(system.key.to_bytes()==SYSTEM && system.executable && !system.is_writable && !system.is_signer)?;
+    // Bound data copies for non-executable roles, including the empty PDA.
+    for (i,len) in [(ACTOR,0),(FARM,88),(AUTH,0),(MINT_I,82),
+        (PRINCIPAL,165),(REWARDS,165),(USER,165),(POS,0)]{
+        check(a[i].data_len()==len)?;
+    }
+    let mut before=capture(a)?;
+    let (due,remaining,funded)={
+        let b:Vec<_>=before.iter().map(Snapshot::view).collect();
+        position_creation(e,&b,ix,slot,rent.minimum_balance(81),
+            rent.minimum_balance(0)).map_err(invalid)?
+    };
+    let id_bytes=id.to_le_bytes();let bump_bytes=[pos_bump];
+    let seeds:&[&[u8]]=&[b"position-v1",farm.as_ref(),&id_bytes,&bump_bytes];
+    let sys=*system.key;
+    if due>0{
+        let fund=Instruction{program_id:sys,accounts:vec![
+            AccountMeta::new(*a[ACTOR].key,true),AccountMeta::new(*a[POS].key,false)],
+            data:position_transfer_data(due).to_vec()};
+        invoke(&fund,&[a[ACTOR].clone(),a[POS].clone(),system.clone()])?;
+    }
+    // Allocate and assign rather than CreateAccount, so unsolicited SOL
+    // prefunding cannot permanently block the next position nonce.
+    let allocate=Instruction{program_id:sys,accounts:vec![AccountMeta::new(*a[POS].key,true)],
+        data:position_allocate_data().to_vec()};
+    invoke_signed(&allocate,&[a[POS].clone(),system.clone()],&[seeds])?;
+    let assign=Instruction{program_id:sys,accounts:vec![AccountMeta::new(*a[POS].key,true)],
+        data:position_assign_data().to_vec()};
+    invoke_signed(&assign,&[a[POS].clone(),system.clone()],&[seeds])?;
+    before[ACTOR].lamports=remaining;
+    before[POS].lamports=funded;
+    before[POS].owner=program.to_bytes();
+    before[POS].data=vec![0;81];
+    // Check the complete actual post-creation state before proceeding to
+    // the existing token-CPI gate. No reference borrows cross invocations.
+    for (p,x) in before.iter().zip(a){
+        check(x.key.to_bytes()==p.key && x.owner.to_bytes()==p.owner &&
+            x.lamports()==p.lamports && x.is_signer==p.signer &&
+            x.is_writable==p.writable && x.executable==p.executable)?;
+        let data=x.try_borrow_data()?;
+        check(&**data==p.data.as_slice())?;
+    }
+    check(rent.is_exempt(a[POS].lamports(),a[POS].data_len()))?;
+    Ok(before)
+}
+fn process_instruction(program:&Pubkey,all:&[AccountInfo<'_>],ix:&[u8])->ProgramResult{
     check(program.to_bytes()==PROGRAM)?;
     let action=decode_instruction(ix).map_err(invalid)?;
+    let creating=all.len()==10 && matches!(&action,Action::Deposit(..));
     let nonce=match action{Action::Fund(_)=>None,Action::Deposit(id,_)|Action::Exit(id)=>Some(id)};
-    check(a.len()==if nonce.is_some(){9}else{8})?;
+    check(creating || all.len()==if nonce.is_some(){9}else{8})?;
+    let a=if creating{&all[..9]}else{all};
     // Only the program-owned, fixed-layout farm can supply its immutable ID.
     check(a[FARM].owner==program && a[FARM].data_len()==88)?;
     let f=Farm::decode(&a[FARM].try_borrow_data()?).map_err(invalid)?;
@@ -96,10 +151,11 @@ fn process_instruction(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramRe
     let (principal,_)=derive(&[b"principal-v1",farm.as_ref()],program)?;
     let (rewards,_)=derive(&[b"reward-v1",farm.as_ref()],program)?;
     let (user,_)=derive(&[a[ACTOR].key.as_ref(),token.as_ref(),mint.as_ref()],&ATA)?;
-    let position=match nonce{
+    let position_derived=match nonce{
         None=>None,
-        Some(id)=>Some(derive(&[b"position-v1",farm.as_ref(),&id.to_le_bytes()],program)?.0.to_bytes()),
+        Some(id)=>Some(derive(&[b"position-v1",farm.as_ref(),&id.to_le_bytes()],program)?),
     };
+    let position=position_derived.as_ref().map(|(key,_)|key.to_bytes());
     validate_actor_curve(a[ACTOR].key)?;
     let e=Expected{farm_id:f.id,actor:a[ACTOR].key.to_bytes(),farm:farm.to_bytes(),
         authority:authority.to_bytes(),principal:principal.to_bytes(),rewards:rewards.to_bytes(),
@@ -109,10 +165,14 @@ fn process_instruction(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramRe
     for i in [FARM,MINT_I,PRINCIPAL,REWARDS,USER]{
         check(rent.is_exempt(a[i].lamports(),a[i].data_len()))?;
     }
-    if nonce.is_some(){check(rent.is_exempt(a[POS].lamports(),a[POS].data_len()))?;}
-    // Validate the entire input before any invocation. In particular,
-    // a deposit position is already allocated by the synthetic genesis bank.
-    let before=capture(a)?;
+    if nonce.is_some() && !creating{check(rent.is_exempt(a[POS].lamports(),a[POS].data_len()))?;}
+    // For creation, the complete projected input is checked before any
+    // system CPI, then the actual result is checked against that projection.
+    let before=if creating{
+        create_position(program,all,&e,ix,slot,&rent,&farm,
+            nonce.ok_or(ProgramError::InvalidArgument)?,
+            position_derived.ok_or(ProgramError::InvalidSeeds)?.1)?
+    }else{capture(a)?};
     let b:Vec<_>=before.iter().map(Snapshot::view).collect();
     let planned=prepare(&e,&b,ix,slot).map_err(invalid)?;
     let bump_bytes=[bump];

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import bs58 from 'bs58';
-import {Keypair,PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram} from '@solana/web3.js';
+import {Keypair,PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram,SystemProgram} from '@solana/web3.js';
 import {TOKEN_PROGRAM_ID,getAssociatedTokenAddressSync,createTransferCheckedInstruction} from '@solana/spl-token';
 import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
 import {depositor,keys,snapshot,mintData,tokenData} from '../farm-spl/fixtures.mjs';
@@ -268,4 +268,145 @@ test('local Farm SBF: multi-owner reservations, zero-free mature exit, donation 
   assert.throws(()=>modeled(b,{kind:'exit',id:1n}));
   reject(b,[ix(b,{kind:'exit',id:1n})]);
   console.log('Multi-owner local runtime: 5 accepted Farm transitions, 5 rejected transactions, uncredited donation, mature zero-free withdrawals, successful-first-instruction rollback; exact account bytes and CPI checked.');
+});
+
+/** Actual System Program CPI position lifecycle with no preallocated
+ * program-owned position accounts. Farm/vaults still genesis fixtures. */
+test('local Farm SBF: atomic PDA position creation, rent top-up, rollback and tombstone protection', {timeout:120000}, async()=>{
+  const artifact=process.env.THUS_FARM_SBF_FILE,digest=process.env.THUS_FARM_SBF_SHA256;
+  assert.ok(artifact && /^[0-9a-f]{64}$/.test(digest||''));
+  const elf=readFileSync(artifact);
+  assert.equal(elf.subarray(0,4).toString('hex'),'7f454c46');
+  assert.equal(createHash('sha256').update(elf).digest('hex'),digest);
+  assert.equal(svmMissing(),'','pinned local LiteSVM required');
+  const bank=startBank({slot:10});
+  bank.svm.addProgramFromFile(keys.program,artifact);
+  // Separate synthetic transaction fee payer: actor lamport delta must
+  // equal the rent top-up exactly, not include transaction fees.
+  const feePayer=Keypair.fromSeed(Buffer.alloc(32,13));
+  bank.fund(feePayer.publicKey,10);bank.fund(depositor.publicKey,10);
+  let f=initial({farmId:0n,startSlot:10n,endSlot:40n,rateNum:1n,rateDen:100n});
+  const positions=new Map(),rentBalances=new Map();
+  const token=TOKEN_PROGRAM_ID.toBase58(),system=SystemProgram.programId.toBase58();
+  const pos=id=>PublicKey.findProgramAddressSync([Buffer.from('position-v1'),pk(keys.farm).toBuffer(),le(id)],pk(keys.program))[0].toBase58();
+  const set=(address,programAddress,data,lamports=10000000n)=>bank.svm.setAccount({address,programAddress,data,lamports,executable:false,space:BigInt(data.length)});
+  for(const a of Object.values(snapshot().accounts))set(a.address,a.owner,a.data);
+  set(keys.farm,keys.program,encodeFarm(f));set(keys.authority,system,Buffer.alloc(0));
+  const min=bank.svm.minimumBalanceForRentExemption(81n);
+  const prefund=bank.svm.minimumBalanceForRentExemption(0n);
+  assert.ok(min>prefund&&prefund>0n);
+  assert.equal(bank.acct(pos(0n)),null);assert.equal(bank.acct(pos(1n)),null);
+  const protectedAddresses=[keys.farm,keys.mint,keys.principal,keys.rewards,keys.userToken,keys.authority,keys.depositor,pos(0n),pos(1n),pos(2n)];
+  const saved=()=>protectedAddresses.map(address=>bank.acct(address));
+  let expectedUserSol=BigInt(bank.acct(keys.depositor).lamports);
+  const balances={principal:0n,rewards:0n,user:1000n};
+  const roles={principal:keys.principal,rewards:keys.rewards,user:keys.userToken};
+  const check=()=>{
+    assert.deepEqual(Buffer.from(bank.acct(keys.farm).data[0],'base64'),encodeFarm(f));
+    for(const [role,address] of Object.entries(roles)){
+      const acct=bank.acct(address),owner=role==='user'?keys.depositor:keys.authority;
+      assert.equal(acct.owner,token);assert.equal(acct.lamports,10000000);assert.equal(acct.executable,false);
+      assert.deepEqual(Buffer.from(acct.data[0],'base64'),tokenData(owner,balances[role]));
+    }
+    assert.deepEqual(Buffer.from(bank.acct(keys.mint).data[0],'base64'),mintData(1000n));
+    for(const [id,p] of positions){
+      const acct=bank.acct(pos(id));assert.equal(acct.owner,keys.program);
+      assert.equal(BigInt(acct.lamports),rentBalances.get(id));assert.equal(acct.executable,false);assert.equal(acct.space,81);
+      assert.deepEqual(Buffer.from(acct.data[0],'base64'),encodePosition(p));
+    }
+    assert.equal(BigInt(bank.acct(keys.depositor).lamports),expectedUserSol);
+    assert.equal(balances.principal,f.principal);assert.equal(balances.rewards,f.free+f.reserved);
+    assert.equal(balances.principal+balances.rewards+balances.user,1000n);
+  };
+  const make=(action,creating=false)=>{
+    const has=action.kind!=='fund';
+    const data=action.kind==='fund'?Buffer.concat([Buffer.from([0]),le(action.amount)]):
+      action.kind==='deposit'?Buffer.concat([Buffer.from([1]),le(action.id),le(action.amount)]):
+      Buffer.concat([Buffer.from([2]),le(action.id)]);
+    return new TransactionInstruction({programId:pk(keys.program),data,keys:[
+      {pubkey:depositor.publicKey,isSigner:true,isWritable:true},
+      {pubkey:pk(keys.farm),isSigner:false,isWritable:true},
+      {pubkey:pk(keys.authority),isSigner:false,isWritable:false},
+      {pubkey:pk(keys.mint),isSigner:false,isWritable:false},
+      {pubkey:pk(keys.principal),isSigner:false,isWritable:true},
+      {pubkey:pk(keys.rewards),isSigner:false,isWritable:true},
+      {pubkey:pk(keys.userToken),isSigner:false,isWritable:true},
+      {pubkey:TOKEN_PROGRAM_ID,isSigner:false,isWritable:false},
+      ...(has?[{pubkey:pk(pos(action.id)),isSigner:false,isWritable:true}]:[]),
+      ...(creating?[{pubkey:SystemProgram.programId,isSigner:false,isWritable:false}]:[])]});
+  };
+  const tx=(...ix)=>new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({units:400000}),...ix);
+  const send=async(...ix)=>bank.send(tx(...ix),[feePayer,depositor]);
+  const predict=action=>plan(f,{...action,slot:BigInt(bank.slot()),owner:depositor.publicKey.toBuffer(),signed:true},
+    action.kind==='exit'?positions.get(action.id):null);
+  const apply=async(action,creating=false)=>{
+    bank.nextSlot();const expected=predict(action);
+    const old=creating?BigInt(bank.acct(pos(action.id))?.lamports??0):0n;
+    const due=creating?(min>old?min-old:0n):0n;
+    const sig=await send(make(action,creating));
+    const receipt=bank.history.get(sig);assert.ok(receipt&&receipt.units>0);
+    const index=receipt.top.findIndex(x=>x.programId===keys.program);
+    assert.equal(receipt.inner.length,1);assert.equal(receipt.inner[0].index,index);
+    const legs=receipt.inner[0].instructions;let j=0;
+    const systemLeg=(accounts,data)=>{
+      const leg=legs[j++];assert.ok(leg);assert.equal(leg.programId,system);
+      assert.equal(leg.stackHeight,2);assert.deepEqual(leg.accounts,accounts);
+      assert.deepEqual(Buffer.from(bs58.decode(leg.data)),data);
+    };
+    if(creating){
+      if(due>0n)systemLeg([keys.depositor,pos(action.id)],Buffer.concat([Buffer.from([2,0,0,0]),le(due)]));
+      systemLeg([pos(action.id)],Buffer.concat([Buffer.from([8,0,0,0]),le(81n)]));
+      systemLeg([pos(action.id)],Buffer.concat([Buffer.from([1,0,0,0]),pk(keys.program).toBuffer()]));
+      expectedUserSol-=due;rentBalances.set(action.id,old+due);
+    }
+    for(const t of expected.transfers){
+      const leg=legs[j++];assert.ok(leg);assert.equal(leg.programId,token);assert.equal(leg.stackHeight,2);
+      assert.deepEqual(leg.accounts,[roles[t.from],keys.mint,roles[t.to],t.from==='user'?keys.depositor:keys.authority]);
+      assert.deepEqual(Buffer.from(bs58.decode(leg.data)),Buffer.concat([Buffer.from([12]),le(t.amount),Buffer.from([0])]));
+      balances[t.from]-=t.amount;balances[t.to]+=t.amount;
+    }
+    assert.equal(j,legs.length,'no other CPI allowed');
+    f=expected.farm;if(expected.position)positions.set(expected.position.id,expected.position);
+    check();console.log('position lifecycle',action.kind,'create',creating,'rent top-up',String(due),'CU',receipt.units);
+  };
+  const reject=async(instructions,firstSucceeded=false)=>{
+    const prior=saved();
+    bank.nextSlot();
+    const transaction=tx(...instructions);transaction.feePayer=feePayer.publicKey;
+    transaction.recentBlockhash=bank.svm.latestBlockhash();transaction.sign(feePayer,depositor);
+    const result=bank.rpc({jsonrpc:'2.0',id:1,method:'sendTransaction',params:[transaction.serialize().toString('base64'),{encoding:'base64',skipPreflight:true}]});
+    assert.equal(result.error?.code,-32002);
+    const logs=result.error.data.logs;
+    assert.equal(logs.filter(l=>l===`Program ${keys.program} invoke [1]`).length,firstSucceeded?2:1);
+    assert.equal(logs.filter(l=>l.startsWith(`Program ${keys.program} failed:`)).length,1);
+    assert.equal(logs.filter(l=>l===`Program ${keys.program} success`).length,firstSucceeded?1:0);
+    assert.equal(logs.filter(l=>l===`Program ${system} success`).length,firstSucceeded?3:0);
+    assert.equal(logs.filter(l=>l===`Program ${token} success`).length,firstSucceeded?1:0);
+    assert.deepEqual(saved(),prior,'atomic position/rent/token rollback');
+    check();
+  };
+  await apply({kind:'fund',amount:100n});
+  const tooLarge={kind:'deposit',id:0n,amount:900n};
+  await reject([make(tooLarge,true)]);assert.equal(bank.acct(pos(0n)),null);
+  const d0={kind:'deposit',id:0n,amount:100n};
+  // First instruction must create/fund/assign PDA and transfer tokens,
+  // then duplicate nonce fails. No allocation or rent debit may survive.
+  await reject([make(d0,true),make(d0,true)],true);assert.equal(bank.acct(pos(0n)),null);
+  await apply(d0,true);
+  // Real System Program transfer to an unallocated canonical PDA:
+  // a third party's unsolicited lamports cannot block the next deposit.
+  bank.nextSlot();
+  await bank.send(new Transaction().add(SystemProgram.transfer({fromPubkey:feePayer.publicKey,toPubkey:pk(pos(1n)),lamports:Number(prefund)})),[feePayer]);
+  assert.equal(bank.acct(pos(1n)).owner,system);
+  assert.equal(BigInt(bank.acct(pos(1n)).lamports),prefund);
+  assert.equal(bank.acct(pos(1n)).space,0);
+  await apply({kind:'deposit',id:1n,amount:100n},true);
+  await reject([make(d0,true)]); // cannot initialize an existing live position
+  await apply({kind:'exit',id:0n});
+  await reject([make(d0,true)]); // cannot recreate tombstone
+  await apply({kind:'exit',id:1n});
+  assert.equal(f.nextId,2n);assert.equal(f.principal,0n);assert.equal(f.reserved,0n);
+  assert.equal(positions.get(0n).closed,true);assert.equal(positions.get(1n).closed,true);
+  assert.equal(bank.acct(pos(2n)),null);
+  console.log('Position lifecycle: fresh PDA and prefunded PDA created by actual System CPI; exact rent, rollback and tombstones matched.');
 });

@@ -91,6 +91,41 @@ fn prepare(e:&Expected,a:&[Account],ix:&[u8],slot:u64)->R<Plan>{
     projected_balances([pb,rb,ub],&plan.transfers)?;
     Ok(plan)
 }
+// Fixed SystemInstruction ABI (legacy bincode enum discriminant u32 LE).
+// Reviewed against checksum-bound solana-system-interface 1.0.0 source.
+// No new SDK dependency, generic dispatcher, or arbitrary CPI instruction.
+fn position_transfer_data(n:u64)->[u8;12]{
+    let mut b=[0;12];b[..4].copy_from_slice(&2u32.to_le_bytes());write(&mut b,4,n);b
+}
+fn position_allocate_data()->[u8;12]{
+    let mut b=[0;12];b[..4].copy_from_slice(&8u32.to_le_bytes());write(&mut b,4,81);b
+}
+fn position_assign_data()->[u8;36]{
+    let mut b=[0;36];b[..4].copy_from_slice(&1u32.to_le_bytes());b[4..].copy_from_slice(&PROGRAM);b
+}
+// Predict only the allowed rent funding/assignment of a canonical empty
+// system-owned position. Reuse the full existing prepare gate on the exact
+// projected account views BEFORE executing any System Program CPI.
+fn position_creation(e:&Expected,a:&[Account],ix:&[u8],slot:u64,
+    min_pos:u64,min_actor:u64)->R<(u64,u64,u64)>{
+    require(matches!(decode_instruction(ix)?,Action::Deposit(..)) && a.len()==9)?;
+    let p=&a[POS];
+    require(p.key==e.position.ok_or(())? && p.owner==SYSTEM &&
+        p.data.is_empty() && !p.executable && !p.signer && p.writable)?;
+    require(a[ACTOR].writable && min_pos>0)?;
+    let due=min_pos.saturating_sub(p.lamports);
+    let remaining=sub(a[ACTOR].lamports,due)?;
+    require(remaining>0 && remaining>=min_actor)?;
+    let funded=add(p.lamports,due)?;
+    let blank=[0;81];
+    let mut projected=a.to_vec();
+    projected[ACTOR].lamports=remaining;
+    projected[POS].lamports=funded;
+    projected[POS].owner=PROGRAM;
+    projected[POS].data=&blank;
+    prepare(e,&projected,ix,slot)?;
+    Ok((due,remaining,funded))
+}
 fn role(s:&str)->R<usize>{
     match s{"principal"=>Ok(0),"rewards"=>Ok(1),"user"=>Ok(2),_=>Err(())}
 }
@@ -152,6 +187,38 @@ mod tests {
     fn instruction(tag:u8,id:u64,n:u64)->Vec<u8>{
         let mut b=vec![tag];b.extend(id.to_le_bytes());
         if tag==1{b.extend(n.to_le_bytes());}b
+    }
+    #[test]fn position_creation_projects_rent_and_reuses_all_deposit_checks(){
+        let e=fixture();let f=terms().encode();let m=mint_bytes();
+        let p=token_bytes(e.authority,0);let r=token_bytes(e.authority,30);
+        let u=token_bytes(e.actor,970);let blank=[0;81];
+        let mut a=accounts(&e,&f,&m,&p,&r,&u,&blank);
+        let ix=instruction(1,0,100);
+        a[POS].owner=SYSTEM;a[POS].data=&[];a[POS].lamports=0;
+        assert_eq!(position_creation(&e,&a,&ix,10,1_500_000,900_000),Ok((1_500_000,8_500_000,1_500_000)));
+        a[POS].lamports=1_000_000;
+        assert_eq!(position_creation(&e,&a,&ix,10,1_500_000,900_000),Ok((500_000,9_500_000,1_500_000)));
+        a[POS].lamports=2_000_000;
+        assert_eq!(position_creation(&e,&a,&ix,10,1_500_000,900_000),Ok((0,10_000_000,2_000_000)));
+        let mut bad=a.clone();bad[POS].owner=PROGRAM;
+        assert!(position_creation(&e,&bad,&ix,10,1_500_000,900_000).is_err());
+        let mut bad=a.clone();bad[POS].data=&blank;
+        assert!(position_creation(&e,&bad,&ix,10,1_500_000,900_000).is_err());
+        let mut bad=a.clone();bad[POS].key=[99;32];
+        assert!(position_creation(&e,&bad,&ix,10,1_500_000,900_000).is_err());
+        let mut bad=a.clone();bad[ACTOR].writable=false;
+        assert!(position_creation(&e,&bad,&ix,10,1_500_000,900_000).is_err());
+        let mut bad=a.clone();bad[ACTOR].lamports=899_999;
+        assert!(position_creation(&e,&bad,&ix,10,1_500_000,900_000).is_err());
+        assert!(position_creation(&e,&a,&instruction(1,0,400),10,1_500_000,900_000).is_err());
+        assert!(position_creation(&e,&a,&instruction(1,1,100),10,1_500_000,900_000).is_err());
+        assert!(position_creation(&e,&a,&instruction(2,0,0),10,1_500_000,900_000).is_err());
+    }
+    #[test]fn position_creation_system_wire_bytes(){
+        assert_eq!(position_transfer_data(513),[2,0,0,0,1,2,0,0,0,0,0,0]);
+        assert_eq!(position_allocate_data(),[8,0,0,0,81,0,0,0,0,0,0,0]);
+        let b=position_assign_data();
+        assert_eq!(&b[..4],&[1,0,0,0]);assert_eq!(&b[4..],&PROGRAM);
     }
     #[test]fn canonical_instruction_lengths(){
         for (t,n) in [(0,9),(1,17),(2,9)]{
