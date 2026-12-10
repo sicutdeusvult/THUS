@@ -30,7 +30,11 @@ class ToolchainTests(unittest.TestCase):
     def test_elf_flags(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"smoke.so";o=Path(d)/"record.json"
-            b=bytearray(64);b[:6]=b"\x7fELF\x02\x01";struct.pack_into("<HH",b,16,3,247)
-            p.write_bytes(b);elf(p,{"sbpfVersion":0},o)
-            struct.pack_into("<I",b,48,3);p.write_bytes(b)
-            with self.assertRaises(ValueError):elf(p,{"sbpfVersion":0},o)
+            b=bytearray(64);b[:7]=b"\x7fELF\x02\x01\x01";struct.pack_into("<HHI",b,16,3,263,1)
+            struct.pack_into("<H",b,52,64)
+            pin={"sbpfVersion":0,"elfMachine":263,"elfType":3}
+            p.write_bytes(b);elf(p,pin,o)
+            for offset,fmt,value in [(48,"<I",3),(18,"<H",247),(18,"<H",62),(16,"<H",2),(20,"<I",0),(52,"<H",0)]:
+                bad=bytearray(b);struct.pack_into(fmt,bad,offset,value);p.write_bytes(bad)
+                with self.subTest(offset=offset,value=value),self.assertRaises(ValueError):
+                    elf(p,pin,o)

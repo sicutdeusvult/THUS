@@ -15,5 +15,10 @@
     "https://github.com/anza-xyz/rust.git": "1e20dd0d58d5fc0fda2a882f3638a337d51df93e",
     "https://github.com/anza-xyz/cargo.git": "bbbd3a76017677319ff85d096a7c9bee9813c3db",
     "https://github.com/anza-xyz/newlib.git": "f0f8003daa3f71a1a3e2f067f8d5bb46e2756514"
-  }
+  },
+  "rustRelease": "1.95.0-dev",
+  "cargoRelease": "1.95.0",
+  "llvmVersion": "22.1.2",
+  "elfMachine": 263,
+  "elfType": 3
 }

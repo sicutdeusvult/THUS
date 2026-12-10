@@ -62,12 +62,31 @@ def extract(pin,archive,dest,out):
     out.write_text(json.dumps(record,indent=2,sort_keys=True)+"\n")
     print("Exact platform-tools archive SHA-256, size, source record and target libraries matched.")
 
+def versions(pin,root):
+    def info(name):
+        lines=(root/name).read_text().splitlines()
+        return dict(x.split(": ",1) for x in lines if ": " in x)
+    rust=info("rust-version.txt")
+    cargo=info("cargo-version.txt")
+    need(rust.get("release")==pin["rustRelease"] and rust.get("commit-hash")==pin["sources"]["https://github.com/anza-xyz/rust.git"]
+         and rust.get("LLVM version")==pin["llvmVersion"],"rustc release/source/LLVM mismatch")
+    need(cargo.get("release")==pin["cargoRelease"] and cargo.get("commit-hash")==pin["sources"]["https://github.com/anza-xyz/cargo.git"],
+         "cargo release/source mismatch")
+    need(rust.get("host")==cargo.get("host")=="x86_64-unknown-linux-gnu","unexpected compiler host")
+    print("Exact rustc and cargo versions and commits matched.")
+
 def elf(path,pin,out):
     b=path.read_bytes()
     need(len(b)>=64 and b[:6]==b"\x7fELF\x02\x01","expected ELF64 little endian")
     etype,machine=struct.unpack_from("<HH",b,16)
     flags=struct.unpack_from("<I",b,48)[0]
-    need(etype==3 and machine==247 and flags==pin["sbpfVersion"],"unexpected ELF type/machine/SBPF flags")
+    # This exact toolchain emits EM_SBPF (263), not the legacy EM_BPF
+    # (247). Do not accept arbitrary machine IDs or SBPF versions.
+    need(b[6:16]==b"\x01"+bytes(9),"unexpected ELF identification")
+    need(struct.unpack_from("<I",b,20)[0]==1 and struct.unpack_from("<H",b,52)[0]==64,
+         "unexpected ELF version/header size")
+    need(etype==pin["elfType"] and machine==pin["elfMachine"] and flags==pin["sbpfVersion"],
+         f"unexpected ELF type/machine/SBPF flags: {etype}/{machine}/{flags}")
     report={"scope":"dependency-free local SBF compiler smoke only; not Farm code or runtime proof",
         "sha256":digest(path),"bytes":len(b),"elfType":etype,"machine":machine,"flags":flags,
         "farmCompiled":False,"runtimeExecuted":False}
@@ -79,4 +98,5 @@ if __name__=="__main__":
     pin=json.loads(Path(sys.argv[2]).read_text())
     if mode=="extract":extract(pin,*map(Path,sys.argv[3:]))
     elif mode=="elf":elf(Path(sys.argv[3]),pin,Path(sys.argv[4]))
+    elif mode=="versions":versions(pin,Path(sys.argv[3]))
     else:raise ValueError("unknown mode")

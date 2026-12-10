@@ -53,10 +53,51 @@ jobs:
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
             env -i HOME="$work/home" PATH=/usr/bin:/bin LC_ALL=C \
             bash "$dir/smoke.sh" "$work/toolchain" "$dir/smoke.rs" "$work/out" "$outer_net"
+          python3 "$dir/toolchain.py" versions "$dir/toolchain-pin.json" "$work/out"
+          readelf -h "$work/out/thus_sbf_smoke.so" > "$work/out/elf-header.txt"
           python3 "$dir/toolchain.py" elf "$dir/toolchain-pin.json" "$work/out/thus_sbf_smoke.so" "$work/out/smoke.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: farm-sbf-toolchain-preflight
           path: ${{ runner.temp }}/farm-sbf-preflight/out/
+          if-no-files-found: warn
+  local-loader-smoke:
+    needs: toolchain-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: farm-sbf-toolchain-preflight
+          path: ${{ runner.temp }}/farm-sbf-smoke-input
+      - name: Fetch existing pinned local runtime fixtures
+        run: |
+          npm ci --ignore-scripts
+          npm run chain:fixture
+      - name: Execute the exact dependency-free binary offline
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/farm-sbf-smoke-input"
+          mkdir "$work/home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            THUS_SBF_SMOKE_FILE="$work/thus_sbf_smoke.so" THUS_SBF_SMOKE_RECORD="$work/smoke.json" \
+            THUS_SBF_RUNTIME_REPORT="$work/runtime-smoke.json" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-sbf/preflight/smoke-runtime.test.mjs' bash "$outer_net"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farm-sbf-local-loader-smoke
+          path: ${{ runner.temp }}/farm-sbf-smoke-input/runtime-smoke.json
           if-no-files-found: warn
