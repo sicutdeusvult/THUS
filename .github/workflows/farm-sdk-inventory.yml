@@ -1,0 +1,43 @@
+name: THUS Farm SDK static inventory
+on:
+  push:
+    paths:
+      - 'research/farm-program/sdk_inventory.py'
+      - 'research/farm-program/test_sdk_inventory.py'
+      - '.github/workflows/farm-sdk-inventory.yml'
+      - 'research/farm-program/Cargo.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact resolution candidate (not a fresh resolution)
+        uses: actions/download-artifact@v4
+        with:
+          name: farm-sdk-lock-candidate
+          run-id: 48458529106
+          github-token: ${{ github.token }}
+          repository: sicutdeusvult/THUS
+          path: ${{ runner.temp }}/farm-sdk-candidate
+      - name: Test inventory verifier offline
+        run: |
+          cd research/farm-program
+          python3 -m unittest -v test_sdk_inventory.py
+      - name: Verify registry archives and record static review inputs
+        run: |
+          set -euo pipefail
+          python3 research/farm-program/sdk_inventory.py "$RUNNER_TEMP/farm-sdk-candidate" research/farm-program/Cargo.toml "$RUNNER_TEMP/farm-sdk-candidate/SDK-INVENTORY.json"
+          cd "$RUNNER_TEMP/farm-sdk-candidate"
+          sha256sum Cargo.toml Cargo.lock manifest-metadata.json SDK-INVENTORY.json > INVENTORY.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farm-sdk-static-inventory
+          path: ${{ runner.temp }}/farm-sdk-candidate/
+          if-no-files-found: error
