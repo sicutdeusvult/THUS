@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "asset": "existing THUS platform token",
+  "selection": "explicit user approval of asset choice on 2026-12-10",
+  "cluster": "mainnet",
+  "serviceId": "srv-dcb7gkp7lnhs73dschhg",
+  "launchpadOrigin": "https://thus-pa5p.onrender.com",
+  "rpcEndpoint": "https://api.mainnet-beta.solana.com",
+  "mint": null,
+  "programId": null,
+  "productionTerms": null,
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false,
+  "authorityChangeApproved": false,
+  "immutabilityApproved": false
+}

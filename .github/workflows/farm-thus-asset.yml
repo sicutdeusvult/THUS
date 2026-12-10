@@ -1,0 +1,44 @@
+name: THUS Farm selected THUS asset read-only observation
+on:
+  push:
+    branches:
+      - research/farm-program
+    paths:
+      - 'research/farm-release/observe-thus*.mjs'
+      - 'research/farm-release/asset-selection.json'
+      - '.github/workflows/farm-thus-asset.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-observation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify offline discovery and fail-closed fixtures
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/thus-asset-home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/thus-asset-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/observe-thus.test.mjs' bash "$outer_net"
+      - name: Observe selected asset through fixed public HTTPS GETs and finalized RPC reads
+        run: |
+          set -euo pipefail
+          env -i HOME="$RUNNER_TEMP/thus-asset-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            node research/farm-release/observe-thus-cli.mjs "$RUNNER_TEMP/thus-asset-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-farm-selected-asset-observation
+          path: ${{ runner.temp }}/thus-asset-evidence/
+          if-no-files-found: warn
