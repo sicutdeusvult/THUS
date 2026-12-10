@@ -95,6 +95,16 @@ jobs:
         run: bash research/solanalib/check-farm.sh
       - name: Build, audit and differentially test the multi-position Farm ledger
         run: bash research/solanalib/check-farm-ledger.sh
+      - name: Build dependency-free pinned native Farm transition candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          rustup run 1.85.1 rustc --version | tee research/solanalib/farm-rust-version.txt
+          rustup run 1.85.1 rustc --edition=2021 --test research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-test"
+          "$RUNNER_TEMP/farm-native-test"
+          rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes -C opt-level=2 research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-plan"
+          echo "THUS_FARM_RUST=$RUNNER_TEMP/farm-native-plan" >> "$GITHUB_ENV"
       - name: Compare Farm byte-state and transfer plans with audited native ledger corpus
         run: node research/farm-program/ledger-differential.mjs
       - name: Package and verify the audited Machine distribution
@@ -148,5 +158,6 @@ jobs:
             research/solanalib/farm-ledger-audit.txt
             research/solanalib/farm-ledger-differential.json
             research/solanalib/farm-account-differential.json
+            research/solanalib/farm-rust-version.txt
             research/solanalib/lake-manifest.json
           if-no-files-found: error

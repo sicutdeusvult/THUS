@@ -7,6 +7,8 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {initial,plan,encodeFarm,decodeFarm,encodePosition,decodePosition} from './account-state.mjs';
 
+import {compareNative,rustEvidence} from './native-differential.mjs';
+
 const ledgerDir=new URL('../solanalib/',import.meta.url);
 const file=name=>new URL(name,ledgerDir);
 const bytes=name=>readFileSync(file(name));
@@ -27,7 +29,10 @@ function compare(c,index){
   const terms={farmId:0n,startSlot,endSlot,rateNum,rateDen};
   let f=initial(terms),book=[],funded=BigInt(c.budget),paid=0n;
   // The Lean initial budget is prefunded. This is a synthetic fixture only.
-  if(funded>0n)f=plan(f,{kind:'fund',owner:key(0n),signed:true,slot:startSlot,amount:funded}).farm;
+  if(funded>0n){
+    const action={kind:'fund',owner:key(0n),signed:true,slot:startSlot,amount:funded};
+    const n=plan(f,action);compareNative(f,action,null,n,null);f=n.farm;
+  }
   f=decodeFarm(encodeFarm(f));
   const snapshot=()=>{
     const live=book.filter(p=>!p.closed);
@@ -55,7 +60,7 @@ function compare(c,index){
     let next,event,newBook=[...book],nextFunded=funded,nextPaid=paid;
     // Only rejection from the candidate's actual transition invocation
     // counts as rejection. Assertions/codec failures outside it fail CI.
-    let failure=null;
+    let failure=null, nativeAction=null, nativePosition=null;
     try{
       if(kind==='time'){
         // Clock advancement is an external model operation; the eventual
@@ -63,14 +68,16 @@ function compare(c,index){
         if(ns[0]<f.slot)throw new Error('clock rollback');
         next={farm:{...f,slot:ns[0]},position:null,transfers:[]};
       }else if(kind==='fund'){
-        next=plan(f,{kind,owner:key(0n),signed:true,slot:f.slot,amount:ns[0]});
+        nativeAction={kind,owner:key(0n),signed:true,slot:f.slot,amount:ns[0]};next=plan(f,nativeAction);
       }else if(kind==='deposit'){
-        next=plan(f,{kind,owner:key(ns[0]),signed:ns[2]===1n,slot:f.slot,id:f.nextId,amount:ns[1]});
+        nativeAction={kind,owner:key(ns[0]),signed:ns[2]===1n,slot:f.slot,id:f.nextId,amount:ns[1]};next=plan(f,nativeAction);
       }else if(kind==='exit'){
         const p=ns[1]<BigInt(book.length)?book[Number(ns[1])]:null;
-        next=plan(f,{kind,owner:key(ns[0]),signed:ns[2]===1n,slot:f.slot,id:ns[1]},p);
+        nativeAction={kind,owner:key(ns[0]),signed:ns[2]===1n,slot:f.slot,id:ns[1]};nativePosition=p;next=plan(f,nativeAction,p);
       }else assert.fail('unknown corpus action: '+raw);
     }catch(e){failure=e;}
+    // Outside the rejection catch: disagreement, crash or malformed output fails CI.
+    if(kind!=='time'){assert.ok(nativeAction);compareNative(f,nativeAction,nativePosition,next,failure);}
     if(failure){
       assert.ok(['fund','time','deposit','exit'].includes(kind));
       assert.equal(expected.ok,false,'unexpected candidate rejection: '+raw+' '+failure);
@@ -122,6 +129,6 @@ const result={schema:1,scope:'Native Lean / Python checked corpus versus local a
   nativeSha256:corpus.nativeSha256,corpusSha256:hash(corpusBytes),
   plannerSha256:hash(readFileSync(new URL('account-state.mjs',import.meta.url))),
   comparisonSha256:hash(readFileSync(new URL(import.meta.url))),
-  cases:reports,accepted,rejected,transitions,verifiedOnChainProgram:false};
+  rust:rustEvidence,cases:reports,accepted,rejected,transitions,verifiedOnChainProgram:false};
 writeFileSync(file('farm-account-differential.json'),JSON.stringify(result,null,2)+'\n');
-console.log('Farm byte-state differential:',reports.length,'cases,',accepted,'successful,',rejected,'rejected,',transitions,'accepted transitions checked.');
+console.log('Farm byte-state and native Rust differential:',reports.length,'cases,',accepted,'successful,',rejected,'rejected,',transitions,'accepted transitions checked.');
