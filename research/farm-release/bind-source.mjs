@@ -85,7 +85,7 @@ export function bindSource(input,obs,baseline){
   // A positive supply above the bound is inconsistent with our reviewed
   // no-mint-authority assumption. Neither rule alters existing balance checks.
   i=patch(i,'    mint(&a[MINT_I])?;',
-    '    let supply=mint(&a[MINT_I])?;\\n    require(supply>0 && supply<=RELEASE_OBSERVED_SUPPLY_CEILING)?;');
+    '    let supply=mint(&a[MINT_I])?;\n    require(supply>0 && supply<=RELEASE_OBSERVED_SUPPLY_CEILING)?;');
   // Normal operations still validate actual mint supply against physical
   // balances, not equality to the historical observation. They do not
   // use the initialization-only ceiling as an exit restriction.
