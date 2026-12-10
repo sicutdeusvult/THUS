@@ -1,11 +1,12 @@
-import ThusStakeKernelModel
+import ThusStakeChainUnsigned
 
 namespace ThusStakeKernel
 
--- A bounded resource experiment; no native certificate or admitted axiom.
-set_option maxRecDepth 65536 in
-set_option maxHeartbeats 20000000 in
-theorem kernel_unsigned : witness false = true := by
-  decide +kernel
+/-- The original closed statement. The proof composes kernel-checked slices
+of the paged interpreter, each transported to the unmodified reference
+semantics; no native evaluation and no admitted axiom. -/
+theorem kernel_unsigned : witness false = true :=
+  witness_of_run false Unsigned.reserved Unsigned.preLens Unsigned.cp0 Unsigned.final
+    Unsigned.init Unsigned.run Unsigned.finalOk
 
 end ThusStakeKernel

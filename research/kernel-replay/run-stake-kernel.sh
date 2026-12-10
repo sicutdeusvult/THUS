@@ -41,8 +41,16 @@ if [[ "${1:-}" == --offline ]]; then
   cp "$bundle"/ThusExportStakeLayout.lean "$bundle"/ThusStakeKernelModel.lean \
      "$bundle"/ThusCheckStakeTerms.lean "$bundle"/ThusKernelUnsigned.lean \
      "$bundle"/ThusKernelAuthorized.lean "$bundle"/ThusKernelSlice.lean "$bundle"/ThusTraceStake.lean \
-     "$bundle"/ThusStakeEntryPrefix.lean "$bundle"/ThusCheckpointChain.lean "$bundle"/ThusCompactBuffer.lean .
+     "$bundle"/ThusStakeEntryPrefix.lean "$bundle"/ThusCheckpointChain.lean "$bundle"/ThusCompactBuffer.lean \
+     "$bundle"/ThusPaged.lean .
   cp LICENSE "$out/UPSTREAM-LICENSE"
+  # Paged buffers: the representation of the two large generated inputs and
+  # of the paged interpreter's memory. Generic proofs against the reference
+  # ByteArray operations only; built and replayed before any term uses them.
+  bounded_lean ThusPaged "$lib" "$out/ThusPaged.resources.txt" \
+    2>&1 | tee "$out/paged-build.txt"
+  timeout --kill-after=15s 600s lake env leanchecker ThusPaged \
+    2>&1 | tee "$out/paged-leanchecker.txt"
   lake env lean --run ThusExportStakeLayout.lean "$svm" "$out/layout.json"
   python3 "$bundle/gen_kernel_terms.py" "$svm" "$raw" "$out/layout.json" \
     "$bundle/observation/stake.so" "$out/ThusStakeTerms.lean"
@@ -215,17 +223,45 @@ LEAN
   timeout --kill-after=15s 600s lake env leanchecker ThusFlatSlice \
     2>&1 | tee "$out/flat-slice-replay.txt"
   cp ThusFlatSlice.lean ThusFlatEntryCheckpoint.lean "$out/"
+  # Paged interpreter, paged host calls and the link to the two original
+  # statements. Every theorem is an equality with the unmodified reference
+  # definition; nothing here evaluates the Stake program.
+  cp "$bundle/ThusFastVm.lean" "$bundle/ThusFastHost.lean" "$bundle/ThusFastStake.lean" \
+     "$bundle/ThusFastAudit.lean" "$bundle/ThusFastExport.lean" .
+  for module in ThusFastVm ThusFastHost ThusFastStake; do
+    echo "Building paged stage: $module"
+    bounded_lean "$module" "$lib" "$out/$module.resources.txt" \
+      2>&1 | tee "$out/$module-build.txt"
+    echo "Independently replaying paged stage: $module"
+    timeout --kill-after=15s 600s lake env leanchecker "$module" \
+      2>&1 | tee "$out/$module-leanchecker.txt"
+  done
+  lake env lean ThusFastAudit.lean | tee "$out/fast-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/fast-axioms.txt" "$out/fast-audit.json" --stage fast
+  cp ThusPaged.lean ThusFastVm.lean ThusFastHost.lean ThusFastStake.lean ThusFastAudit.lean \
+     ThusFastExport.lean "$out/"
+  # Native generation of explicit checkpoints and one statement per slice of
+  # at most 1000 interpreter steps. The generated modules are untrusted
+  # input: each statement is proved by decide +kernel and replayed below.
+  # A host call outside the paged host, a non-terminating run or an
+  # unexpected input layout stops the generator and fails this job.
+  timeout --kill-after=15s 300s lake env lean --run ThusFastExport.lean "$out" 1000 \
+    2>&1 | tee "$out/chain-export.txt"
+  cp "$out/ThusStakeChainUnsigned.lean" "$out/ThusStakeChainAuthorized.lean" .
   # Keep the existing virtual-memory bound. Record host memory and the
   # actual peak RSS, so the next attempt can isolate lookup vs VM costs.
   cat /proc/meminfo > "$out/host-meminfo.txt"
   (ulimit -a) > "$out/process-limits.txt"
   # Try the entrypoint lookup in its own bounded kernel module.
-  # Then attempt both full witnesses, even if the lookup probe fails.
-  # Try the lower-cost unsigned case first. Each proof has a separate time
-  # and virtual-memory bound. A timeout, elaborator failure, wrong result
-  # or kernel failure is a failing gate; retain logs for optimization.
+  # Then check both full witnesses, even if the lookup probe fails: for each
+  # fixture the generated slice module first, then the module holding the
+  # original statement, which only composes checked slices. Each module has
+  # a separate time and virtual-memory bound and an independent replay.
+  # A timeout, elaborator failure, wrong result or kernel failure is a
+  # failing gate; retain logs for optimization.
   failed=0
-  for module in ThusKernelEntry ThusKernelUnsigned ThusKernelAuthorized; do
+  for module in ThusKernelEntry ThusStakeChainUnsigned ThusKernelUnsigned \
+      ThusStakeChainAuthorized ThusKernelAuthorized; do
     if bounded_lean "$module" "$lib" "$out/$module.resources.txt" 2>&1 | tee "$out/$module.log"; then
       if timeout --kill-after=15s 600s lake env leanchecker "$module" \
             2>&1 | tee "$out/$module-leanchecker.log"; then
@@ -278,7 +314,7 @@ LEAN
           lake env lean ThusFlatSliceAudit.lean | tee "$out/flat-slice-axioms.txt"
           python3 "$bundle/audit_stake_kernel.py" "$out/flat-slice-axioms.txt" "$out/flat-slice-audit.json" --stage flat-slice
           cp ThusFlatSliceAudit.lean "$out/"
-          echo 'First three linked Stake instruction transitions proved; remaining execution still requires proof.' | tee -a "$out/proof-status.txt"
+          echo 'First three linked Stake instruction transitions proved at the reference level; the complete runs are the slice modules below.' | tee -a "$out/proof-status.txt"
         fi
       else
         printf '%s\n' "$module independent replay failed" | tee -a "$out/proof-status.txt"
@@ -290,6 +326,21 @@ LEAN
     fi
   done
   test "$failed" -eq 0
+  # Named audit of the generated closed checks and composed runs. The slice
+  # theorems are covered transitively through each `run`.
+  cat > ThusChainAudit.lean <<'LEAN'
+import ThusKernelUnsigned
+import ThusKernelAuthorized
+#print axioms ThusStakeKernel.Unsigned.init
+#print axioms ThusStakeKernel.Unsigned.run
+#print axioms ThusStakeKernel.Unsigned.finalOk
+#print axioms ThusStakeKernel.Authorized.init
+#print axioms ThusStakeKernel.Authorized.run
+#print axioms ThusStakeKernel.Authorized.finalOk
+LEAN
+  lake env lean ThusChainAudit.lean | tee "$out/chain-axioms.txt"
+  python3 "$bundle/audit_stake_kernel.py" "$out/chain-axioms.txt" "$out/chain-audit.json" --stage chain
+  cp ThusChainAudit.lean "$out/"
   cat > ThusStakeKernelAudit.lean <<'LEAN'
 import ThusKernelUnsigned
 import ThusKernelAuthorized
@@ -304,7 +355,7 @@ LEAN
   cp "$bundle/pins.json" "$bundle/observation/identity.json" "$out/"
   cp "$raw/raw-differential.json" "$svm/deactivate-fixture.json" "$out/"
   printf '%s\n' "Upstream: $(git rev-parse HEAD)" "Lean: $(pin toolchain)" \
-    'Two closed kernel proof results for preloaded reference BPF semantics; ELF loader linkage and agreement with full instruction entrypoint checked executably.' \
+    'Two closed kernel proof results for preloaded reference BPF semantics, composed from kernel-checked slices of a paged interpreter proved equal to the reference; ELF loader linkage and agreement with full instruction entrypoint checked executably.' \
     'Synthetic state, historical features, not a historical transaction, universal runtime equivalence or kernel ELF loader proof.' > "$out/BUILD-INFO.txt"
   (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
   exit 0

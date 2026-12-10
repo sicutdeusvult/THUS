@@ -16,6 +16,13 @@ IMAGE='4918cbd1c0e71eed855214e9822d03d29e1de7defeb4d11faa621633fbad1249'
 WORDS='a611e89538f381621b1045a8857126c64f21337e00f23864b5e76f17bd1440a1'
 SLOT=469268065
 CHUNK=128
+# Large inputs become paged buffers (ThusPaged): a binary tree over the byte
+# range whose leaves are little-endian Nat pages, written as 1024-byte chunks
+# so that no numeric literal is large. The logical ByteArray is the proved
+# projection `PBuf.toBytes` of that tree. This changes only how the same
+# bytes are written down; the executable link still compares every byte.
+PAGED={'programDataBytes':4,'loadedBytes':4}
+PAGE_CHUNK=1024
 FILES={
     'programBytes':'program-before.bin',
     'programDataBytes':'programdata-before.bin',
@@ -62,6 +69,36 @@ def byte_terms(data, name):
 def word_terms(values):
     return chunks(values,'linkedWords','UInt64','Array UInt64',hex,
                   lambda source:'Array.mk '+source)
+def nat_chunks(data):
+    """Little-endian page value as a Lean term with small literals only."""
+    values=[int.from_bytes(data[i:i+PAGE_CHUNK],'little') for i in range(0,len(data),PAGE_CHUNK)]
+    while values and values[-1]==0:
+        values.pop()
+    if not values:
+        return '0'
+    if len(values)==1:
+        return hex(values[0])
+    return '(ThusFast.natChunks ['+','.join(hex(v) for v in values)+'])'
+def page_tree(data, depth):
+    """A node splits its span as span/2 and span-span/2, like PTree.toList."""
+    if not any(data):
+        return '.zero'
+    if depth==0:
+        return '(.page '+nat_chunks(data)+')'
+    half=len(data)//2
+    return '(.node '+page_tree(data[:half],depth-1)+'\n  '+page_tree(data[half:],depth-1)+')'
+def flatten_tree(data, depth):
+    """Independent model of the Lean projection, used only by the tests."""
+    if depth==0 or not any(data):
+        return bytes(data)
+    half=len(data)//2
+    return flatten_tree(data[:half],depth-1)+flatten_tree(data[half:],depth-1)
+def paged_terms(data, name, depth):
+    require(len(data)>0 and flatten_tree(data,depth)==bytes(data),'empty or inconsistent paged input: '+name)
+    buf=name[:-5]+'Buf' if name.endswith('Bytes') else name+'Buf'
+    return ('def '+buf+' : ThusFast.PBuf :=\n  ⟨'+str(len(data))+', '+str(depth)+', '
+            +page_tree(data,depth)+'⟩\n'
+            'def '+name+' : ByteArray := '+buf+'.toBytes')
 def validate_inputs(svm, raw, layout, elf):
     require(len(elf)==212056 and sha(elf)==ELF,'wrong exact captured ELF')
     i=load(svm/'identity.json')
@@ -114,12 +151,34 @@ def validate_inputs(svm, raw, layout, elf):
 def generate(svm, raw, layout_path, elf_path, output):
     layout=load(layout_path)
     data,words=validate_inputs(svm,raw,layout,elf_path.read_bytes())
-    pieces=['import Svm.Exec\nimport ThusHistoricalFeatures\n',
+    pieces=['import Svm.Exec\nimport ThusHistoricalFeatures\nimport ThusPaged\n',
             'set_option maxRecDepth 16384\nset_option maxHeartbeats 20000000\n',
             'namespace ThusStakeKernel\nopen Svm ThusReplay\n']
     for name,value in data.items():
-        pieces.append(byte_terms(value,name))
-    pieces.append(word_terms(words))
+        if name in PAGED:
+            pieces.append(paged_terms(value,name,PAGED[name]))
+        else:
+            pieces.append(byte_terms(value,name))
+    # The instruction words are read from the paged loaded image at the
+    # loader's text offset, never written as a second copy. The lookup
+    # theorem is the only way the kernel proofs fetch an instruction.
+    count=str(len(words)); at=str(layout['textAt'])
+    pieces.append('def linkedTextAt : Nat := '+at+'\n'
+                  'def linkedTextCnt : Nat := '+count+'\n'
+                  'def linkedWords : Array UInt64 :=\n'
+                  '  Array.ofFn (n := linkedTextCnt) fun i =>\n'
+                  '    UInt64.ofNat (loadedBuf.load (linkedTextAt + 8 * i.val) 8)\n'
+                  'theorem linkedWords_get? (pc : Nat) :\n'
+                  '    linkedWords[pc]? =\n'
+                  '      if pc < linkedTextCnt then\n'
+                  '        some (UInt64.ofNat (loadedBuf.load (linkedTextAt + 8 * pc) 8))\n'
+                  '      else none := by\n'
+                  '  rw [linkedWords, Array.getElem?_ofFn]\n'
+                  '  split <;> rfl\n'
+                  'theorem linkedWords_size : linkedWords.size = linkedTextCnt := Array.size_ofFn\n'
+                  '-- Keep elaboration from unrolling the 23367-entry array when a proof only\n'
+                  '-- needs the two lemmas above. The kernel is unaffected by this attribute.\n'
+                  'attribute [irreducible] linkedWords')
     targets='['+','.join(map(str,layout['calldests']))+']'
     pieces.append('def linkedLoaded : Elf.Loaded :=\n'
                   '  { version := .v0, image := loadedBytes,\n'
@@ -140,7 +199,7 @@ def generate(svm, raw, layout_path, elf_path, output):
         'import ThusStakeTerms\nnamespace ThusStakeKernel\n'
         +''.join('set_option maxRecDepth 65536 in\nset_option maxHeartbeats 20000000 in\n'
                  f'theorem {name} : linkedWords[{pc}]? = some {hex(words[pc])} := by\n'
-                 '  decide +kernel\n'
+                 '  rw [linkedWords_get?]\n  decide +kernel\n'
                  for name,pc in [('kernel_entry_word',9776),('kernel_entry_word_9777',9777),
                                  ('kernel_entry_word_9778',9778)])
         +'end ThusStakeKernel\n')

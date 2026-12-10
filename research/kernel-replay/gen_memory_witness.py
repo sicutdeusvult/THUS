@@ -132,7 +132,10 @@ def generate(directory,svm):
             before=stem+'Before';post=stem+'After'
             off=r['offset'];width=r['width'];value=int(r['value']);word=int(r['word']);pc=r['pc']
             out += [f'def {before} : Buffer := {term(t)}',
-                    f'theorem {stem}_word : linkedWords[{pc}]? = some {hex(word)} := by\n  decide +kernel']
+                    # The word is read from the paged loaded image through the
+                    # proved lookup; the instruction array is never reduced.
+                    f'theorem {stem}_word : linkedWords[{pc}]? = some {hex(word)} := by\n'
+                    '  rw [linkedWords_get?]\n  decide +kernel']
             if kind=='load':
                 out += [f'theorem {stem}_compact : {before}.loadLE {off} {width} = {value} := by\n  decide +kernel',
                         f'theorem {stem}_reference : Svm.loadLE {before}.toBytes {off} {width} = {value} :=\n'
