@@ -109,7 +109,7 @@ export async function verifyAssetObservation(o){
     productionProgramId:null,productionTerms:null,productionExecutableVerified:false,independentReviewComplete:false,
     mainnetDeploymentApproved:false,fundingApproved:false,authorityChangeApproved:false,immutabilityApproved:false};
 }
-async function boundedJSON(fetchImpl,url,init,limit){
+export async function boundedJSON(fetchImpl,url,init,limit){
   let r;
   try{r=await fetchImpl(url,{...init,redirect:'error',signal:AbortSignal.timeout(20000)});}
   catch{throw new AssetError('public HTTPS transport unavailable or timed out');}
