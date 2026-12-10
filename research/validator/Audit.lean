@@ -1,0 +1,5 @@
+import ThusValidatorQuorum
+#print axioms ThusValidatorQuorum.weight_overlap_bound
+#print axioms ThusValidatorQuorum.overlap_le_faulty
+#print axioms ThusValidatorQuorum.strict_quorum_overlap
+#print axioms ThusValidatorQuorum.conflicting_quorums_impossible
