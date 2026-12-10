@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "scope": "development offline evidence consistency check; unsigned, not independent audit",
+  "checkedAgainst": "7ba35ad8472881d489b5812c2d9a713714e6b38a",
+  "verifierSha256": "aa24a48a7cebfd3f5958de9988352f6aecd159d31a936f9aa67a885fc2f8eeb9",
+  "archives": 11,
+  "inputMembers": 104,
+  "identicalElfs": 3,
+  "guardedSources": 6,
+  "runtime": {
+    "accepted": 2653,
+    "rejected": 36,
+    "repairs": 6
+  },
+  "auditTargets": 32,
+  "nativeComparisons": 2932,
+  "clockSlot": 479854587,
+  "negativeTests": {
+    "tamperedZip": "rejected",
+    "missingZip": "rejected"
+  },
+  "independentReviewComplete": false,
+  "productionCompilationAllowed": false,
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false
+}
