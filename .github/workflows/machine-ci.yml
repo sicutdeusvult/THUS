@@ -95,6 +95,8 @@ jobs:
         run: bash research/solanalib/check-farm.sh
       - name: Build, audit and differentially test the multi-position Farm ledger
         run: bash research/solanalib/check-farm-ledger.sh
+      - name: Build and independently audit proposed capped reward envelope
+        run: bash research/solanalib/check-farm-budget.sh
       - name: Build dependency-free pinned native Farm transition candidate
         shell: bash
         run: |
@@ -163,4 +165,9 @@ jobs:
             research/solanalib/farm-native-tests.txt
             research/solanalib/farm-native-sources.sha256
             research/solanalib/lake-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-budget-research
+          path: research/solanalib/farm-budget-audit.txt
           if-no-files-found: error

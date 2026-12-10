@@ -35,3 +35,5 @@ lean_lib ThusFarmLedger
 
 lean_exe «thus-farm-ledger» where
   root := `FarmLedgerMain
+
+lean_lib ThusFarmBudget
