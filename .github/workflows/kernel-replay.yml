@@ -22,9 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s research/kernel-replay -p 'test_*.py'
-      - run: bash -n research/kernel-replay/run-svm.sh && bash -n research/kernel-replay/run-mollusk-raw.sh
+      - run: bash -n research/kernel-replay/run-svm.sh && bash -n research/kernel-replay/run-mollusk-raw.sh && bash -n research/kernel-replay/run-stake-kernel.sh
   capture:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/research/kernel-replay' || github.ref == 'refs/heads/research/stake-deactivate' || github.ref == 'refs/heads/research/stake-raw-differential'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/research/kernel-replay' || github.ref == 'refs/heads/research/stake-deactivate' || github.ref == 'refs/heads/research/stake-raw-differential' || github.ref == 'refs/heads/research/stake-kernel-proof'))
     needs: verifier-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -46,7 +46,7 @@ jobs:
           node research/mainnet-replay/stake-observe.mjs capture "$bundle/observation"
           node research/mainnet-replay/stake-observe.mjs verify "$bundle/observation/observation.json"
           (cd "$bundle/observation" && sha256sum --check SHA256SUMS.txt)
-          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean,ThusDeactivate.lean,deactivate_fixture.py,raw_deactivate.rs,raw_compare.py,mollusk-profile.json,run-mollusk-raw.sh} "$bundle/"
+          cp research/kernel-replay/{pins.json,verify.py,run-svm.sh,ThusKernelReplay.lean,ThusAudit.lean,ThusLoadStake.lean,ThusDeactivate.lean,deactivate_fixture.py,raw_deactivate.rs,raw_compare.py,mollusk-profile.json,run-mollusk-raw.sh,gen_kernel_terms.py,ThusExportStakeLayout.lean,ThusStakeKernelModel.lean,ThusCheckStakeTerms.lean,ThusKernelUnsigned.lean,ThusKernelAuthorized.lean,ThusKernelSlice.lean,ThusTraceStake.lean,ThusStakeEntryPrefix.lean,ThusCheckpointChain.lean,ThusCompactBuffer.lean,ThusFlatMemory.lean,ThusFlatAccess.lean,ThusAccessAudit.lean,ThusFlatStep.lean,ThusStepAudit.lean,ThusFlatHost.lean,ThusFlatBpf.lean,ThusFlatStakeExecute.lean,ThusHostAudit.lean,ThusFlatSlice.lean,ThusFlatEntryCheckpoint.lean,gen_memory_witness.py,verify_vm_checkpoints.py,verify_host_checkpoints.py,audit_stake_kernel.py,ThusPaged.lean,ThusFastVm.lean,ThusFastHost.lean,ThusFastStake.lean,ThusFastAudit.lean,ThusFastExport.lean,run-stake-kernel.sh} "$bundle/"
           cp research/stake-execution/pins.json "$bundle/stake-pins.json"
       - uses: actions/upload-artifact@v4
         with:
@@ -99,4 +99,35 @@ jobs:
         with:
           name: thus-stake-raw-differential-evidence
           path: ${{ runner.temp }}/mollusk-evidence/
+          if-no-files-found: warn
+  kernel-proof:
+    needs: [capture, replay, raw-differential]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-svm-public-input
+          path: ${{ runner.temp }}/svm-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-kernel-replay-evidence
+          path: ${{ runner.temp }}/svm-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-stake-raw-differential-evidence
+          path: ${{ runner.temp }}/mollusk-evidence
+      - name: Link exact Stake terms and attempt closed kernel execution proofs
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/svm-input/run-stake-kernel.sh" \
+            "$RUNNER_TEMP/svm-input" "$RUNNER_TEMP/svm-evidence" \
+            "$RUNNER_TEMP/mollusk-evidence" "$RUNNER_TEMP/kernel-work" \
+            "$RUNNER_TEMP/stake-kernel-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-stake-kernel-proof-evidence
+          path: ${{ runner.temp }}/stake-kernel-evidence/
           if-no-files-found: warn
