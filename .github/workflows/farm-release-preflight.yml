@@ -39,7 +39,7 @@ jobs:
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
             env -i HOME="$RUNNER_TEMP/farm-preflight-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_PROFILE_RUSTC="$rustc" \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/preflight.test.mjs research/farm-release/bind-source.test.mjs research/farm-release/thus-first-profile.test.mjs research/farm-release/budget-policy.test.mjs research/farm-release/wallet-exit-policy.test.mjs research/farm-release/unused-reward-proposal.test.mjs tests/guard.test.mjs' bash "$outer_net"
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/preflight.test.mjs research/farm-release/bind-source.test.mjs research/farm-release/thus-first-profile.test.mjs research/farm-release/budget-policy.test.mjs research/farm-release/wallet-exit-policy.test.mjs research/farm-release/unused-reward-proposal.test.mjs research/farm-release/fixed-recovery-recipient.test.mjs tests/guard.test.mjs' bash "$outer_net"
       - name: Incomplete template must fail before any RPC configuration
         run: |
           set -euo pipefail
