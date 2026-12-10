@@ -69,10 +69,14 @@ jobs:
             echo 'Locked metadata failed; diagnostic resolution is not an accepted lock.'
             exit 1
           fi
-      - name: Record missing review receipt without claiming a build
+      - name: Validate scoped review receipt without claiming a build
         run: |
-          test ! -f research/farm-sbf/source-review-approval.json
-          echo 'Preparation only: dependency source and license review not complete. Farm build not invoked.'
+          if test -f research/farm-sbf/source-review-approval.json; then
+            python3 research/farm-sbf/preflight/offline_vendor.py gate research/farm-sbf "$RUNNER_TEMP/farm-source-review" research/farm-sbf/source-review-approval.json research/farm-sbf/preflight/toolchain-pin.json
+            echo 'Preparation only: scoped local research review receipt matched. Farm build not invoked here.'
+          else
+            echo 'Preparation only: dependency source and license review not complete. Farm build not invoked.'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

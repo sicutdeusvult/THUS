@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prepared actual Farm compile command, deliberately not invoked by vendor CI.
+# Actual local Farm compile command; invoked only by the isolated research build job.
 # Require exact source review before executing dependency code. No network.
 set -euo pipefail
 candidate=$(realpath "$1"); bundle=$(realpath "$2"); tool=$(realpath "$3"); out=$(realpath "$4")
 outer_net=$5
-test "$(id -u)" -ne 0
+test "$(id -u)" -eq "$(id -u nobody)"
 test "$(readlink /proc/self/ns/net)" != "$outer_net"
 test -n "$HOME"
 dir="$candidate/preflight"
@@ -24,7 +24,10 @@ PY
 "$tool/rust/bin/cargo" --version --verbose > "$out/cargo-version.txt"
 python3 "$dir/toolchain.py" versions "$dir/toolchain-pin.json" "$out"
 cd "$candidate"
-"$tool/rust/bin/cargo" build --manifest-path Cargo.toml --release --lib --locked --offline --target sbpf-solana-solana 2>&1 | tee "$out/farm-build.log"
+"$tool/rust/bin/cargo" tree --manifest-path Cargo.toml --locked --offline --target sbpf-solana-solana --edges normal,build --prefix none --format '{p}' --no-dedupe > "$out/cargo-tree.txt"
+python3 "$dir/check_build_graph.py" tree "$candidate/source-review-approval.json" "$out/cargo-tree.txt"
+"$tool/rust/bin/cargo" build --manifest-path Cargo.toml --release --lib --locked --offline --target sbpf-solana-solana --message-format json-render-diagnostics 2> >(tee "$out/farm-build.log" >&2) | tee "$out/cargo-messages.jsonl"
+python3 "$dir/check_build_graph.py" messages "$candidate/source-review-approval.json" "$out/cargo-messages.jsonl"
 elf="$CARGO_TARGET_DIR/sbpf-solana-solana/release/thus_farm_sbf_candidate.so"
 test -s "$elf"
 cp "$elf" "$out/thus_farm_sbf_candidate.so"

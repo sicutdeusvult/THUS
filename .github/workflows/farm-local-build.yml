@@ -1,0 +1,137 @@
+name: THUS Farm actual local SBF build and CPI
+on:
+  push:
+    branches:
+      - research/farm-program
+    paths:
+      - 'research/farm-sbf/**'
+      - 'research/farm-program/**'
+      - 'research/farm-sdk-probe/**'
+      - '.github/workflows/farm-local-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refresh all 82 exact advisory and registry checks
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/farm-build-input"
+          mkdir -p "$work/research/farm-sbf/preflight" "$work/research/farm-program"
+          PYTHONPATH=research/farm-program:research/farm-sdk-probe python3 research/farm-sbf/preflight/source_review_inputs.py research/farm-sdk-probe "$work/bundle"
+          python3 research/farm-sbf/preflight/offline_vendor.py gate research/farm-sbf "$work/bundle" research/farm-sbf/source-review-approval.json research/farm-sbf/preflight/toolchain-pin.json
+          python3 -m unittest discover -s research/farm-sbf/preflight -p test_build_graph.py -v
+          bash -n research/farm-sbf/preflight/offline-build.sh
+          cp research/farm-sbf/{Cargo.toml,Cargo.lock,source-review-approval.json} "$work/research/farm-sbf/"
+          cp -r research/farm-sbf/license-evidence "$work/research/farm-sbf/"
+          cp research/farm-sbf/preflight/{offline_vendor.py,toolchain.py,toolchain-pin.json,offline-build.sh,check_build_graph.py} "$work/research/farm-sbf/preflight/"
+          cp research/farm-program/{native-plan.rs,native-invocation.rs,runtime-entry.rs} "$work/research/farm-program/"
+          git rev-parse HEAD > "$work/source-head.txt"
+          test "$(cat "$work/source-head.txt")" = "$GITHUB_SHA"
+          (cd "$work" && find . -type f ! -name INPUTS.sha256 -print0 | sort -z | xargs -0 sha256sum > INPUTS.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-local-build-input
+          path: ${{ runner.temp }}/farm-build-input/
+          include-hidden-files: true
+          if-no-files-found: error
+  compile:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-farm-local-build-input
+          path: ${{ runner.temp }}/farm-build-input
+      - name: Verify compiler archive and source bundle, then compile in isolated unprivileged workspace
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/farm-build-input"
+          (cd "$input" && sha256sum --check INPUTS.sha256)
+          test "$(cat "$input/source-head.txt")" = "$GITHUB_SHA"
+          work=$(mktemp -d /tmp/thus-farm-build.XXXXXX)
+          chmod 755 "$work"
+          cp -r "$input" "$work/input"
+          dir="$work/input/research/farm-sbf/preflight"
+          mkdir "$work/home" "$work/out" "$RUNNER_TEMP/farm-build-evidence"
+          cp "$input/source-head.txt" "$RUNNER_TEMP/farm-build-evidence/"
+          url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$dir/toolchain-pin.json")
+          curl --fail --location --silent --show-error --retry 2 --proto '=https' --proto-redir '=https' --max-filesize 531406444 "$url" -o "$work/platform-tools.tar.bz2"
+          python3 "$dir/toolchain.py" extract "$dir/toolchain-pin.json" "$work/platform-tools.tar.bz2" "$work/toolchain" "$RUNNER_TEMP/farm-build-evidence/toolchain-archive.json"
+          chmod -R a+rX "$work/input" "$work/toolchain"
+          sudo -n chown nobody:nogroup "$work/home" "$work/out"
+          outer_net=$(readlink /proc/self/ns/net)
+          status=0
+          sudo -n unshare --net --pid --fork --mount-proc -- \
+            setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+            env -i HOME="$work/home" PATH=/usr/bin:/bin LC_ALL=C \
+            bash "$dir/offline-build.sh" "$work/input/research/farm-sbf" "$work/input/bundle" "$work/toolchain" "$work/out" "$outer_net" || status=$?
+          python3 - "$work/out" "$RUNNER_TEMP/farm-build-evidence" <<'PY'
+          import os,stat,sys
+          from pathlib import Path
+          src,dst=map(Path,sys.argv[1:])
+          for name in ("vendor.json","rust-version.txt","cargo-version.txt","cargo-tree.txt","farm-build.log","cargo-messages.jsonl","farm-elf-header.txt","farm-elf-symbols.txt","thus_farm_sbf_candidate.so","thus_farm_sbf_candidate.json"):
+              p=src/name
+              if not p.exists():continue
+              with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+                  s=os.fstat(f.fileno())
+                  if not stat.S_ISREG(s.st_mode) or s.st_size>64*1024*1024:raise ValueError("unexpected evidence file "+name)
+                  (dst/name).write_bytes(f.read())
+          PY
+          test "$status" -eq 0
+          test -s "$RUNNER_TEMP/farm-build-evidence/thus_farm_sbf_candidate.so"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-farm-local-build-evidence
+          path: ${{ runner.temp }}/farm-build-evidence/
+          if-no-files-found: warn
+  local-cpi:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-farm-local-build-evidence
+          path: ${{ runner.temp }}/farm-local-elf
+      - name: Fetch existing pinned local runtime
+        run: |
+          npm ci --ignore-scripts
+          npm run chain:fixture
+      - name: Execute actual local Farm funding deposit exit and rejection cases
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/farm-local-elf"
+          test "$(cat "$work/source-head.txt")" = "$GITHUB_SHA"
+          elf="$work/thus_farm_sbf_candidate.so"
+          digest=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["sha256"])' "$work/thus_farm_sbf_candidate.json")
+          printf '%s  %s\n' "$digest" "$elf" | sha256sum --check
+          mkdir "$work/home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-sbf/runtime.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-farm-local-cpi-evidence
+          path: ${{ runner.temp }}/farm-local-elf/runtime-test.log
+          if-no-files-found: warn
