@@ -3,8 +3,9 @@ import itertools
 import json
 import unittest
 
-from admission import Context, Vote, admit, certificate, empty, equivocators
-from quorum import compare
+from admission import (BoundCertificate, Context, Vote, admit, certificate,
+                       compare_bound, empty, equivocators)
+from quorum import Certificate, compare
 
 C = Context(5, 9, (2, 1, 1))
 
@@ -56,11 +57,50 @@ class AdmissionTests(unittest.TestCase):
         for voter, candidate in ((0, "A"), (1, "A"), (0, "B"), (2, "B")):
             state, status = admit(state, voter, Vote(C, voter, candidate))
             self.assertEqual(status, "accepted")
-        report = compare(C.weights, certificate(state, "A"), certificate(state, "B"), (0,))
+        report = compare_bound(certificate(state, "A"), certificate(state, "B"), (0,))
         self.assertTrue(report["strictQuorums"])
         self.assertTrue(report["noHonestOverlap"])
         self.assertFalse(report["withinFaultBudget"])
         self.assertEqual(equivocators(state), (0,))
+
+
+    def test_bound_certificate_carries_context(self):
+        state, _ = admit(empty(C), 0, Vote(C, 0, "A"))
+        cert = certificate(state, "A")
+        self.assertEqual(cert, BoundCertificate(C, "A", (0,)))
+        # The arithmetic-only API must not silently erase the binding.
+        with self.assertRaises(ValueError):
+            compare(C.weights, cert, Certificate(C.round_id, "B", (1,)), ())
+
+    def test_cross_context_certificate_comparison_rejected(self):
+        left = certificate(empty(C), "A")
+        for other in (Context(6, 9, C.weights), Context(5, 10, C.weights),
+                      Context(5, 9, (1, 2, 1)), Context(5, 9, (2, 1, 1, 1))):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                compare_bound(left, certificate(empty(other), "B"), ())
+
+    def test_invalid_bound_certificates_rejected(self):
+        left = certificate(empty(C), "A")
+        for right in (Certificate(C.round_id, "B", (1,)),
+                      BoundCertificate(Context(True, 9, C.weights), "B", (1,)),
+                      BoundCertificate(C, "B", (1, 1)),
+                      BoundCertificate(C, "B", (True,)),
+                      BoundCertificate(C, "B", (3,)),
+                      BoundCertificate(C, "", (1,)),
+                      BoundCertificate(C, "A", (1,))):
+            with self.subTest(right=right), self.assertRaises(ValueError):
+                compare_bound(left, right, ())
+
+    def test_bound_comparison_matches_arithmetic(self):
+        for a in range(8):
+            for b in range(8):
+                for f in range(8):
+                    av, bv, fv = (tuple(i for i in range(3) if mask & (1 << i))
+                                  for mask in (a, b, f))
+                    self.assertEqual(compare_bound(BoundCertificate(C, "A", av),
+                                                   BoundCertificate(C, "B", bv), fv),
+                                     compare(C.weights, Certificate(C.round_id, "A", av),
+                                             Certificate(C.round_id, "B", bv), fv))
 
 
 def schedules():
@@ -91,7 +131,9 @@ def schedules():
             if status != "accepted":
                 assert state is before
             for candidate in ("A", "B", "missing"):
-                assert certificate(state, candidate).voters == tuple(sorted(
+                cert = certificate(state, candidate)
+                assert cert.context == C
+                assert cert.voters == tuple(sorted(
                     i for i in range(len(C.weights)) if (i, candidate) in expected))
             assert equivocators(state) == tuple(i for i in range(len(C.weights))
                 if (i, "A") in expected and (i, "B") in expected)

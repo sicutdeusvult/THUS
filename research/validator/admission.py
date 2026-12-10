@@ -4,7 +4,7 @@ The delivery sender is an externally supplied, assumed-authenticated identity.
 No keys, signatures, transport, RPC, or production validator code.
 """
 from dataclasses import dataclass
-from quorum import Certificate
+from quorum import Certificate, compare
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,27 @@ class Vote:
     context: Context
     voter: int
     candidate: str
+
+
+@dataclass(frozen=True)
+class BoundCertificate:
+    """Synthetic certificate carrying the exact context; not authenticated."""
+    context: Context
+    candidate: str
+    voters: tuple[int, ...]
+
+
+def compare_bound(left, right, faulty):
+    """Refuse cross-context comparisons before projecting to quorum arithmetic."""
+    if (type(left) is not BoundCertificate or type(right) is not BoundCertificate
+            or not valid_context(left.context) or not valid_context(right.context)):
+        raise ValueError("invalid bound certificate")
+    if left.context != right.context:
+        raise ValueError("requires identical certificate contexts")
+    return compare(left.context.weights,
+                   Certificate(left.context.round_id, left.candidate, left.voters),
+                   Certificate(right.context.round_id, right.candidate, right.voters),
+                   faulty)
 
 
 @dataclass(frozen=True)
@@ -66,7 +87,7 @@ def admit(state, sender, vote):
 def certificate(state, candidate):
     if type(candidate) is not str or not candidate:
         raise ValueError("invalid candidate")
-    return Certificate(state.context.round_id, candidate,
+    return BoundCertificate(state.context, candidate,
                        tuple(sorted(i for i, c in state.votes if c == candidate)))
 
 
