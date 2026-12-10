@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import bs58 from 'bs58';
 import {Keypair,PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram,SystemProgram} from '@solana/web3.js';
-import {TOKEN_PROGRAM_ID,getAssociatedTokenAddressSync,createTransferCheckedInstruction} from '@solana/spl-token';
+import {TOKEN_PROGRAM_ID,getAssociatedTokenAddressSync,createTransferCheckedInstruction,createInitializeAccount3Instruction} from '@solana/spl-token';
 import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
 import {depositor,keys,snapshot,mintData,tokenData} from '../farm-spl/fixtures.mjs';
 import {initial,plan,encodeFarm,encodePosition,decodeFarm,decodePosition} from '../farm-program/account-state.mjs';
@@ -409,4 +409,156 @@ test('local Farm SBF: atomic PDA position creation, rent top-up, rollback and to
   assert.equal(positions.get(0n).closed,true);assert.equal(positions.get(1n).closed,true);
   assert.equal(bank.acct(pos(2n)),null);
   console.log('Position lifecycle: fresh PDA and prefunded PDA created by actual System CPI; exact rent, rollback and tombstones matched.');
+});
+
+/** End-to-end local bootstrap: only the fixed mint and user ATA are
+ * genesis token fixtures. Farm, vaults and position must be created by CPI.
+ * Fixed immutable terms are not a production configuration. */
+test('local Farm SBF: atomic farm/vault bootstrap, prefunding and end-to-end withdrawal', {timeout:120000},async()=>{
+  const artifact=process.env.THUS_FARM_SBF_FILE,digest=process.env.THUS_FARM_SBF_SHA256;
+  assert.ok(artifact && /^[0-9a-f]{64}$/.test(digest||''));
+  const elf=readFileSync(artifact);
+  assert.equal(elf.subarray(0,4).toString('hex'),'7f454c46');
+  assert.equal(createHash('sha256').update(elf).digest('hex'),digest);
+  assert.equal(svmMissing(),'','pinned local LiteSVM required');
+  const bank=startBank({slot:10});
+  bank.svm.addProgramFromFile(keys.program,artifact);
+  const payer=depositor,feePayer=Keypair.fromSeed(Buffer.alloc(32,14));
+  bank.fund(payer.publicKey,10);bank.fund(feePayer.publicKey,10);
+  const token=TOKEN_PROGRAM_ID.toBase58(),system=SystemProgram.programId.toBase58();
+  const pos=PublicKey.findProgramAddressSync([Buffer.from('position-v1'),pk(keys.farm).toBuffer(),le(0n)],pk(keys.program))[0].toBase58();
+  const targets=[keys.farm,keys.principal,keys.rewards],sizes=[88,165,165];
+  const protectedAddresses=[keys.depositor,keys.farm,keys.authority,keys.mint,keys.principal,keys.rewards,keys.userToken,pos];
+  assert.equal(new Set(protectedAddresses).size,protectedAddresses.length);
+  const min=size=>bank.svm.minimumBalanceForRentExemption(BigInt(size));
+  const set=(address,data)=>bank.svm.setAccount({address,programAddress:token,data,lamports:10000000n,executable:false,space:BigInt(data.length)});
+  set(keys.mint,mintData(1000n));set(keys.userToken,tokenData(keys.depositor,1000n));
+  for(const address of [...targets,keys.authority,pos])assert.equal(bank.acct(address),null);
+  const meta=(address,isWritable=false,isSigner=false)=>({pubkey:pk(address),isWritable,isSigner});
+  const init=(data=Buffer.from([3]),principal=keys.principal)=>new TransactionInstruction({
+    programId:pk(keys.program),data,keys:[
+      meta(keys.depositor,true,true),meta(keys.farm,true),meta(keys.authority),
+      meta(keys.mint),meta(principal,true),meta(keys.rewards,true),meta(token),meta(system)]});
+  const tx=(...ix)=>new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({units:400000}),...ix);
+  const send=async(...ix)=>bank.send(tx(...ix),[feePayer,payer]);
+  const all=()=>protectedAddresses.map(address=>bank.acct(address));
+  const reject=(ixs,priorSuccess=false)=>{
+    const prior=all();bank.nextSlot();
+    const t=tx(...ixs);t.feePayer=feePayer.publicKey;t.recentBlockhash=bank.svm.latestBlockhash();t.sign(feePayer,payer);
+    const response=bank.rpc({jsonrpc:'2.0',id:1,method:'sendTransaction',params:[t.serialize().toString('base64'),{encoding:'base64',skipPreflight:true}]});
+    assert.equal(response.error?.code,-32002);
+    const logs=response.error.data.logs;
+    assert.equal(logs.filter(l=>l===`Program ${keys.program} invoke [1]`).length,priorSuccess?2:1);
+    assert.equal(logs.filter(l=>l.startsWith(`Program ${keys.program} failed:`)).length,1);
+    assert.equal(logs.filter(l=>l===`Program ${keys.program} success`).length,priorSuccess?1:0);
+    assert.equal(logs.filter(l=>l===`Program ${system} success`).length,priorSuccess?9:0);
+    assert.equal(logs.filter(l=>l===`Program ${token} success`).length,priorSuccess?2:0);
+    assert.deepEqual(all(),prior,'bootstrap rejection must restore all protected accounts and actor rent');
+  };
+  // Actual unsolicited SOL prefunding of a future vault and the
+  // otherwise empty authority PDA, not preallocated program accounts.
+  bank.nextSlot();
+  const prefund=min(0);assert.ok(prefund>0n&&prefund<min(165));
+  await bank.send(new Transaction().add(
+    SystemProgram.transfer({fromPubkey:feePayer.publicKey,toPubkey:pk(keys.authority),lamports:Number(prefund)}),
+    SystemProgram.transfer({fromPubkey:feePayer.publicKey,toPubkey:pk(keys.rewards),lamports:Number(prefund)})
+  ),[feePayer]);
+  assert.equal(bank.acct(keys.rewards).owner,system);
+  assert.equal(bank.acct(keys.rewards).space,0);
+  assert.equal(BigInt(bank.acct(keys.rewards).lamports),prefund);
+  reject([init(Buffer.from([3,0]))]); // no caller-supplied terms
+  reject([init(Buffer.from([3]),keys.rewards)]); // aliased vault
+  const unsafeMint=mintData(1000n);unsafeMint[46]=1;payer.publicKey.toBuffer().copy(unsafeMint,50);
+  set(keys.mint,unsafeMint);reject([init()]);set(keys.mint,mintData(1000n));
+  reject([init(),init()],true); // first initialization must succeed, then roll back
+  assert.equal(bank.acct(keys.farm),null);assert.equal(bank.acct(keys.principal),null);
+  assert.equal(bank.acct(keys.rewards).owner,system);
+  const original=targets.map(x=>BigInt(bank.acct(x)?.lamports??0));
+  const funded=sizes.map((size,i)=>min(size)>original[i]?min(size):original[i]);
+  const dues=funded.map((n,i)=>n-original[i]);
+  let expectedSol=BigInt(bank.acct(keys.depositor).lamports);
+  bank.nextSlot();
+  const sig=await send(init());
+  expectedSol-=dues.reduce((s,n)=>s+n,0n);
+  const receipt=bank.history.get(sig);assert.ok(receipt&&receipt.units>0);
+  const farmIndex=receipt.top.findIndex(x=>x.programId===keys.program);
+  assert.equal(receipt.inner.length,1);assert.equal(receipt.inner[0].index,farmIndex);
+  const legs=receipt.inner[0].instructions;
+  const expectedLegs=[];
+  for(const [i,target] of targets.entries()){
+    if(dues[i]>0n)expectedLegs.push(SystemProgram.transfer({fromPubkey:payer.publicKey,toPubkey:pk(target),lamports:Number(dues[i])}));
+    expectedLegs.push(SystemProgram.allocate({accountPubkey:pk(target),space:sizes[i]}));
+    expectedLegs.push(SystemProgram.assign({accountPubkey:pk(target),programId:pk(i===0?keys.program:token)}));
+  }
+  for(const target of targets.slice(1))expectedLegs.push(createInitializeAccount3Instruction(pk(target),pk(keys.mint),pk(keys.authority),TOKEN_PROGRAM_ID));
+  const exactLeg=(actual,want)=>{
+    assert.equal(actual.programId,want.programId.toBase58());
+    assert.equal(actual.stackHeight,2);
+    assert.deepEqual(actual.accounts,want.keys.map(k=>k.pubkey.toBase58()));
+    assert.deepEqual(Buffer.from(bs58.decode(actual.data)),Buffer.from(want.data));
+  };
+  assert.equal(legs.length,expectedLegs.length);
+  for(const [i,want] of expectedLegs.entries())exactLeg(legs[i],want);
+  let f=initial({farmId:0n,startSlot:20n,endSlot:60n,rateNum:1n,rateDen:100n});
+  let p=null,posRent=0n;
+  const balances={principal:0n,rewards:0n,user:1000n};
+  const roles={principal:keys.principal,rewards:keys.rewards,user:keys.userToken};
+  const checkAccount=(address,owner,lamports,data)=>{
+    const a=bank.acct(address);assert.ok(a,'missing '+address);
+    assert.equal(a.owner,owner);assert.equal(a.executable,false);assert.equal(BigInt(a.lamports),lamports);
+    assert.equal(a.space,data.length);assert.deepEqual(Buffer.from(a.data[0],'base64'),data);
+  };
+  const check=()=>{
+    checkAccount(keys.farm,keys.program,funded[0],encodeFarm(f));
+    checkAccount(keys.principal,token,funded[1],tokenData(keys.authority,balances.principal));
+    checkAccount(keys.rewards,token,funded[2],tokenData(keys.authority,balances.rewards));
+    checkAccount(keys.mint,token,10000000n,mintData(1000n));
+    checkAccount(keys.userToken,token,10000000n,tokenData(keys.depositor,balances.user));
+    checkAccount(keys.authority,system,prefund,Buffer.alloc(0));
+    checkAccount(keys.depositor,system,expectedSol,Buffer.alloc(0));
+    if(p)checkAccount(pos,keys.program,posRent,encodePosition(p));else assert.equal(bank.acct(pos),null);
+    assert.equal(balances.principal,f.principal);assert.equal(balances.rewards,f.free+f.reserved);
+    assert.equal(balances.principal+balances.rewards+balances.user,1000n);
+  };
+  check();console.log('farm bootstrap CU',receipt.units,'exact system/token init legs',legs.length);
+  reject([init()]);check(); // no reset of initialized terms
+  bank.nextSlot(20-bank.slot());
+  const apply=async(action,creating=false)=>{
+    bank.nextSlot();
+    const expected=plan(f,{...action,slot:BigInt(bank.slot()),owner:payer.publicKey.toBuffer(),signed:true},action.kind==='exit'?p:null);
+    const has=action.kind!=='fund';
+    const data=action.kind==='fund'?Buffer.concat([Buffer.from([0]),le(action.amount)]):
+      action.kind==='deposit'?Buffer.concat([Buffer.from([1]),le(action.id),le(action.amount)]):
+      Buffer.concat([Buffer.from([2]),le(action.id)]);
+    const instruction=new TransactionInstruction({programId:pk(keys.program),data,keys:[
+      meta(keys.depositor,true,true),meta(keys.farm,true),meta(keys.authority),meta(keys.mint),
+      meta(keys.principal,true),meta(keys.rewards,true),meta(keys.userToken,true),meta(token),
+      ...(has?[meta(pos,true)]:[]),...(creating?[meta(system)]:[])]});
+    const sig=await send(instruction),r=bank.history.get(sig);
+    assert.ok(r&&r.units>0);
+    assert.equal(r.inner.length,1);assert.equal(r.inner[0].index,r.top.findIndex(x=>x.programId===keys.program));
+    const wants=[];
+    if(creating){
+      assert.equal(p,null);posRent=min(81);
+      wants.push(SystemProgram.transfer({fromPubkey:payer.publicKey,toPubkey:pk(pos),lamports:Number(posRent)}));
+      wants.push(SystemProgram.allocate({accountPubkey:pk(pos),space:81}));
+      wants.push(SystemProgram.assign({accountPubkey:pk(pos),programId:pk(keys.program)}));
+      expectedSol-=posRent;
+    }
+    for(const t of expected.transfers){
+      wants.push(createTransferCheckedInstruction(pk(roles[t.from]),pk(keys.mint),pk(roles[t.to]),
+        pk(t.from==='user'?keys.depositor:keys.authority),t.amount,0,[],TOKEN_PROGRAM_ID));
+      balances[t.from]-=t.amount;balances[t.to]+=t.amount;
+    }
+    assert.equal(r.inner[0].instructions.length,wants.length);
+    wants.forEach((want,i)=>exactLeg(r.inner[0].instructions[i],want));
+    f=expected.farm;if(expected.position)p=expected.position;
+    check();console.log('bootstrapped Farm',action.kind,'CU',r.units);
+  };
+  await apply({kind:'fund',amount:100n});
+  await apply({kind:'deposit',id:0n,amount:100n},true);
+  await apply({kind:'exit',id:0n});
+  assert.equal(f.nextId,1n);assert.equal(f.principal,0n);assert.equal(f.reserved,0n);assert.equal(p.closed,true);
+  reject([init()]);check(); // cannot reinitialize after withdrawal either
+  console.log('Bootstrap lifecycle: actual farm and both vaults created, exact rent and CPI, rollback, immutable terms, fresh position and withdrawal verified.');
 });

@@ -126,6 +126,66 @@ fn position_creation(e:&Expected,a:&[Account],ix:&[u8],slot:u64,
     prepare(e,&projected,ix,slot)?;
     Ok((due,remaining,funded))
 }
+// Local-only, permissionless one-time initialization of an exact fixture.
+// No caller-selected terms, admin role, live mint, or change to the ledger
+// transition model. Different production terms require a separate review.
+const LOCAL_FARM_ID:u64=0;
+const LOCAL_START:u64=20;
+const LOCAL_END:u64=60;
+const LOCAL_RATE_NUM:u64=1;
+const LOCAL_RATE_DEN:u64=100;
+const INIT_TARGETS:[usize;3]=[FARM,PRINCIPAL,REWARDS];
+const INIT_SIZES:[usize;3]=[88,165,165];
+struct InitPlan {
+    farm:Farm, due:[u64;3], funded:[u64;3], remaining:u64,
+}
+fn initialization_plan(expected:&[Key;6],a:&[Account],slot:u64,
+    minimum:[u64;3],min_actor:u64)->R<InitPlan>{
+    require(a.len()==6 && expected[MINT_I]==MINT && slot<=LOCAL_START)?;
+    for (i,x) in a.iter().enumerate(){
+        require(x.key==expected[i] && x.key!=SYSTEM && x.key!=PROGRAM && x.key!=TOKEN &&
+            a[..i].iter().all(|other|other.key!=x.key))?;
+        require(x.signer==(i==ACTOR) && !x.executable)?;
+        require(x.writable==matches!(i,ACTOR|FARM|PRINCIPAL|REWARDS))?;
+    }
+    data_account(&a[ACTOR],SYSTEM,0)?;
+    require(a[AUTH].owner==SYSTEM && a[AUTH].data.is_empty())?;
+    mint(&a[MINT_I])?;
+    let mut due=[0;3];let mut funded=[0;3];let mut remaining=a[ACTOR].lamports;
+    require(min_actor>0)?;
+    for (j,&i) in INIT_TARGETS.iter().enumerate(){
+        let x=&a[i];
+        require(x.owner==SYSTEM && x.data.is_empty() && minimum[j]>0)?;
+        due[j]=minimum[j].saturating_sub(x.lamports);
+        funded[j]=add(x.lamports,due[j])?;
+        remaining=sub(remaining,due[j])?;
+    }
+    require(remaining>=min_actor)?;
+    let farm=Farm{id:LOCAL_FARM_ID,start:LOCAL_START,end:LOCAL_END,
+        num:LOCAL_RATE_NUM,den:LOCAL_RATE_DEN,slot:LOCAL_START,next:0,
+        principal:0,free:0,reserved:0};
+    farm.check()?;
+    Ok(InitPlan{farm,due,funded,remaining})
+}
+// Only these fixed account sizes and program owners can be requested by
+// the initialization adapter. No user-supplied CPI data.
+fn init_allocate_data(size:usize)->R<[u8;12]>{
+    require(size==88 || size==165)?;
+    let mut b=[0;12];b[..4].copy_from_slice(&8u32.to_le_bytes());write(&mut b,4,size as u64);Ok(b)
+}
+fn init_assign_data(owner:Key)->R<[u8;36]>{
+    require(owner==PROGRAM || owner==TOKEN)?;
+    let mut b=[0;36];b[..4].copy_from_slice(&1u32.to_le_bytes());b[4..].copy_from_slice(&owner);Ok(b)
+}
+// SPL Token InitializeAccount3: fixed two-account instruction with the
+// canonical vault authority in data (legacy token-v4.0.0 wire ABI).
+fn vault_initialize_data(authority:Key)->[u8;33]{
+    let mut b=[0;33];b[0]=18;b[1..].copy_from_slice(&authority);b
+}
+fn initialized_vault_bytes(authority:Key)->[u8;165]{
+    let mut b=[0;165];b[..32].copy_from_slice(&MINT);
+    b[32..64].copy_from_slice(&authority);b[108]=1;b
+}
 fn role(s:&str)->R<usize>{
     match s{"principal"=>Ok(0),"rewards"=>Ok(1),"user"=>Ok(2),_=>Err(())}
 }
@@ -219,6 +279,61 @@ mod tests {
         assert_eq!(position_allocate_data(),[8,0,0,0,81,0,0,0,0,0,0,0]);
         let b=position_assign_data();
         assert_eq!(&b[..4],&[1,0,0,0]);assert_eq!(&b[4..],&PROGRAM);
+    }
+    #[test]fn initialization_requires_exact_empty_accounts_and_immutable_fixture_terms(){
+        let e=fixture();let m=mint_bytes();
+        let expected=[e.actor,e.farm,e.authority,MINT,e.principal,e.rewards];
+        let mut a=[account(e.actor,SYSTEM,&[],true),account(e.farm,SYSTEM,&[],true),
+            account(e.authority,SYSTEM,&[],false),account(MINT,TOKEN,&m,false),
+            account(e.principal,SYSTEM,&[],true),account(e.rewards,SYSTEM,&[],true)];
+        a[ACTOR].signer=true;a[FARM].lamports=0;a[PRINCIPAL].lamports=0;
+        a[REWARDS].lamports=500_000;
+        let minima=[1_500_000,2_000_000,2_000_000];
+        let p=initialization_plan(&expected,&a,10,minima,900_000).unwrap();
+        assert_eq!(p.due,[1_500_000,2_000_000,1_500_000]);
+        assert_eq!(p.funded,minima);assert_eq!(p.remaining,5_000_000);
+        assert_eq!((p.farm.id,p.farm.start,p.farm.end,p.farm.num,p.farm.den,p.farm.slot),
+            (0,20,60,1,100,20));
+        assert_eq!((p.farm.next,p.farm.principal,p.farm.free,p.farm.reserved),(0,0,0,0));
+        assert!(initialization_plan(&expected,&a,21,minima,900_000).is_err());
+        assert!(initialization_plan(&expected,&a[..5],10,minima,900_000).is_err());
+        for i in 0..a.len(){
+            let mut bad=a;bad[i].key=[99;32];
+            assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+            let mut bad=a;bad[i].signer=!bad[i].signer;
+            assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+            let mut bad=a;bad[i].writable=!bad[i].writable;
+            assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+            let mut bad=a;bad[i].executable=true;
+            assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        }
+        let mut bad=a;bad[ACTOR].lamports=5_899_999;
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut bad=a;bad[FARM].owner=PROGRAM;
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut bad=a;bad[PRINCIPAL].data=&[0];
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut bad=a;bad[REWARDS].owner=TOKEN;
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut bad=a;bad[AUTH].data=&[0];
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut unsafe_mint=m;unsafe_mint[46]=1;
+        let mut bad=a;bad[MINT_I].data=&unsafe_mint;
+        assert!(initialization_plan(&expected,&bad,10,minima,900_000).is_err());
+        let mut bad=a;let mut alias=expected;
+        bad[REWARDS].key=bad[PRINCIPAL].key;alias[REWARDS]=bad[PRINCIPAL].key;
+        assert!(initialization_plan(&alias,&bad,10,minima,900_000).is_err());
+    }
+    #[test]fn initialization_wire_and_empty_vault_bytes(){
+        assert_eq!(init_allocate_data(88).unwrap(),[8,0,0,0,88,0,0,0,0,0,0,0]);
+        assert_eq!(init_allocate_data(165).unwrap(),[8,0,0,0,165,0,0,0,0,0,0,0]);
+        assert!(init_allocate_data(81).is_err());
+        let assign=init_assign_data(TOKEN).unwrap();
+        assert_eq!(&assign[..4],&[1,0,0,0]);assert_eq!(&assign[4..],&TOKEN);
+        assert!(init_assign_data(SYSTEM).is_err());
+        let authority=[13;32];let init=vault_initialize_data(authority);
+        assert_eq!(init[0],18);assert_eq!(&init[1..],&authority);
+        assert_eq!(initialized_vault_bytes(authority),token_bytes(authority,0));
     }
     #[test]fn canonical_instruction_lengths(){
         for (t,n) in [(0,9),(1,17),(2,9)]{

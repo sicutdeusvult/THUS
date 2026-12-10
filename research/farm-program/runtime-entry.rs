@@ -1,5 +1,5 @@
-// Local fixture adapter with atomic position creation during deposit.
-// Farm/vault initialization, closure and production configuration remain absent.
+// Local fixture adapter with atomic farm/vault and position creation.
+// Closure and production configuration remain absent.
 // Build is intentionally gated on a separately reviewed SDK lock and SBF toolchain.
 use super::*;
 #[cfg(not(feature = "modular-runtime"))]
@@ -134,8 +134,94 @@ fn create_position(program:&Pubkey,all:&[AccountInfo<'_>],e:&Expected,
     check(rent.is_exempt(a[POS].lamports(),a[POS].data_len()))?;
     Ok(before)
 }
+// Initializer is deliberately limited to the hard-coded local fixture,
+// with a fixed instruction byte, immutable terms and fixed program/mint.
+// Any actor may pay the rent; nobody gains a privileged withdrawal role.
+fn initialize_account<'a>(payer:&AccountInfo<'a>,target:&AccountInfo<'a>,
+    system:&AccountInfo<'a>,due:u64,size:usize,owner:Key,seeds:&[&[u8]])->ProgramResult{
+    check((size==88 && owner==PROGRAM)||(size==165 && owner==TOKEN))?;
+    let sys=*system.key;
+    if due>0{
+        let fund=Instruction{program_id:sys,accounts:vec![
+            AccountMeta::new(*payer.key,true),AccountMeta::new(*target.key,false)],
+            data:position_transfer_data(due).to_vec()};
+        invoke(&fund,&[payer.clone(),target.clone(),system.clone()])?;
+    }
+    let allocate=Instruction{program_id:sys,accounts:vec![AccountMeta::new(*target.key,true)],
+        data:init_allocate_data(size).map_err(invalid)?.to_vec()};
+    invoke_signed(&allocate,&[target.clone(),system.clone()],&[seeds])?;
+    let assign=Instruction{program_id:sys,accounts:vec![AccountMeta::new(*target.key,true)],
+        data:init_assign_data(owner).map_err(invalid)?.to_vec()};
+    invoke_signed(&assign,&[target.clone(),system.clone()],&[seeds])?;
+    Ok(())
+}
+fn initialize_farm(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramResult{
+    check(ix==[3] && a.len()==8)?;
+    let token_program=&a[6];let system=&a[7];
+    check(token_program.key.to_bytes()==TOKEN && token_program.executable &&
+        !token_program.is_signer && !token_program.is_writable)?;
+    check(system.key.to_bytes()==SYSTEM && system.executable &&
+        !system.is_signer && !system.is_writable)?;
+    let mint_key=Pubkey::new_from_array(MINT);
+    let id=LOCAL_FARM_ID.to_le_bytes();
+    let (farm,fb)=derive(&[b"farm-v1",mint_key.as_ref(),&id],program)?;
+    let (authority,_)=derive(&[b"authority-v1",farm.as_ref()],program)?;
+    let (principal,pb)=derive(&[b"principal-v1",farm.as_ref()],program)?;
+    let (rewards,rb)=derive(&[b"reward-v1",farm.as_ref()],program)?;
+    let expected=[a[ACTOR].key.to_bytes(),farm.to_bytes(),authority.to_bytes(),
+        MINT,principal.to_bytes(),rewards.to_bytes()];
+    validate_actor_curve(a[ACTOR].key)?;
+    // Reject malformed data lengths before making any memory copy or CPI.
+    for (i,len) in [(ACTOR,0),(FARM,0),(AUTH,0),(MINT_I,82),(PRINCIPAL,0),(REWARDS,0)]{
+        check(a[i].data_len()==len)?;
+    }
+    let slot=read_clock()?.slot;let rent=read_rent()?;
+    check(rent.is_exempt(a[MINT_I].lamports(),82))?;
+    let mut before=capture(&a[..6])?;
+    let p={
+        let views:Vec<_>=before.iter().map(Snapshot::view).collect();
+        initialization_plan(&expected,&views,slot,
+            [rent.minimum_balance(88),rent.minimum_balance(165),rent.minimum_balance(165)],
+            rent.minimum_balance(0)).map_err(invalid)?
+    };
+    let fb_bytes=[fb];let pb_bytes=[pb];let rb_bytes=[rb];
+    let farm_seeds:&[&[u8]]=&[b"farm-v1",mint_key.as_ref(),&id,&fb_bytes];
+    let principal_seeds:&[&[u8]]=&[b"principal-v1",farm.as_ref(),&pb_bytes];
+    let reward_seeds:&[&[u8]]=&[b"reward-v1",farm.as_ref(),&rb_bytes];
+    initialize_account(&a[ACTOR],&a[FARM],system,p.due[0],88,PROGRAM,farm_seeds)?;
+    initialize_account(&a[ACTOR],&a[PRINCIPAL],system,p.due[1],165,TOKEN,principal_seeds)?;
+    initialize_account(&a[ACTOR],&a[REWARDS],system,p.due[2],165,TOKEN,reward_seeds)?;
+    for i in [PRINCIPAL,REWARDS]{
+        let init=Instruction{program_id:*token_program.key,accounts:vec![
+            AccountMeta::new(*a[i].key,false),AccountMeta::new_readonly(*a[MINT_I].key,false)],
+            data:vault_initialize_data(authority.to_bytes()).to_vec()};
+        invoke(&init,&[a[i].clone(),a[MINT_I].clone(),token_program.clone()])?;
+    }
+    // Predict every changed byte, owner and lamport, with zero liabilities.
+    // No borrows into AccountInfo cross a CPI. Any mismatch fails the whole
+    // transaction before the immutable farm configuration is written.
+    before[ACTOR].lamports=p.remaining;
+    for (j,&i) in INIT_TARGETS.iter().enumerate(){
+        before[i].lamports=p.funded[j];
+        before[i].owner=if i==FARM{PROGRAM}else{TOKEN};
+        before[i].data=if i==FARM{vec![0;88]}else{
+            initialized_vault_bytes(authority.to_bytes()).to_vec()};
+        check(rent.is_exempt(a[i].lamports(),INIT_SIZES[j]))?;
+    }
+    for (x,want) in a[..6].iter().zip(before.iter()){
+        check(x.key.to_bytes()==want.key && x.owner.to_bytes()==want.owner &&
+            x.lamports()==want.lamports && x.is_signer==want.signer &&
+            x.is_writable==want.writable && x.executable==want.executable)?;
+        let data=x.try_borrow_data()?;
+        check(&**data==want.data.as_slice())?;
+    }
+    let encoded=p.farm.encode();
+    a[FARM].try_borrow_mut_data()?.copy_from_slice(&encoded);
+    Ok(())
+}
 fn process_instruction(program:&Pubkey,all:&[AccountInfo<'_>],ix:&[u8])->ProgramResult{
     check(program.to_bytes()==PROGRAM)?;
+    if ix.first()==Some(&3){return initialize_farm(program,all,ix);}
     let action=decode_instruction(ix).map_err(invalid)?;
     let creating=all.len()==10 && matches!(&action,Action::Deposit(..));
     let nonce=match action{Action::Fund(_)=>None,Action::Deposit(id,_)|Action::Exit(id)=>Some(id)};
