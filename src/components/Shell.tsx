@@ -8,20 +8,9 @@ import { day, leanLabel, leanName, moved, pct, short, solShort } from '../lib/fo
 import type { CoinRow } from '../lib/types'
 import { movementView } from '../lib/market-move.mjs'
 import { PageBoundary } from './Bits'
-import { Dots, NavIcon } from './Dots'
+import { Dots } from './Dots'
+import { SideMenu, BottomBar } from './Navigation'
 import { WalletSheet } from './WalletSheet'
-
-/* The front page is the list of coins. What THUS is and how a launch goes is a page of its own, read once. */
-const NAV = [
-  { to: '/', label: 'Markets', plain: 'Launches', short: 'Markets', plainShort: 'Launches', icon: 'coins' as const },
-  { to: '/launch', label: 'New launch', plain: 'New launch', short: 'Launch', plainShort: 'Launch', icon: 'launch' as const },
-  { to: '/proofs', label: 'Proofs', plain: 'Proofs', short: 'Proofs', plainShort: 'Proofs', icon: 'proofs' as const },
-  { to: '/engine', label: 'Lean Engine', plain: 'Lean Engine', short: 'Engine', plainShort: 'Engine', icon: 'engine' as const },
-  { to: '/docs', label: 'Docs', plain: 'Docs', short: 'Docs', plainShort: 'Docs', icon: 'docs' as const },
-  { to: '/about', label: 'How it works', plain: 'How it works', short: 'About', plainShort: 'About', icon: 'home' as const },
-]
-/** Whether a page belongs to an entry of the navigation: the list of coins is the front page, its old address, and every coin's own page. */
-const under = (to: string, pathname: string) => (to === '/' ? pathname === '/' || pathname === '/coins' || pathname.startsWith('/coin/') : pathname === to || pathname.startsWith(`${to}/`))
 
 /** What every page says about where this site stands: a preview, live on Solana, on devnet, or cut off from its chain. */
 function useStanding(): { strong: string; rest: string } {
@@ -71,22 +60,14 @@ function Header() {
 }
 
 function SideNav() {
-  const config = useConfig(); const standing = useStanding(); const { pathname } = useLocation(); const { live } = useMode()
+  const config = useConfig(); const standing = useStanding(); const { live } = useMode()
   return (
-    <nav className="sidenav" aria-label="Main">
-      <div className="sidenav-inner">
-        {NAV.map(n => { const on = under(n.to, pathname); return <Link key={n.to} to={n.to} className="navlink" aria-current={on ? 'page' : undefined}>{on ? <Dots size={28} pop className="nav-dots" /> : <NavIcon name={n.icon} />}<span>{live ? n.label : n.plain}</span></Link> })}
-        <p>Two premises under one conclusion. That is the whole launchpad.</p>
-        <p><strong style={{ color: 'var(--paper)' }}>{standing.strong}</strong> {standing.rest}</p>
-        <p>{config.kernel.backend === 'lean' ? `Kernel: ${leanLabel(config.kernel.lean)}` : 'Kernel: the mirror answers here, not Lean'}</p>
-      </div>
-    </nav>
+    <SideMenu live={live}>
+      <p>Two premises under one conclusion. That is the whole launchpad.</p>
+      <p><strong style={{ color: 'var(--paper)' }}>{standing.strong}</strong> {standing.rest}</p>
+      <p>{config.kernel.backend === 'lean' ? `Kernel: ${leanLabel(config.kernel.lean)}` : 'Kernel: the mirror answers here, not Lean'}</p>
+    </SideMenu>
   )
-}
-
-function BottomBar() {
-  const { pathname } = useLocation(); const { live } = useMode()
-  return <nav className="bottombar" aria-label="Main">{NAV.map(n => <Link key={n.to} to={n.to} aria-current={under(n.to, pathname) ? 'page' : undefined}><NavIcon name={n.icon} size={24} /><span>{live ? n.short : n.plainShort}</span></Link>)}</nav>
 }
 
 function Footer() {
@@ -104,7 +85,7 @@ function Footer() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { pathname, hash } = useLocation(); const standing = useStanding(); const { mode, chain } = useMode()
+  const { pathname, hash } = useLocation(); const standing = useStanding(); const { mode, chain, live } = useMode()
   useEffect(() => { if (!hash) window.scrollTo(0, 0) }, [pathname, hash])
   return (
     <div className="app">
@@ -118,7 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </main>
       </div>
       <Footer />
-      <BottomBar />
+      <BottomBar live={live} />
       <WalletSheet />
     </div>
   )

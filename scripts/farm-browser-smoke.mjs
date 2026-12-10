@@ -83,9 +83,21 @@ try {
     schema:1,scope:'mainnet-finalized',depositsEnabled:false,programMatch:true,
     slot:479983690,observedAt:new Date().toISOString(),phase:'uninitialized',startUnix:null,
   };
-  let scenario, statusReads=0;
+  // Only the Markets side of a navigation test gets the application shell.
+  const markets=new Map([
+    ['/api/config',{mode:'mainnet',chain:{ready:true},menu:{block0Bps:100},
+      kernel:{backend:'mirror'},proofs:{checked:null},links:{},samples:false}],
+    ['/api/coins',{coins:[],total:0}],
+    ['/api/relist',{listed:[],running:false}],
+  ]);
+  let scenario, statusReads=0, allowMarkets=false;
   async function intercept({requestId,request,resourceType}) {
     const url=new URL(request.url);
+    if(allowMarkets && request.method==='GET' && url.origin===origin && markets.has(url.pathname)){
+      return call('Fetch.fulfillRequest',{requestId,responseCode:200,
+        responseHeaders:[{name:'Content-Type',value:'application/json'}],
+        body:Buffer.from(JSON.stringify(markets.get(url.pathname))).toString('base64')});
+    }
     if(request.method==='GET' && url.href===origin+'/api/farm/status'){
       statusReads++;
       const data=scenario==='invalid' ? {...fixture,depositsEnabled:true} : fixture;
@@ -146,6 +158,66 @@ try {
     assert.deepEqual(exceptions,[]);
   }
   console.log('Farm passed in local Chromium on both routes across four viewports with valid, unavailable and invalid status fixtures.');
+  // Check the computed accessible name, keyboard focus and actual hit target.
+  // Use Enter on desktop and a tap in the mobile layout.
+  async function follow(selector,name,mobile){
+    await evaluate('document.fonts.ready.then(()=>true)');
+    const link='document.querySelector('+JSON.stringify(selector)+')';
+    const point=await evaluate('('+function(a){
+      if(!a || a.tabIndex<0) return null;
+      const r=a.getBoundingClientRect();
+      const x=r.left+r.width/2, y=r.top+r.height/2;
+      if(!r.width || !r.height || !a.contains(document.elementFromPoint(x,y))) return null;
+      a.focus();
+      return document.activeElement===a ? {x,y} : null;
+    }.toString()+')('+link+')');
+    assert.ok(point,'Missing, obscured or unfocusable link '+selector);
+    const {result}=await call('Runtime.evaluate',{expression:link});
+    const {nodes}=await call('Accessibility.getPartialAXTree',{objectId:result.objectId,fetchRelatives:false});
+    assert.equal(nodes[0].role.value,'link');
+    assert.equal(nodes[0].name.value.trim().toLowerCase(),name.toLowerCase());
+    if(mobile){
+      await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    } else {
+      for(const type of ['keyDown','keyUp']){
+        await call('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      }
+    }
+  }
+  const waitMarkets=()=>until(()=>evaluate("location.pathname==='/' && !!document.querySelector('.page-market .empty')"),stage,12000);
+  const backLink='a[href="/"][aria-label="Back to markets"]';
+  // A bad status response on a direct visit must not trap the visitor.
+  stage='leaving standalone Farm after invalid status';
+  allowMarkets=true;
+  await follow(backLink,'Back to markets',false);
+  await waitMarkets();
+  scenario='valid';
+  for(const [width,nav] of [[1440,'.sidenav'],[390,'.bottombar']]){
+    const mobile=width<768;
+    stage='Markets to Farm via '+nav;
+    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile});
+    await call('Emulation.setTouchEmulationEnabled',{enabled:mobile});
+    allowMarkets=true;
+    await call('Page.navigate',{url:origin+'/'});
+    await waitMarkets();
+    const before=statusReads;
+    allowMarkets=false;
+    await follow(nav+' a[href="/farm"]','Farm',mobile);
+    await until(async()=>statusReads>before && await evaluate("location.pathname==='/farm' && /Awaiting initialization/i.test(document.body.innerText)"),stage,12000);
+    assert.match(await evaluate('document.body.innerText'),/Deposits unavailable/i);
+    assert.equal(await evaluate("document.querySelector('form,.btn-wallet') === null && window.walletCalls===0"),true);
+    const current=nav+' a[href="/farm"][aria-current="page"]';
+    assert.equal(await evaluate('!!document.querySelector('+JSON.stringify(current)+')?.getClientRects().length'),true);
+    stage='Farm back to Markets at '+width+'px';
+    allowMarkets=true;
+    await follow(backLink,'Back to markets',mobile);
+    await waitMarkets();
+    assert.equal(await evaluate('window.walletCalls'),0);
+    assert.deepEqual(blocked,[]);
+    assert.deepEqual(exceptions,[]);
+  }
+  console.log('Markets and Farm round trips passed with desktop keyboard and mobile touch navigation.');
 } catch (error) {
   testError = error;
   console.error('Farm browser smoke failed during '+stage+':',error);
