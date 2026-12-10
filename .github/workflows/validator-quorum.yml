@@ -32,6 +32,7 @@ jobs:
           git rev-parse HEAD > evidence/source-head.txt
           test "$(cat evidence/source-head.txt)" = "$EXPECTED_HEAD"
           python3 test_quorum.py | tee evidence/quorum-report.json
+          python3 test_admission.py | tee evidence/admission-report.json
       - name: Install existing pinned official Lean research toolchain
         run: |
           set -euo pipefail
@@ -51,7 +52,7 @@ jobs:
           leanchecker ThusValidatorQuorum
           lean Audit.lean | tee evidence/axiom-audit.txt
           python3 check-audit.py evidence/axiom-audit.txt
-          sha256sum quorum.py test_quorum.py ThusValidatorQuorum.lean Audit.lean check-audit.py evidence/source-head.txt evidence/quorum-report.json evidence/lean-version.txt evidence/axiom-audit.txt > evidence/SHA256SUMS.txt
+          sha256sum quorum.py test_quorum.py admission.py test_admission.py evidence/admission-report.json ThusValidatorQuorum.lean Audit.lean check-audit.py evidence/source-head.txt evidence/quorum-report.json evidence/lean-version.txt evidence/axiom-audit.txt > evidence/SHA256SUMS.txt
           sha256sum --check evidence/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -60,6 +61,8 @@ jobs:
             research/validator/evidence/
             research/validator/quorum.py
             research/validator/test_quorum.py
+            research/validator/admission.py
+            research/validator/test_admission.py
             research/validator/ThusValidatorQuorum.lean
             research/validator/Audit.lean
             research/validator/check-audit.py
