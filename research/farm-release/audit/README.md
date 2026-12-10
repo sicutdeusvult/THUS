@@ -1,3 +1,26 @@
+# Final automatic-activation production review handoff — 2026-12-10
+
+**Review target is frozen; no new Farm features.** Exact production-bound source artifact 16440106062 from [run 48620231364](https://github.com/sicutdeusvult/THUS/actions/runs/48620231364), head 67e61036e8ea095133424ad03aa4ad4895dca721. All eleven applicable workflows at that head succeeded; binder fixtures 6/6. Latest application baseline is 91a708084ed3c3b0a2f78cd113499a33c9952fc0. The independent review and compilation guard remain open; this is development evidence, not an independent security audit.
+
+Original unsigned archives verified by the development assistant (ZIP SHA-256):
+| Artifact | SHA-256 |
+|---|---|
+| 16440106062 production review source | b8ce96a8159e9f78163825bea5b0985a8ed4700eecf457bfe7ea629a07bbfd1f |
+| 16438689815 combined Clock observation | 9e6d80eea89aa3ded78f43672b2460eb368d28088318928911d7daed89ef503e |
+| 16439383393 canonical local build | 80358a1f77bbd1d8b45e3881d44f18434ed68dfccfbc55dcdcf3ac1c03824188 |
+| 16437659136 local runtime evidence | 4ff1f6007ac3396d0645cc17a70d5747fc2dcfdb36539f8ee641a351b31f25a7 |
+| 16437638623 original build inputs | f7b8ee6272db40dced1de9c25f274d36d914d9beaf0f4bab04a9062b5b4b0e11 |
+
+Independently checked all 106 original input manifest members, all eight draft SHA-256 values and reconstructed every draft source byte from the exact application inputs (sbf-root.rs maps to research/farm-program/native-plan.rs per the V2 source map). Only two public identity constant replacements and the unconditional compile_error were permitted; all other source bytes match. No Cargo manifest in review ZIP. Canonical local ELF 135248 bytes, SHA-256 0297152da4b968888b6674e4a46267208d29a974d56efb84eb58d25f24c037cf; runtime reports match. Terminal 80-byte THUSCLS3 state retains activation 1800000000 in the synthetic capacity fixture; 59860000000000 paid + 140000000000 recovered = 60000000000000 raw. All 14 capacity terminal rejection hash pairs and 33 supplemental rejection hash pairs match. Five actual local suites passed, zero skips; Machine 48616839079 14 native tests, 2932 differential comparisons. These do not prove universal binary correctness.
+
+Latest verified historical public observation: slot 479905647, Clock 1796928441, capture skew -1 second, raw observation SHA-256 eb59590fc9f1f3da9cb76cb9028584b71a8c29d28e2ee22ed4aaeef32376ba56. The existing read-only combined preflight now includes the approved fixed treasury ATA in the same finalized batch (11 accounts, combined schema 2; historical schema 1 evidence retained). It reuses the already tested fixed-recipient verifier; absent or incompatible ATA fails closed and raw evidence is preserved, with no account creation, signing or funding. This is the existing production identity gate, not a new contract feature; new observation pending CI. No proof of key possession or rent exemption from this check. Fresh observation still required before an actual release.
+
+Independent reviewers must use the above automatic-activation source, actual current proof/dependency artifacts and scoped review requirements below, not the historical fixed-date/pre-recovery verifier as the final target. Review the permissionless full-reserve activation policy, immutable stored Clock, late exits and terminal recovery. Confirm the dedicated program key role locally; no private key disclosure. Separately authorized reviewed local production build and exact binary runtime/reproduction still required, followed by separate explicit deployment and reserve-funding approval. No current reviewer sign-off or approval is asserted. No live operations.
+
+---
+
+## Historical development evidence and review requirements
+
 # Automatic activation verified local baseline (2026-12-10)
 
 Exact head 91a708084ed3c3b0a2f78cd113499a33c9952fc0 passed all eleven applicable push/PR workflows. [Runtime run 48616838933](https://github.com/sicutdeusvult/THUS/actions/runs/48616838933) passed all five actual local SBF suites, no failures or skips. Independently downloaded canonical/replica/runtime artifacts 16439383393, 16438681894, 16438067848 and 16437659136, matched all four published ZIP digests, compared all three entire ELFs byte-for-byte, and matched source-head files and runtime report ELF identities: 135248 bytes, SHA256 0297152da4b968888b6674e4a46267208d29a974d56efb84eb58d25f24c037cf. Machine run 48616839079 passed 14 native V2 tests and 2932 comparisons (2904 accepted, 28 rejected). Evidence is unsigned local research.

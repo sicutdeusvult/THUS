@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {Keypair} from '@solana/web3.js';
+import {Keypair,PublicKey} from '@solana/web3.js';
+import {verifyTreasuryConfig} from './fixed-recovery-recipient.mjs';
 import {GENESIS} from '../../server/chain/rpc.mjs';
 import {TOKEN_LEGACY} from '../../server/chain/guard.mjs';
 import {LOADER_FINAL} from '../../server/chain/builds.mjs';
@@ -21,20 +22,27 @@ const acc=(owner,b,executable=false)=>({owner,lamports:10000000,executable,data:
 const cfg=()=>({name:'THUS',mode:'mainnet',chain:{cluster:'mainnet',ready:true,platformMint:profile.mint,feeWallet}});
 const slot=historic.contextSlot+20,epoch=1796990400;
 const vacancy=Object.values(v2Targets(profile,feeWallet)).map(t=>t.address);
-const addresses=[...vacancy,profile.mint,TOKEN_LEGACY,tokenProgramData(),CLOCK];
+const treasury=verifyTreasuryConfig();
+const addresses=[...vacancy,profile.mint,TOKEN_LEGACY,tokenProgramData(),CLOCK,treasury.treasuryTokenAccount];
+const recipient=()=>{
+  const b=Buffer.alloc(165);
+  new PublicKey(treasury.mint).toBuffer().copy(b,0);
+  new PublicKey(treasury.treasuryOwner).toBuffer().copy(b,32);
+  b[108]=1;return acc(TOKEN_LEGACY,b);
+};
 const clock=(s=slot,t=epoch)=>{
   const b=Buffer.alloc(40);b.writeBigUInt64LE(BigInt(s));b.writeBigInt64LE(BigInt(t-1000),8);
   b.writeBigUInt64LE(100n,16);b.writeBigUInt64LE(101n,24);b.writeBigInt64LE(BigInt(t),32);return b;
 };
 function fixture(t=epoch){
   const m=Buffer.alloc(82);m.writeBigUInt64LE(BigInt(historic.mint.supplyRaw),36);m[44]=6;m[45]=1;
-  return {schema:1,origin:ORIGIN,rpcEndpoint:RPC,commitment:'finalized',observedAt:new Date(t*1000).toISOString(),
+  return {schema:2,origin:ORIGIN,rpcEndpoint:RPC,commitment:'finalized',observedAt:new Date(t*1000).toISOString(),
     configBefore:cfg(),configAfter:cfg(),genesisBefore:GENESIS.mainnet,genesisAfter:GENESIS.mainnet,
     registry:{total:1,coins:[{id:'synthetic-review',name:'THUS',ticker:'THUS',mint:profile.mint,creator:feeWallet,
       mode:'mainnet',sample:false,platform:true,verified:true}]},
     firstFinalizedSlot:slot-1,lastFinalizedSlot:slot+1,addresses:[...addresses],
     batch:{context:{slot},value:[...Array(6).fill(null),acc(TOKEN_LEGACY,m),acc(LOADER_FINAL,code,true),null,
-      acc(SYSVAR_OWNER,clock(slot,t))]}};
+      acc(SYSVAR_OWNER,clock(slot,t)),recipient()]}};
 }
 const terms={schema:1,startUnixTimestamp:null};
 const check=(raw=fixture(),t=terms)=>inspectSyntheticClockFixture(t,raw,pin);
@@ -50,6 +58,10 @@ test('combined snapshot projects both validators at the same slot and preserves 
   assert.equal(r.clock.rawSha256,createHash('sha256').update(clock()).digest('hex'));
   assert.equal(r.sameFinalizedAccountBatch,true);
   assert.equal(r.actualFinalizedClockChecked,false,'fixture cannot represent live evidence');
+  assert.equal(r.actualTreasuryAccountObserved,false);
+  assert.equal(r.treasuryPolicyMatched,true);assert.equal(r.treasuryKeyPossessionVerified,false);
+  assert.equal(r.treasury.treasuryTokenAccount,treasury.treasuryTokenAccount);
+  assert.equal(r.treasury.rawBytes,165);assert.equal(r.treasury.rawSha256,createHash('sha256').update(Buffer.from(f.batch.value[10].data[0],'base64')).digest('hex'));
   assert.equal(r.vacancyPolicyMatched,true);assert.equal(r.assetPolicyMatched,true);
   assert.deepEqual(r.terms,{activation:'firstSuccessfulFullyFundedBootstrapClock',startUnixTimestamp:null,endUnixTimestamp:null,durationSeconds:31536000});
   for(const k of ['programKeyRoleVerified','programKeyPossessionVerified','tokenPinIndependentlyReviewed','unspentRewardPolicyReviewed',
@@ -86,7 +98,7 @@ test('automatic activation retains Clock skew gate, refuses scheduled dates and 
   assert.equal((await check(behind)).clock.clockMinusCaptureSeconds,-5);
 });
 test('reject wrong genesis, stale slot, configuration drift, batch reordering or missing accounts',async()=>{
-  for(const mutate of [f=>f.genesisBefore='other',f=>f.genesisAfter='other',
+  for(const mutate of [f=>f.schema=1,f=>f.genesisBefore='other',f=>f.genesisAfter='other',
     f=>f.firstFinalizedSlot=historic.contextSlot-1,f=>f.lastFinalizedSlot=f.firstFinalizedSlot+151,
     f=>f.batch.context.slot=slot-2,f=>f.addresses.reverse(),f=>f.batch.value.pop(),
     f=>f.configAfter.chain.feeWallet=profile.mint,f=>f.registry.coins[0].platform=false]){
@@ -101,6 +113,15 @@ test('occupied deployment address, incompatible mint and raw Token drift are not
     f=>f.batch.value[7]=acc(LOADER_FINAL,Buffer.concat([code,Buffer.alloc(1)]),true)]){
     const f=fixture();mutate(f);await assert.rejects(check(f));
   }
+  const absent=fixture();absent.batch.value[10]=null;
+  await assert.rejects(check(absent),/fixed treasury ATA absent/);
+  for(const offset of [0,32,72,108,109,121,129]){
+    const f=fixture(),b=Buffer.from(f.batch.value[10].data[0],'base64');b[offset]^=1;
+    f.batch.value[10]=acc(TOKEN_LEGACY,b);
+    await assert.rejects(check(f),/fixed treasury ATA layout or authorities differ/);
+  }
+  const wrongOwner=fixture();wrongOwner.batch.value[10].owner=system;
+  await assert.rejects(check(wrongOwner),/fixed treasury ATA layout or authorities differ/);
   await assert.rejects(inspectReleaseClock(terms,fixture()),/exact legacy Token dependency differs/);
 });
 test('capture sends only fixed public GETs and one finalized account batch',async()=>{

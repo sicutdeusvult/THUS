@@ -4,6 +4,8 @@ on:
     branches: [research/farm-program]
     paths:
       - 'research/farm-release/v2-release-clock*.mjs'
+      - 'research/farm-release/fixed-recovery-recipient.mjs'
+      - 'research/farm-release/treasury-recovery-config.json'
       - 'research/farm-release/v2-review-terms.json'
       - 'research/farm-release/confirmed-campaign.json'
       - 'research/farm-release/thus-observed-asset.json'
@@ -18,6 +20,8 @@ on:
   pull_request:
     paths:
       - 'research/farm-release/v2-release-clock*.mjs'
+      - 'research/farm-release/fixed-recovery-recipient.mjs'
+      - 'research/farm-release/treasury-recovery-config.json'
       - 'research/farm-release/v2-review-terms.json'
       - 'research/farm-release/confirmed-campaign.json'
       - 'research/farm-release/thus-observed-asset.json'

@@ -8,6 +8,7 @@ import {GENESIS} from '../../server/chain/rpc.mjs';
 import {AssetError,ORIGIN,RPC,boundedJSON,configIdentity,tokenProgramData} from './observe-thus.mjs';
 import {v2Targets} from './v2-vacancy.mjs';
 import {verifyV2ObservationPair,reviewTerms} from './bind-v2-draft.mjs';
+import {verifyTreasuryConfig,inspectTreasuryAccount} from './fixed-recovery-recipient.mjs';
 const read=name=>JSON.parse(readFileSync(new URL(name,import.meta.url)));
 const PROFILE=read('./confirmed-campaign.json');
 const HISTORICAL=read('./thus-observed-asset.json');
@@ -24,9 +25,10 @@ function addressGroups(c){
   need(c.platformMint===PROFILE.mint,'launchpad mint differs from confirmed campaign');
   const vacancy=Object.values(v2Targets(PROFILE,c.feeWallet)).map(t=>t.address);
   const asset=[PROFILE.mint,TOKEN_LEGACY,tokenProgramData()];
-  const addresses=[...vacancy,...asset,CLOCK];
-  need(addresses.length===10&&new Set(addresses).size===10&&!addresses.includes(c.feeWallet),'combined address collision');
-  return {vacancy,asset,addresses};
+  const treasury=verifyTreasuryConfig().treasuryTokenAccount;
+  const addresses=[...vacancy,...asset,CLOCK,treasury];
+  need(addresses.length===11&&new Set(addresses).size===11&&!addresses.includes(c.feeWallet),'combined address collision');
+  return {vacancy,asset,treasury,addresses};
 }
 function projectAccount(a){
   if(a===null)return null;
@@ -58,7 +60,7 @@ export function clockReviewTerms(input,clock){
   return reviewTerms(input);
 }
 export function splitCombined(o){
-  need(o?.schema===1&&o.origin===ORIGIN&&o.rpcEndpoint===RPC&&o.commitment==='finalized'&&
+  need(o?.schema===2&&o.origin===ORIGIN&&o.rpcEndpoint===RPC&&o.commitment==='finalized'&&
     typeof o.observedAt==='string'&&Number.isFinite(Date.parse(o.observedAt)),'invalid combined observation scope');
   const c=configIdentity(o.configBefore),after=configIdentity(o.configAfter);
   need(Object.keys(c).every(k=>c[k]===after[k]),'launchpad identity changed during observation');
@@ -76,18 +78,26 @@ export function splitCombined(o){
     configBefore:cfg(c),configAfter:cfg(after),genesisBefore:o.genesisBefore,genesisAfter:o.genesisAfter,
     firstFinalizedSlot:first,lastFinalizedSlot:last};
   const select=addresses=>({...common,addresses,batch:{context:{slot},value:addresses.map(k=>byAddress.get(k))}});
+  // Use the exact same finalized batch, not a second RPC or a caller-selected recipient.
+  const recipient=byAddress.get(groups.treasury);
+  need(recipient!==null,'fixed treasury ATA absent in finalized observation');
+  let treasury;
+  try{treasury=inspectTreasuryAccount(groups.treasury,recipient);}
+  catch{throw new AssetError('fixed treasury ATA layout or authorities differ');}
   return {assetRaw:{...select(groups.asset),registry:o.registry},vacancyRaw:select(groups.vacancy),
-    clock:decodeFinalizedClock(byAddress.get(CLOCK),slot,o.observedAt)};
+    clock:decodeFinalizedClock(byAddress.get(CLOCK),slot,o.observedAt),
+    treasury:{...treasury,lamports:recipient.lamports,rawSha256:sha(Buffer.from(recipient.data[0],'base64'))}};
 }
 async function inspect(input,raw,pin){
-  const {assetRaw,vacancyRaw,clock}=splitCombined(raw);
+  const {assetRaw,vacancyRaw,clock,treasury}=splitCombined(raw);
   const evidence=await verifyV2ObservationPair(assetRaw,vacancyRaw,pin);
   const terms=clockReviewTerms(input,clock);
-  return {schema:1,scope:'unsigned single-finalized-batch V2 preflight; not consensus, ownership, runtime clock liveness or release authorization',
+  return {schema:2,scope:'unsigned single-finalized-batch V2 preflight; not consensus, ownership, rent verification, runtime clock liveness or release authorization',
     observedAt:raw.observedAt,genesis:GENESIS.mainnet,firstFinalizedSlot:raw.firstFinalizedSlot,
     contextSlot:raw.batch.context.slot,lastFinalizedSlot:raw.lastFinalizedSlot,
     addresses:evidence.vacancy.addresses,states:evidence.vacancy.states,mint:evidence.asset.mint,
-    observedTokenProgramPin:evidence.asset.observedTokenProgramPin,clock,terms,
+    observedTokenProgramPin:evidence.asset.observedTokenProgramPin,clock,terms,treasury,
+    actualTreasuryAccountObserved:true,treasuryPolicyMatched:true,treasuryKeyPossessionVerified:false,
     assetRawSha256:evidence.assetRawSha256,vacancyRawSha256:evidence.vacancyRawSha256,
     sameFinalizedAccountBatch:true,actualFinalizedClockChecked:true,
     vacancyPolicyMatched:true,assetPolicyMatched:true,programKeyRoleVerified:false,programKeyPossessionVerified:false,
@@ -102,6 +112,7 @@ export async function inspectSyntheticClockFixture(input,raw,pin){
   const result=await inspect(input,raw,pin);
   result.scope='SYNTHETIC TEST FIXTURE ONLY; not mainnet evidence';
   result.actualFinalizedClockChecked=false;
+  result.actualTreasuryAccountObserved=false;
   return result;
 }
 export async function captureReleaseClock(fetchImpl=globalThis.fetch){
@@ -135,7 +146,7 @@ export async function captureReleaseClock(fetchImpl=globalThis.fetch){
   const value=batch.value.map(projectAccount);
   const last=await rpc('getSlot',[{commitment:'finalized'}]),genesisAfter=await rpc('getGenesisHash',[]);
   const after=configIdentity(await get('/api/config'));
-  return {schema:1,origin:ORIGIN,rpcEndpoint:RPC,commitment:'finalized',observedAt:new Date().toISOString(),
+  return {schema:2,origin:ORIGIN,rpcEndpoint:RPC,commitment:'finalized',observedAt:new Date().toISOString(),
     configBefore:cfg(before),configAfter:cfg(after),registry,genesisBefore,genesisAfter,
     firstFinalizedSlot:first,lastFinalizedSlot:last,addresses:groups.addresses,batch:{context:{slot:batch.context.slot},value}};
 }

@@ -19,9 +19,10 @@ try{
   const rawSha256=write('raw-release-clock.json',raw);
   const report=await inspectReleaseClock(terms,raw);
   write('release-clock-report.json',{...report,rawObservationFileSha256:rawSha256});
-  console.log('V2 single finalized batch:',report.contextSlot,'10 accounts; exact THUS, Token and vacancy policy matched');
+  console.log('V2 single finalized batch:',report.contextSlot,'11 accounts; exact THUS, Token, treasury and vacancy policy matched');
   console.log('Finalized Clock Unix timestamp:',report.clock.unixTimestamp,'UTC',new Date(report.clock.unixTimestamp*1000).toISOString());
   console.log('Clock minus capture seconds:',report.clock.clockMinusCaptureSeconds,'raw Clock SHA-256:',report.clock.rawSha256);
+  console.log('Fixed treasury ATA:',report.treasury.treasuryTokenAccount,'layout matched; raw SHA-256:',report.treasury.rawSha256);
   console.log('Automatic activation policy:',JSON.stringify(report.terms),'not deployment approval');
   console.log('Program key role, unspent reserve, production binary, independent review and deployment approvals remain outstanding.');
 }catch(e){
