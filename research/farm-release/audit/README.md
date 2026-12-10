@@ -1,3 +1,11 @@
+# Automatic activation verified local baseline (2026-12-10)
+
+Exact head 91a708084ed3c3b0a2f78cd113499a33c9952fc0 passed all eleven applicable push/PR workflows. [Runtime run 48616838933](https://github.com/sicutdeusvult/THUS/actions/runs/48616838933) passed all five actual local SBF suites, no failures or skips. Independently downloaded canonical/replica/runtime artifacts 16439383393, 16438681894, 16438067848 and 16437659136, matched all four published ZIP digests, compared all three entire ELFs byte-for-byte, and matched source-head files and runtime report ELF identities: 135248 bytes, SHA256 0297152da4b968888b6674e4a46267208d29a974d56efb84eb58d25f24c037cf. Machine run 48616839079 passed 14 native V2 tests and 2932 comparisons (2904 accepted, 28 rejected). Evidence is unsigned local research.
+
+The source-only binder now pins the verified automatic-activation baseline. Production source edits are limited to public program/mint constants and unconditional compile_error; no START substitution. Scheduled review dates reject, while raw Clock owner/layout/slot/skew and all identity gates remain. A successful fully funded bootstrap fixes the activation timestamp; bare deployment does not activate or fund anything. A party able to fund the entire reserve could activate before the intended sponsor. Production dates are not preselected; actual start/end remain unknown until bootstrap. Prior fixed-date review and audit artifacts below are historical. New binder and Clock tests/observations pending CI; no production binary, independent review, program-key possession or deployment/funding approval established.
+
+---
+
 # Activation policy update (2026-12-10)
 
 The owner selected automatic activation instead of a scheduled UTC date. The exact previously verified feature-frozen source below uses a compile-time start. This change replaces it with the immutable actual Clock timestamp of the first **successful, fully funded** bootstrap. Bare executable deployment does not fund or activate the Farm. Permissionless full-budget bootstrap remains unchanged; a party able to fund the entire reserve could activate before the intended sponsor. No automatic funding, transaction signing, deployment or authority change is approved.

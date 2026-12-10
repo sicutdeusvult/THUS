@@ -7,7 +7,7 @@ import {TOKEN_LEGACY} from '../../server/chain/guard.mjs';
 import {GENESIS} from '../../server/chain/rpc.mjs';
 import {AssetError,ORIGIN,RPC,boundedJSON,configIdentity,tokenProgramData} from './observe-thus.mjs';
 import {v2Targets} from './v2-vacancy.mjs';
-import {verifyV2ObservationPair} from './bind-v2-draft.mjs';
+import {verifyV2ObservationPair,reviewTerms} from './bind-v2-draft.mjs';
 const read=name=>JSON.parse(readFileSync(new URL(name,import.meta.url)));
 const PROFILE=read('./confirmed-campaign.json');
 const HISTORICAL=read('./thus-observed-asset.json');
@@ -16,8 +16,6 @@ export const SYSVAR_OWNER='Sysvar1111111111111111111111111111111111111';
 // Conservative review gate only. Neither threshold is a chain guarantee
 // nor proof that the clock progresses. Recheck at actual release.
 export const MAX_CLOCK_SKEW_SECONDS=300;
-export const MIN_START_LEAD_SECONDS=86400;
-const DURATION=31536000;
 const uint=n=>Number.isSafeInteger(n)&&n>=0;
 const need=(ok,msg)=>{if(!ok)throw new AssetError(msg);};
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -55,16 +53,9 @@ export function decodeFinalizedClock(a,slot,observedAt){
     clockMinusCaptureSeconds:skew,rawBytes:b.length,rawSha256:sha(b)};
 }
 export function clockReviewTerms(input,clock){
-  need(input&&Object.keys(input).sort().join(',')==='schema,startUnixTimestamp'&&input.schema===1,
-    'only an optional explicit review start timestamp is supported');
-  need(uint(clock?.unixTimestamp)&&uint(clock?.captureUnixTimestamp),'invalid verified clock input');
-  const earliest=Math.max(clock.unixTimestamp,clock.captureUnixTimestamp)+MIN_START_LEAD_SECONDS;
-  if(input.startUnixTimestamp===null)return {startUnixTimestamp:null,endUnixTimestamp:null,
-    earliestReviewStartUnixTimestamp:earliest,reviewStartLeadMatched:false};
-  const start=input.startUnixTimestamp;
-  need(uint(start)&&start>=earliest&&start<=253402300799-DURATION,'review start has insufficient lead or invalid timestamp');
-  return {startUnixTimestamp:start,endUnixTimestamp:start+DURATION,
-    earliestReviewStartUnixTimestamp:earliest,reviewStartLeadMatched:true};
+  need(uint(clock?.unixTimestamp)&&clock.unixTimestamp>0&&uint(clock?.captureUnixTimestamp),'invalid verified clock input');
+  // Clock freshness is still checked independently. No scheduled date or release lead.
+  return reviewTerms(input);
 }
 export function splitCombined(o){
   need(o?.schema===1&&o.origin===ORIGIN&&o.rpcEndpoint===RPC&&o.commitment==='finalized'&&

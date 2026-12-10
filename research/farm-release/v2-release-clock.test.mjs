@@ -8,7 +8,7 @@ import {TOKEN_LEGACY} from '../../server/chain/guard.mjs';
 import {LOADER_FINAL} from '../../server/chain/builds.mjs';
 import {ORIGIN,RPC,tokenProgramData} from './observe-thus.mjs';
 import {v2Targets} from './v2-vacancy.mjs';
-import {CLOCK,SYSVAR_OWNER,MAX_CLOCK_SKEW_SECONDS,MIN_START_LEAD_SECONDS,decodeFinalizedClock,
+import {CLOCK,SYSVAR_OWNER,MAX_CLOCK_SKEW_SECONDS,decodeFinalizedClock,
   splitCombined,inspectReleaseClock,inspectSyntheticClockFixture,captureReleaseClock} from './v2-release-clock.mjs';
 const profile=JSON.parse(readFileSync(new URL('./confirmed-campaign.json',import.meta.url)));
 const historic=JSON.parse(readFileSync(new URL('./thus-observed-asset.json',import.meta.url)));
@@ -51,8 +51,7 @@ test('combined snapshot projects both validators at the same slot and preserves 
   assert.equal(r.sameFinalizedAccountBatch,true);
   assert.equal(r.actualFinalizedClockChecked,false,'fixture cannot represent live evidence');
   assert.equal(r.vacancyPolicyMatched,true);assert.equal(r.assetPolicyMatched,true);
-  assert.deepEqual(r.terms,{startUnixTimestamp:null,endUnixTimestamp:null,
-    earliestReviewStartUnixTimestamp:epoch+86400,reviewStartLeadMatched:false});
+  assert.deepEqual(r.terms,{activation:'firstSuccessfulFullyFundedBootstrapClock',startUnixTimestamp:null,endUnixTimestamp:null,durationSeconds:31536000});
   for(const k of ['programKeyRoleVerified','programKeyPossessionVerified','tokenPinIndependentlyReviewed','unspentRewardPolicyReviewed',
     'productionCompilationAllowed','productionExecutableVerified','independentReviewComplete','mainnetDeploymentApproved',
     'fundingApproved','authorityChangeApproved','immutabilityApproved'])assert.equal(r[k],false);
@@ -73,18 +72,18 @@ test('conservative skew boundary is explicit in both directions',()=>{
     assert.throws(()=>decodeFinalizedClock(acc(SYSVAR_OWNER,clock(slot,epoch+skew+sign)),slot,at),/skew limit/);
   }
 });
-test('review start respects both clock and capture timestamps, exact 365-day end, no implicit approval',async()=>{
+test('automatic activation retains Clock skew gate, refuses scheduled dates and grants no approval',async()=>{
   const f=fixture();f.batch.value[9]=acc(SYSVAR_OWNER,clock(slot,epoch+5));
-  const earliest=epoch+5+MIN_START_LEAD_SECONDS;
-  const r=await check(f,{schema:1,startUnixTimestamp:earliest});
-  assert.deepEqual(r.terms,{startUnixTimestamp:earliest,endUnixTimestamp:earliest+31536000,
-    earliestReviewStartUnixTimestamp:earliest,reviewStartLeadMatched:true});
+  const r=await check(f);
+  assert.equal(r.clock.clockMinusCaptureSeconds,5);
+  assert.deepEqual(r.terms,{activation:'firstSuccessfulFullyFundedBootstrapClock',startUnixTimestamp:null,
+    endUnixTimestamp:null,durationSeconds:31536000});
   assert.equal(r.productionCompilationAllowed,false);assert.equal(r.mainnetDeploymentApproved,false);
-  for(const t of [{schema:1,startUnixTimestamp:earliest-1},{schema:1,startUnixTimestamp:String(earliest)},
-    {schema:1,startUnixTimestamp:253402300799},{...terms,mainnetDeploymentApproved:true}])
-    await assert.rejects(check(f,t));
+  for(const t of [{schema:1,startUnixTimestamp:epoch+86405},{schema:1,startUnixTimestamp:epoch+86404},
+    {schema:1,startUnixTimestamp:String(epoch+86405)},{schema:1,startUnixTimestamp:253402300799},
+    {...terms,mainnetDeploymentApproved:true}])await assert.rejects(check(f,t));
   const behind=fixture();behind.batch.value[9]=acc(SYSVAR_OWNER,clock(slot,epoch-5));
-  assert.equal((await check(behind)).terms.earliestReviewStartUnixTimestamp,epoch+MIN_START_LEAD_SECONDS);
+  assert.equal((await check(behind)).clock.clockMinusCaptureSeconds,-5);
 });
 test('reject wrong genesis, stale slot, configuration drift, batch reordering or missing accounts',async()=>{
   for(const mutate of [f=>f.genesisBefore='other',f=>f.genesisAfter='other',

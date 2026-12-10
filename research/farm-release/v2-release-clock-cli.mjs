@@ -22,8 +22,7 @@ try{
   console.log('V2 single finalized batch:',report.contextSlot,'10 accounts; exact THUS, Token and vacancy policy matched');
   console.log('Finalized Clock Unix timestamp:',report.clock.unixTimestamp,'UTC',new Date(report.clock.unixTimestamp*1000).toISOString());
   console.log('Clock minus capture seconds:',report.clock.clockMinusCaptureSeconds,'raw Clock SHA-256:',report.clock.rawSha256);
-  console.log('Earliest review-only start:',new Date(report.terms.earliestReviewStartUnixTimestamp*1000).toISOString());
-  console.log('Review dates:',JSON.stringify(report.terms),'not deployment approval');
+  console.log('Automatic activation policy:',JSON.stringify(report.terms),'not deployment approval');
   console.log('Program key role, unspent reserve, production binary, independent review and deployment approvals remain outstanding.');
 }catch(e){
   const reason=e instanceof AssetError?e.message:'combined public preflight could not be completed';

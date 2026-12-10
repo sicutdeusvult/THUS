@@ -34,18 +34,22 @@ function fixture(){
 }
 const input={schema:1,startUnixTimestamp:null};
 const bind=async(c=input,f=fixture(),files=readV2Baseline())=>bindV2SyntheticReviewFixture(c,f.asset,f.vacancy,pin,files);
-test('exact verified local baseline, identity substitutions, unset dates and unconditional build guard',async()=>{
+test('exact verified local baseline, identity substitutions, automatic activation and unconditional build guard',async()=>{
   const files=readV2Baseline(),a=await bind(input,fixture(),files),b=await bind(input,fixture(),files);
   assert.deepEqual(a,b);assert.equal(Object.keys(a.sources).length,8);
   const invocation=a.sources['native-invocation.rs'];
   assert.ok(invocation.includes('const PROGRAM:Key='+rustKey(profile.proposedProgramId)+';'));
   assert.ok(invocation.includes('const MINT:Key='+rustKey(profile.mint)+';'));
-  assert.match(invocation,/const START:i64=0;/);
+  const localInvocation=files['research/farm-v2/native-invocation.rs'].toString('utf8');
+  assert.equal(invocation,localInvocation
+    .replace('const PROGRAM:Key=[10;32]; // local synthetic identity, not proposed production key',
+      'const PROGRAM:Key='+rustKey(profile.proposedProgramId)+'; // proposed production identity; source review only')
+    .replace('const MINT:Key={let mut k=[0;32];k[31]=1;k};','const MINT:Key='+rustKey(profile.mint)+';'));
   assert.ok(a.sources['sbf-root.rs'].includes('compile_error!("V2 production source review only; separate reviewed build required");'));
   for(const name of ['native-policy.rs','native-lifecycle.rs','runtime-entry.rs','runtime-lifecycle.rs','native-terminal.rs','runtime-terminal.rs'])
     assert.equal(a.sources[name],files['research/farm-v2/'+name].toString('utf8'));
-  assert.deepEqual(a.manifest.terms,{startUnixTimestamp:null,endUnixTimestamp:null});
-  assert.equal(a.manifest.baselineLocalElf.bytes,134504);
+  assert.deepEqual(a.manifest.terms,{activation:'firstSuccessfulFullyFundedBootstrapClock',startUnixTimestamp:null,endUnixTimestamp:null,durationSeconds:31536000});
+  assert.equal(a.manifest.baselineLocalElf.bytes,135248);
   assert.equal(a.manifest.treasuryRecovery.treasuryOwner,'SGvis4P8y1DnB4iSZy4mWjvxV7B5xz5REC2FqwZCZxD');
   assert.equal(a.manifest.treasuryRecovery.treasuryTokenAccount,'Fw8B6zYswVJ61pWkjYZmSXw25MNXaSXuK3P5x9DFQphh');
   assert.equal(a.manifest.recoveryDevelopmentApproved,true);assert.equal(a.manifest.actualFinalizedClockChecked,false);
@@ -53,15 +57,13 @@ test('exact verified local baseline, identity substitutions, unset dates and unc
     'productionExecutableVerified','independentReviewComplete','mainnetDeploymentApproved','fundingApproved','authorityChangeApproved','immutabilityApproved'])
     assert.equal(a.manifest[k],false);
 });
-test('explicit review dates bind exactly 31536000 seconds and retain the non-buildable guard',async()=>{
-  const date=start+86400;
-  const d=await bind({schema:1,startUnixTimestamp:date});
-  assert.deepEqual(d.manifest.terms,{startUnixTimestamp:date,endUnixTimestamp:date+31536000});
-  assert.ok(d.sources['native-invocation.rs'].includes('const START:i64='+date+';'));
+test('all scheduled dates reject; automatic activation preserves the non-buildable guard',async()=>{
+  const d=await bind();
   assert.match(d.sources['sbf-root.rs'],/compile_error!/);
-  for(const c of [{schema:1,startUnixTimestamp:start+86399},{schema:1,startUnixTimestamp:'1797076800'},
+  for(const c of [{schema:1,startUnixTimestamp:start+86400},{schema:1,startUnixTimestamp:start+86399},
+    {schema:1,startUnixTimestamp:'1797076800'},{schema:1,startUnixTimestamp:0},
     {schema:1,startUnixTimestamp:-1},{schema:1,startUnixTimestamp:253402300799},
-    {...input,mainnetDeploymentApproved:true}])await assert.rejects(bind(c));
+    {schema:1},{...input,mainnetDeploymentApproved:true}])await assert.rejects(bind(c));
 });
 test('tampered source or dependency bytes cannot be bound',async()=>{
   for(const name of ['research/farm-v2/native-policy.rs','research/farm-v2/native-invocation.rs',

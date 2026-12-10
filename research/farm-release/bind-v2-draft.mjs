@@ -90,20 +90,16 @@ export async function verifyV2ObservationPair(assetRaw,vacancyRaw,pin=HISTORICAL
     observationWindow:{firstSlot:Math.min(...slots),lastSlot:Math.max(...slots),
       firstObservedAt:new Date(Math.min(...times)).toISOString(),lastObservedAt:new Date(Math.max(...times)).toISOString()}};
 }
-function reviewTerms(input,observedAt){
-  need(input&&Object.keys(input).sort().join(',')==='schema,startUnixTimestamp'&&input.schema===1,
-    'only an optional explicit review start timestamp is supported');
-  if(input.startUnixTimestamp===null)return {startUnixTimestamp:null,endUnixTimestamp:null};
-  const start=input.startUnixTimestamp;
-  need(uint(start)&&start>0&&start<=253402300799-Number(p.duration),'invalid review start timestamp');
-  // This is a source-review lead only, based on the capture timestamps.
-  // Actual finalized Clock and a release-time lead are separate gates.
-  need(start>=Math.floor(Date.parse(observedAt)/1000)+86400,'review start must be at least one day after observation');
-  return {startUnixTimestamp:start,endUnixTimestamp:start+Number(p.duration)};
+// Exact verified application starts on successful fully funded bootstrap.
+export function reviewTerms(input){
+  need(input&&Object.keys(input).sort().join(',')==='schema,startUnixTimestamp'&&input.schema===1&&input.startUnixTimestamp===null,
+    'automatic activation requires an unset start timestamp; scheduled dates are unsupported');
+  return {activation:'firstSuccessfulFullyFundedBootstrapClock',startUnixTimestamp:null,
+    endUnixTimestamp:null,durationSeconds:Number(p.duration)};
 }
 function renderSources(input,evidence,files){
   const hashes=verifyFiles(files);
-  const terms=reviewTerms(input,evidence.observationWindow.lastObservedAt);
+  const terms=reviewTerms(input);
   const treasury=verifyTreasuryConfig(JSON.parse(files['research/farm-release/treasury-recovery-config.json'].toString('utf8')));
   const sources=Object.fromEntries(applications.map(path=>[path.split('/').at(-1),files[path].toString('utf8')]));
   // All other code, including exact caps, delay, fixed funding,
@@ -113,8 +109,6 @@ function renderSources(input,evidence,files){
     'const PROGRAM:Key='+rustKey(PROFILE.proposedProgramId)+'; // proposed production identity; source review only');
   inv=patch(inv,'const MINT:Key={let mut k=[0;32];k[31]=1;k};',
     'const MINT:Key='+rustKey(PROFILE.mint)+';');
-  inv=patch(inv,'const START:i64=1_800_000_000; // synthetic immutable start, not production',
-    'const START:i64='+(terms.startUnixTimestamp??0)+'; // review timestamp; zero means unset');
   need(inv.includes('const DECIMALS:u8=6;'),'mint decimals baseline differs');
   sources['native-invocation.rs']=inv;
   // The terminal owner is already compiled into the verified local source.
