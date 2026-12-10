@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from admission import Context, Vote, empty, certificate, equivocators
 from vote_encoding import encode_vote
-from auth_vote import signing_bytes, verify, admit_signed, SPKI
+from auth_vote import signing_bytes, verify, admit_signed, empty_authenticated, SPKI
 
 C = Context(5, 9, (2, 1, 1))
 PKCS8 = bytes.fromhex("302e020100300506032b657004220420")
@@ -30,9 +30,9 @@ class AuthTests(unittest.TestCase):
             keys.append(pub[len(SPKI):])
         self.keys = tuple(keys)
 
-    def signed(self, vote, signer=None):
+    def signed(self, vote, signer=None, keys=None):
         msg = encode_vote(vote)
-        (self.p/"msg").write_bytes(signing_bytes(self.keys, vote))
+        (self.p/"msg").write_bytes(signing_bytes(self.keys if keys is None else keys, vote))
         sig = cli("pkeyutl", "-sign", "-keyform", "DER", "-inkey",
                   str(self.p/str(vote.voter if signer is None else signer)),
                   "-rawin", "-in", str(self.p/"msg"))
@@ -43,10 +43,10 @@ class AuthTests(unittest.TestCase):
         v = Vote(C, 0, "A")
         m,s = self.signed(v)
         self.assertEqual(verify(self.keys,C,m,s),v)
-        state,status = admit_signed(empty(C),self.keys,m,s)
+        state,status = admit_signed(empty_authenticated(C,self.keys),m,s)
         self.assertEqual(status,"accepted")
-        self.assertEqual(certificate(state,"A").voters,(0,))
-        self.assertEqual(admit_signed(state,self.keys,m,s),(state,"duplicate"))
+        self.assertEqual(certificate(state.inbox,"A").voters,(0,))
+        self.assertEqual(admit_signed(state,m,s),(state,"duplicate"))
 
     def test_wrong_signer_and_mutations(self):
         m,s = self.signed(Vote(C,0,"A"),1)
@@ -62,15 +62,43 @@ class AuthTests(unittest.TestCase):
         self.assertIsNone(verify((self.keys[0],self.keys[2],self.keys[1]),C,m,s))
         self.assertIsNone(verify((self.keys[0],)*3,C,m,s))
         self.assertIsNone(verify(self.keys,C,m+b"X",s))
-        state=empty(C)
-        self.assertEqual(admit_signed(state,self.keys,m,bytes(64)),(state,"authentication_failed"))
+        state=empty_authenticated(C,self.keys)
+        self.assertEqual(admit_signed(state,m,bytes(64)),(state,"authentication_failed"))
 
     def test_equivocation_preserved(self):
-        state=empty(C)
+        state=empty_authenticated(C,self.keys)
         for label in ("A","B"):
-            state,status=admit_signed(state,self.keys,*self.signed(Vote(C,0,label)))
+            state,status=admit_signed(state,*self.signed(Vote(C,0,label)))
             self.assertEqual(status,"accepted")
-        self.assertEqual(equivocators(state),(0,))
+        self.assertEqual(equivocators(state.inbox),(0,))
+
+    def test_committee_cannot_change_mid_inbox(self):
+        state=empty_authenticated(C,self.keys)
+        state,status=admit_signed(state,*self.signed(Vote(C,0,"A")))
+        self.assertEqual(status,"accepted")
+        # Same weights, epoch, round, and signer at index zero; only the
+        # other committee keys change order. The alternate signature is
+        # valid in its own committee, but not the original inbox.
+        other=(self.keys[0],self.keys[2],self.keys[1])
+        vote=Vote(C,0,"B")
+        m,s=self.signed(vote,keys=other)
+        self.assertEqual(verify(other,C,m,s),vote)
+        rejected,status=admit_signed(state,m,s)
+        self.assertEqual(status,"authentication_failed")
+        self.assertIs(rejected,state)
+        self.assertEqual(equivocators(state.inbox),())
+        alternate,status=admit_signed(empty_authenticated(C,other),m,s)
+        self.assertEqual(status,"accepted")
+        self.assertEqual(alternate.keys,other)
+        self.assertEqual(state.keys,self.keys)
+
+    def test_invalid_committee_and_unbound_inbox(self):
+        for keys in (self.keys[:2], (self.keys[0],)*3, list(self.keys),
+                     (self.keys[0], self.keys[1], bytes(31))):
+            with self.assertRaises(ValueError):
+                empty_authenticated(C,keys)
+        with self.assertRaises(ValueError):
+            admit_signed(empty(C),*self.signed(Vote(C,0,"A")))
 
 if __name__ == "__main__":
     result=unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(AuthTests))

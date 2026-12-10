@@ -3,23 +3,29 @@
 Trust boundary: the caller selects a trusted ordered committee and context.
 No network or ledger authentication. Never use these fixtures as real keys.
 """
+from dataclasses import dataclass
 import subprocess
 import tempfile
 from pathlib import Path
-from admission import Context, Vote, valid_context, admit
+from admission import Inbox, valid_context, admit, empty
 from vote_encoding import encode_vote, decode_vote, u64, MAX_MEMBERS
 
 DOMAIN = b"THUS/validator/research/authenticated-vote/v1\x00"
 SPKI = bytes.fromhex("302a300506032b6570032100")
 
-def signing_bytes(keys, vote):
+def check_committee(keys, context):
+    if not valid_context(context):
+        raise ValueError("invalid context")
     if (type(keys) is not tuple or not 1 <= len(keys) <= MAX_MEMBERS
             or any(type(k) is not bytes or len(k) != 32 for k in keys)
             or len(set(keys)) != len(keys)):
         raise ValueError("invalid or duplicate committee keys")
-    data = encode_vote(vote)
-    if len(keys) != len(vote.context.weights):
+    if len(keys) != len(context.weights):
         raise ValueError("committee size differs")
+
+def signing_bytes(keys, vote):
+    data = encode_vote(vote)
+    check_committee(keys, vote.context)
     return DOMAIN + u64(len(keys)) + b"".join(keys) + data
 
 def verify(keys, expected_context, message, signature):
@@ -53,8 +59,27 @@ def verify(keys, expected_context, message, signature):
             return None
         raise RuntimeError("signature backend failed")
 
-def admit_signed(state, keys, message, signature):
-    vote = verify(keys, state.context, message, signature)
+@dataclass(frozen=True)
+class AuthenticatedInbox:
+    """One trusted ordered committee for the lifetime of this synthetic inbox.
+
+    The inner Inbox is the arithmetic projection, not a signed certificate.
+    Callers must still establish trusted committee provenance externally.
+    """
+    keys: tuple[bytes, ...]
+    inbox: Inbox
+
+def empty_authenticated(context, keys):
+    check_committee(keys, context)
+    return AuthenticatedInbox(keys, empty(context))
+
+def admit_signed(state, message, signature):
+    if type(state) is not AuthenticatedInbox:
+        raise ValueError("requires committee-bound inbox")
+    vote = verify(state.keys, state.inbox.context, message, signature)
     if vote is None:
         return state, "authentication_failed"
-    return admit(state, vote.voter, vote)
+    updated, status = admit(state.inbox, vote.voter, vote)
+    if updated is state.inbox:
+        return state, status
+    return AuthenticatedInbox(state.keys, updated), status
