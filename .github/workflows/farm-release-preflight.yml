@@ -1,0 +1,47 @@
+name: THUS Farm read-only production configuration preflight
+on:
+  push:
+    paths:
+      - 'research/farm-release/**'
+      - '.github/workflows/farm-release-preflight.yml'
+      - 'server/chain/guard.mjs'
+      - 'server/chain/builds.mjs'
+      - 'server/chain/rpc.mjs'
+  pull_request:
+    paths:
+      - 'research/farm-release/**'
+      - '.github/workflows/farm-release-preflight.yml'
+      - 'server/chain/guard.mjs'
+      - 'server/chain/builds.mjs'
+      - 'server/chain/rpc.mjs'
+permissions:
+  contents: read
+jobs:
+  read-only-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run mock RPC identity and existing Guard checks offline
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/farm-preflight-home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/farm-preflight-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/preflight.test.mjs tests/guard.test.mjs' bash "$outer_net"
+      - name: Incomplete template must fail before any RPC configuration
+        run: |
+          set -euo pipefail
+          if env -u THUS_FARM_READONLY_RPC_URL node research/farm-release/inspect.mjs research/farm-release/candidate.template.json > "$RUNNER_TEMP/template.out" 2> "$RUNNER_TEMP/template.err"; then
+            echo 'incomplete candidate was accepted'; exit 1
+          fi
+          test ! -s "$RUNNER_TEMP/template.out"
+          grep -Fx 'programId: explicit canonical address required' "$RUNNER_TEMP/template.err"
