@@ -85,7 +85,18 @@ def tests(work):
         b=p.read_bytes()
         old=b"const program=new PublicKey(Buffer.alloc(32,10)),mint=new PublicKey('11111111111111111111111111111112');"
         new=("const program=new PublicKey('"+PROGRAM+"'),mint=new PublicKey('"+MINT+"');").encode()
-        p.write_bytes(patch(b,old,new))
+        b = patch(b, old, new)
+        if name == "terminal-edge":
+            # Only the synthetic mint should derive a different treasury ATA.
+            synthetic = f"assert.notEqual(key(recipient),'{ATA}','synthetic mint, not real THUS ATA');"
+            production = (
+                f"assert.equal(key(recipient),'{ATA}','fixed THUS treasury ATA');\n"
+                "  assert.equal(config.treasuryTokenAccount,key(recipient));\n"
+                "  assert.equal(config.mint,key(mint));\n"
+                "  assert.equal(config.tokenProgram,key(token));"
+            )
+            b = patch(b, synthetic.encode(), production.encode())
+        p.write_bytes(b)
 
 def verify(work):
     need(json.loads((work/"production-identity.json").read_text())==record(baseline()),"production identity evidence differs")
