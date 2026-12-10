@@ -34,6 +34,8 @@ jobs:
           python3 test_quorum.py | tee evidence/quorum-report.json
           python3 test_admission.py | tee evidence/admission-report.json
           python3 test_vote_encoding.py | tee evidence/vote-encoding-report.json
+          mkdir "$RUNNER_TEMP/validator-auth-home"
+          env -i HOME="$RUNNER_TEMP/validator-auth-home" PATH=/usr/bin:/bin LC_ALL=C /usr/bin/python3 test_auth_vote.py | tee evidence/auth-vote-report.json
       - name: Install existing pinned official Lean research toolchain
         run: |
           set -euo pipefail
@@ -53,7 +55,7 @@ jobs:
           leanchecker ThusValidatorQuorum
           lean Audit.lean | tee evidence/axiom-audit.txt
           python3 check-audit.py evidence/axiom-audit.txt
-          sha256sum quorum.py test_quorum.py admission.py test_admission.py vote_encoding.py test_vote_encoding.py evidence/vote-encoding-report.json evidence/admission-report.json ThusValidatorQuorum.lean Audit.lean check-audit.py evidence/source-head.txt evidence/quorum-report.json evidence/lean-version.txt evidence/axiom-audit.txt > evidence/SHA256SUMS.txt
+          sha256sum auth_vote.py test_auth_vote.py evidence/auth-vote-report.json quorum.py test_quorum.py admission.py test_admission.py vote_encoding.py test_vote_encoding.py evidence/vote-encoding-report.json evidence/admission-report.json ThusValidatorQuorum.lean Audit.lean check-audit.py evidence/source-head.txt evidence/quorum-report.json evidence/lean-version.txt evidence/axiom-audit.txt > evidence/SHA256SUMS.txt
           sha256sum --check evidence/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -65,6 +67,8 @@ jobs:
             research/validator/admission.py
             research/validator/test_admission.py
             research/validator/vote_encoding.py
+            research/validator/auth_vote.py
+            research/validator/test_auth_vote.py
             research/validator/test_vote_encoding.py
             research/validator/ThusValidatorQuorum.lean
             research/validator/Audit.lean
