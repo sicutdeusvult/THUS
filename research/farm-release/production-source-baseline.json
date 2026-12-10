@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "scope": "verified local research baseline; not a production binary",
+  "sourceHead": "94a6940a59b77aeeeec0682a66f37678a19f2ea4",
+  "runId": "48539295106",
+  "elfBytes": 117584,
+  "elfSha256": "d8ee4446dea3b0440324a72844b3355bb4ab3663a64efbdb4ebc9235c2923f50",
+  "sourceSha256": {
+    "native-invocation.rs": "882950d8f9c59444195dfcfae439ca59d6ff65f59ccf931af77dc9b36c9569d9",
+    "native-plan.rs": "e70e430a0001519d7c08e9e1bd17cf9fc45d85fed3f62dd110ff4e8fd5424d62",
+    "runtime-entry.rs": "be5e80a85e60bc9ba2a6205a98670388ade42a6307c0ca96a77775f460975f74"
+  },
+  "cargoManifestSha256": "ae557fb5991caefd41390e3346f3f2b8d88f7f9f118cb1d10900e64662628d0d",
+  "cargoLockSha256": "4ec9b2110937765c4b84425f11334d3d772c2c3448cef6b82726bfaf8d4e1e37",
+  "artifacts": [
+    {
+      "id": 16402988622,
+      "sha256": "650e382a23fe9cfaf779fad25954337d9391b829282bd662de69baba708fb0ae"
+    },
+    {
+      "id": 16402572652,
+      "sha256": "3959ab1f742e2878de7d8576a995e13c8882f021cbe48fbbe1f7568220bd070e"
+    },
+    {
+      "id": 16401244662,
+      "sha256": "635bd56f84e8edb34397d83432b7d51cf969aace35359a0dd2ac6049b3cca468"
+    },
+    {
+      "id": 16401793373,
+      "sha256": "c7582e9d988b6563acaae8ee0eb018e8939426cb1fabd66d60ce5ab72583044a"
+    }
+  ],
+  "runtime": {
+    "fixtures": 6,
+    "economicCases": 12,
+    "rejectionCases": 30,
+    "acceptedEconomicTransitions": 33,
+    "withdrawalRecoveries": 4
+  },
+  "independentReviewComplete": false,
+  "mainnetDeploymentApproved": false
+}
