@@ -42,14 +42,16 @@ jobs:
           # Exact reviewed Cargo manifest/lock/dependency graph; separate
           # V2 application source staged at the unchanged manifest lib path.
           cp research/farm-v2/sbf-root.rs "$work/research/farm-program/native-plan.rs"
-          cp research/farm-v2/{native-policy.rs,native-invocation.rs,native-lifecycle.rs,runtime-entry.rs,runtime-lifecycle.rs} "$work/research/farm-v2/"
-          printf '%s\n' 'V2 local synthetic fixture, NOT V1 or production' 'research/farm-v2/sbf-root.rs -> research/farm-program/native-plan.rs (unchanged Cargo lib path)' 'research/farm-v2/native-policy.rs -> research/farm-v2/native-policy.rs' 'research/farm-v2/native-invocation.rs -> research/farm-v2/native-invocation.rs' 'research/farm-v2/runtime-entry.rs -> research/farm-v2/runtime-entry.rs' 'research/farm-v2/native-lifecycle.rs -> research/farm-v2/native-lifecycle.rs' 'research/farm-v2/runtime-lifecycle.rs -> research/farm-v2/runtime-lifecycle.rs' > "$work/V2-SOURCE-MAP.txt"
+          cp research/farm-v2/{native-policy.rs,native-invocation.rs,native-lifecycle.rs,runtime-entry.rs,runtime-lifecycle.rs,native-terminal.rs,runtime-terminal.rs} "$work/research/farm-v2/"
+          printf '%s\n' 'V2 local synthetic fixture, NOT V1 or production' 'research/farm-v2/sbf-root.rs -> research/farm-program/native-plan.rs (unchanged Cargo lib path)' 'research/farm-v2/native-policy.rs -> research/farm-v2/native-policy.rs' 'research/farm-v2/native-invocation.rs -> research/farm-v2/native-invocation.rs' 'research/farm-v2/runtime-entry.rs -> research/farm-v2/runtime-entry.rs' 'research/farm-v2/native-lifecycle.rs -> research/farm-v2/native-lifecycle.rs' 'research/farm-v2/runtime-lifecycle.rs -> research/farm-v2/runtime-lifecycle.rs' 'research/farm-v2/native-terminal.rs -> research/farm-v2/native-terminal.rs' 'research/farm-v2/runtime-terminal.rs -> research/farm-v2/runtime-terminal.rs' > "$work/V2-SOURCE-MAP.txt"
           cmp research/farm-v2/sbf-root.rs "$work/research/farm-program/native-plan.rs"
           cmp research/farm-v2/native-policy.rs "$work/research/farm-v2/native-policy.rs"
           cmp research/farm-v2/native-invocation.rs "$work/research/farm-v2/native-invocation.rs"
           cmp research/farm-v2/runtime-entry.rs "$work/research/farm-v2/runtime-entry.rs"
           cmp research/farm-v2/native-lifecycle.rs "$work/research/farm-v2/native-lifecycle.rs"
           cmp research/farm-v2/runtime-lifecycle.rs "$work/research/farm-v2/runtime-lifecycle.rs"
+          cmp research/farm-v2/native-terminal.rs "$work/research/farm-v2/native-terminal.rs"
+          cmp research/farm-v2/runtime-terminal.rs "$work/research/farm-v2/runtime-terminal.rs"
           git rev-parse HEAD > "$work/source-head.txt"
           test "$(cat "$work/source-head.txt")" = "$GITHUB_SHA"
           (cd "$work" && find . -type f ! -name INPUTS.sha256 -print0 | sort -z | xargs -0 sha256sum > INPUTS.sha256)
@@ -212,12 +214,13 @@ jobs:
           mkdir "$work/home"
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" \
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" THUS_FARM_V2_TERMINAL_REPORT="$work/terminal-v2.json" \
             bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs research/farm-v2/recovery.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
           test -s "$work/runtime-v2.json"
           test -s "$work/lifecycle-v2.json"
           test -s "$work/capacity-v2.json"
           test -s "$work/recovery-v2.json"
+          test -s "$work/terminal-v2.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -228,4 +231,5 @@ jobs:
             ${{ runner.temp }}/farm-local-elf/lifecycle-v2.json
             ${{ runner.temp }}/farm-local-elf/capacity-v2.json
             ${{ runner.temp }}/farm-local-elf/recovery-v2.json
+            ${{ runner.temp }}/farm-local-elf/terminal-v2.json
           if-no-files-found: warn

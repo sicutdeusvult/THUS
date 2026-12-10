@@ -7,3 +7,6 @@ import ThusFarmUnusedRecovery
 #print axioms ThusFarmUnusedRecovery.only_credited_free
 #print axioms ThusFarmUnusedRecovery.budget_conservation
 #print axioms ThusFarmUnusedRecovery.fixed_margin_recoverable
+
+#print axioms ThusFarmUnusedRecovery.no_positions_of_zero_total
+#print axioms ThusFarmUnusedRecovery.zero_principal_empty

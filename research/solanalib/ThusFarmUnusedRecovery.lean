@@ -74,4 +74,23 @@ theorem fixed_margin_recoverable {s : Ledger} {now rewardVault principalVault tr
   change 140000000000 ≤ s.free
   omega
 
+-- Link the runtime's zero-principal gate to an empty active book under
+-- the existing aggregate correspondence and positive deposit invariant.
+theorem no_positions_of_zero_total (xs : List Entry)
+    (positive : ∀ p ∈ xs, 0 < p.amount)
+    (zero : totalOf Entry.amount xs = 0) : xs = [] := by
+  cases xs with
+  | nil => rfl
+  | cons p ps =>
+    have hp := positive p (by simp)
+    change p.amount + totalOf Entry.amount ps = 0 at zero
+    exfalso
+    omega
+
+theorem zero_principal_empty {cap duration budget den : Nat} {s : Ledger}
+    (hv : Valid cap duration budget den s)
+    (positive : ∀ p ∈ s.book, 0 < p.amount)
+    (hp : s.principal = 0) : s.book = [] := by
+  exact no_positions_of_zero_total s.book positive (hv.2.2.1.symm.trans hp)
+
 end ThusFarmUnusedRecovery

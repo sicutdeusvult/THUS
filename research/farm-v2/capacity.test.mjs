@@ -17,6 +17,7 @@ const key=k=>k.toBase58(),sha=b=>createHash('sha256').update(b).digest('hex');
 const json=x=>JSON.stringify(x,(_k,v)=>typeof v==='bigint'?String(v):v);
 const program=new PublicKey(Buffer.alloc(32,10)),mint=new PublicKey('11111111111111111111111111111112');
 const token=TOKEN_PROGRAM_ID,system=SystemProgram.programId;
+const treasury=new PublicKey('SGvis4P8y1DnB4iSZy4mWjvxV7B5xz5REC2FqwZCZxD');
 const derive=(seeds,p=program)=>PublicKey.findProgramAddressSync(seeds,p)[0];
 const farm=derive([Buffer.from('farm-v2'),mint.toBuffer()]);
 const authority=derive([Buffer.from('authority-v2'),farm.toBuffer()]);
@@ -24,6 +25,7 @@ const principal=derive([Buffer.from('principal-v2'),farm.toBuffer()]);
 const rewards=derive([Buffer.from('reward-v2'),farm.toBuffer()]);
 const wallet=k=>derive([Buffer.from('wallet-v2'),farm.toBuffer(),k.publicKey.toBuffer()]);
 const ata=k=>derive([k.publicKey.toBuffer(),token.toBuffer(),mint.toBuffer()],ASSOCIATED_TOKEN_PROGRAM_ID);
+const treasuryAta=derive([treasury.toBuffer(),token.toBuffer(),mint.toBuffer()],ASSOCIATED_TOKEN_PROGRAM_ID);
 const le=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(n);return b;};
 const meta=(pubkey,isWritable=false,isSigner=false)=>({pubkey,isWritable,isSigner});
 const synthetic=id=>Keypair.fromSeed(createHash('sha256').update('THUS V2 full-capacity local fixture '+id).digest());
@@ -42,7 +44,8 @@ function walletBytes(k,v,id){
 
 test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed rotation and exact annual reserve',{timeout:600000},async()=>{
   const artifact=process.env.THUS_FARM_SBF_FILE,digest=process.env.THUS_FARM_SBF_SHA256;
-  const report=process.env.THUS_FARM_V2_CAPACITY_REPORT;
+  const report=process.env.THUS_FARM_V2_CAPACITY_REPORT,terminalReport=process.env.THUS_FARM_V2_TERMINAL_REPORT;
+  assert.ok(terminalReport,'mandatory terminal evidence path');
   assert.ok(artifact&&report&&/^[a-f0-9]{64}$/.test(digest||''));
   const elf=readFileSync(artifact);assert.equal(elf.subarray(0,4).toString('hex'),'7f454c46');assert.equal(sha(elf),digest);
   assert.equal(svmMissing(),'','pinned local LiteSVM required');
@@ -60,6 +63,7 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
   const m=mintData(supply);m[44]=6;set(mint,token,m);
   bank.fund(sponsor.publicKey,10);bank.fund(fee.publicKey,10);
   set(ata(sponsor),token,tokenData(key(sponsor.publicKey),LIMITS.budget,key(mint)));
+  set(treasuryAta,token,tokenData(key(treasury),0n,key(mint))); // synthetic mint only
   for(const v of records){bank.fund(v.k.publicKey,1);set(v.ata,token,tokenData(v.key,v.tokens,key(mint)));}
   const common=[farm,authority,mint,principal,rewards,sponsor.publicKey,ata(sponsor)];
   const tracked=[...common,...records.flatMap(v=>[v.k.publicKey,v.ata,v.wallet])].map(key);
@@ -69,6 +73,13 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
   await bank.send(new Transaction().add(SystemProgram.transfer({fromPubkey:fee.publicKey,toPubkey:authority,lamports:Number(rent(0))})),[fee]);
   const allSnapshot=()=>tracked.map(k=>bank.acct(k));
   const fullHash=()=>sha(Buffer.from(json(allSnapshot())));
+  // Preserve the original capacity evidence scope and counters. The
+  // separate terminal report additionally protects the fixed recipient.
+  assert.ok(!tracked.includes(key(treasuryAta)));
+  const terminalKeys=[...tracked,key(treasuryAta)];
+  const terminalSnapshot=()=>terminalKeys.map(k=>bank.acct(k));
+  const terminalHash=()=>sha(Buffer.from(json(terminalSnapshot())));
+  const terminalEvidence=[];
   const touchedHash=v=>sha(Buffer.from(json([...common,...(v?[v.k.publicKey,v.ata,v.wallet]:[])].map(k=>bank.acct(key(k))))));
   const tx=(...ins)=>new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({units:400000}),...ins);
   const boot=new TransactionInstruction({programId:program,data:Buffer.from([0]),
@@ -76,6 +87,27 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
       meta(principal,true),meta(rewards,true),meta(ata(sponsor),true),meta(token),meta(system)]});
   const create=v=>new TransactionInstruction({programId:program,data:Buffer.from([5]),
     keys:[meta(v.k.publicKey,true,true),meta(farm),meta(v.wallet,true),meta(system)]});
+  const terminalIx=v=>new TransactionInstruction({programId:program,data:Buffer.from([6]),
+    keys:[meta(v.k.publicKey,false,true),meta(farm,true),meta(authority),meta(mint),
+      meta(principal),meta(rewards,true),meta(treasuryAta,true),meta(token)]});
+  const terminalReject=(label,v,instructions,priorTokenSuccess=0,sign=true)=>{
+    bank.ahead(0);const before=terminalSnapshot(),pre=terminalHash();
+    const tr=tx(...instructions);tr.feePayer=fee.publicKey;tr.recentBlockhash=bank.svm.latestBlockhash();
+    if(sign)tr.sign(fee,v.k);else tr.sign(fee);
+    const r=bank.rpc({jsonrpc:'2.0',id:1,method:'sendTransaction',params:[tr.serialize().toString('base64'),{encoding:'base64',skipPreflight:true}]});
+    assert.equal(r.error?.code,-32002,label);
+    const logs=r.error.data.logs;
+    assert.equal(logs.filter(l=>l==='Program '+key(program)+' invoke [1]').length,priorTokenSuccess?2:1,label);
+    assert.equal(logs.filter(l=>l==='Program '+key(program)+' success').length,priorTokenSuccess?1:0,label);
+    const errors=logs.filter(l=>l.startsWith('Program '+key(program)+' failed:'));
+    assert.equal(errors.length,1,label);assert.match(errors[0],/invalid program argument|invalid argument/i);
+    assert.equal(logs.filter(l=>l.startsWith('Program '+key(token)+' invoke')).length,priorTokenSuccess,label);
+    assert.equal(logs.filter(l=>l==='Program '+key(token)+' success').length,priorTokenSuccess,label);
+    assert.equal(logs.filter(l=>l.startsWith('Program '+key(system)+' invoke')).length,0,label);
+    assert.deepEqual(terminalSnapshot(),before,label);assert.equal(terminalHash(),pre);
+    terminalEvidence.push({kind:'rejection',label,at:bank.time()-START,successfulTokenCpis:priorTokenSuccess,
+      preStateSha256:pre,postStateSha256:terminalHash(),error:errors[0]});
+  };
   const tags={deposit:1,claim:2,requestExit:3,exit:4};
   const action=(kind,v,id,n=0n)=>new TransactionInstruction({programId:program,
     keys:[meta(v.k.publicKey,true,true),meta(farm,true),meta(authority),meta(mint),
@@ -201,6 +233,8 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
   reject('original-wallet-cannot-bypass-refilled-cap','deposit',records[0],BigInt(2*N),WEEK,LIMITS.minimum,/global deposit capacity/);
   for(let i=0;i<N;i++)await apply('requestExit',i===0?extra:records[i],BigInt(N+i),END-WEEK);
   checkpoint('final-withdrawal-requests');
+  at(END-1n);terminalReject('recovery-before-end',records[0],[terminalIx(records[0])]);
+  at(END);terminalReject('recovery-with-pending-user-liabilities',records[0],[terminalIx(records[0])]);
   for(let i=0;i<N;i++){
     const r=await apply('exit',i===0?extra:records[i],BigInt(N+i),END);
     assert.equal(r.principalOut,LIMITS.walletCap);assert.equal(r.rewardOut,179000n*U);
@@ -220,4 +254,76 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
     allRejectedStatesUnchanged:true,checkpoints,evidence,productionExecutableVerified:false,mainnetDeploymentApproved:false};
   writeFileSync(report,JSON.stringify(JSON.parse(json(out)),null,2)+'\n');
   console.log('V2 full-capacity runtime:',accepted,'accepted,',rejected,'rejected; payout',String(s.paid),'remaining',String(s.free));
+
+  // The actual annual campaign finished. Now deliberately donate raw
+  // units through genuine SPL instructions; neither is credited by Farm.
+  const caller=records[0],beforeDonation=terminalSnapshot();
+  const donations=[createTransferCheckedInstruction(caller.ata,mint,principal,caller.k.publicKey,7n,6,[],token),
+    createTransferCheckedInstruction(caller.ata,mint,rewards,caller.k.publicKey,11n,6,[],token)];
+  bank.ahead(0);
+  const donationSig=await bank.send(tx(...donations),[fee,caller.k]);
+  const donationReceipt=bank.history.get(donationSig);
+  assert.ok(donationReceipt&&donationReceipt.units>0);
+  assert.equal(donationReceipt.top.filter(i=>i.programId===key(token)).length,2);
+  const projectAmount=(snapshot,address,amount)=>{
+    const i=terminalKeys.indexOf(key(address));assert.ok(i>=0);
+    const data=Buffer.from(snapshot[i].data[0],'base64');data.writeBigUInt64LE(amount,64);
+    snapshot[i]={...snapshot[i],data:[data.toString('base64'),'base64']};
+  };
+  const expectedDonation=structuredClone(beforeDonation);
+  projectAmount(expectedDonation,caller.ata,caller.tokens-18n);
+  projectAmount(expectedDonation,principal,7n);
+  projectAmount(expectedDonation,rewards,s.free+11n);
+  assert.deepEqual(terminalSnapshot(),expectedDonation,'actual donations change only three token balances');
+  terminalEvidence.push({kind:'donations',principalRaw:7n,rewardsRaw:11n,computeUnits:donationReceipt.units,
+    preStateSha256:sha(Buffer.from(json(beforeDonation))),postStateSha256:terminalHash()});
+
+  const wrong=terminalIx(caller);wrong.keys[6].pubkey=ata(sponsor);
+  terminalReject('wrong-fixed-destination',caller,[wrong]);
+  const writable=terminalIx(caller);writable.keys[4].isWritable=true;
+  terminalReject('writable-principal-vault',caller,[writable]);
+  const malformed=terminalIx(caller);malformed.data=Buffer.from([6,1]);
+  terminalReject('caller-supplied-recovery-payload',caller,[malformed]);
+  const unsigned=terminalIx(caller);unsigned.keys[0].isSigner=false;
+  terminalReject('unsigned-recovery-caller',caller,[unsigned],0,false);
+  terminalReject('compound-recovery-rollback',caller,[terminalIx(caller),terminalIx(caller)],1);
+
+  const pre=terminalHash(),before=terminalSnapshot();
+  bank.ahead(0);const sig=await bank.send(tx(terminalIx(caller)),[fee,caller.k]);
+  const receipt=bank.history.get(sig);assert.ok(receipt&&receipt.units>0);
+  const idx=receipt.top.findIndex(i=>i.programId===key(program));assert.ok(idx>=0);
+  assert.equal(receipt.inner.length,1);assert.equal(receipt.inner[0].index,idx);
+  assert.equal(receipt.inner[0].instructions.length,1);
+  const got=receipt.inner[0].instructions[0];
+  const want=createTransferCheckedInstruction(rewards,mint,treasuryAta,authority,s.free,6,[],token);
+  assert.equal(got.programId,key(token));assert.equal(got.stackHeight,2);
+  assert.deepEqual(got.accounts,want.keys.map(m=>key(m.pubkey)));
+  assert.deepEqual(Buffer.from(bs58.decode(got.data)),Buffer.from(want.data));
+  const terminal=farmBytes(s);terminal.write('THUSCLS2');
+  const expected=structuredClone(before);
+  const fi=terminalKeys.indexOf(key(farm));expected[fi]={...expected[fi],data:[terminal.toString('base64'),'base64']};
+  projectAmount(expected,rewards,11n);projectAmount(expected,treasuryAta,140000n*U);
+  assert.deepEqual(terminalSnapshot(),expected,'exact terminal state, CPI and every protected account');
+  terminalEvidence.push({kind:'accepted',label:'terminal-recover-full-capacity-margin',at:END,
+    computeUnits:receipt.units,cpiCount:1,recoveredRaw:s.free,preStateSha256:pre,postStateSha256:terminalHash()});
+  terminalReject('terminal-replay',caller,[terminalIx(caller)]);
+  terminalReject('closed-farm-deposit',caller,[action('deposit',caller,s.next,LIMITS.minimum)]);
+  terminalReject('closed-farm-claim',caller,[action('claim',caller,0n)]);
+  terminalReject('closed-farm-request',caller,[action('requestExit',caller,0n)]);
+  terminalReject('closed-farm-exit',caller,[action('exit',caller,0n)]);
+  terminalReject('closed-farm-bootstrap',records[0],[boot(records[0].k)]);
+  terminalReject('closed-farm-wallet-creation',records[0],[create(records[0])]);
+  assert.deepEqual(terminalSnapshot(),expected);
+  assert.equal(terminalEvidence.filter(e=>e.kind==='rejection').length,14);
+  assert.equal(terminalEvidence.filter(e=>e.kind==='accepted').length,1);
+  assert.equal(s.paid+s.free,LIMITS.budget);
+  writeFileSync(terminalReport,JSON.stringify(JSON.parse(json({schema:1,
+    scope:'unsigned actual local V2 synthetic terminal recovery after full-capacity campaign',
+    elfSha256:digest,elfBytes:elf.length,treasuryOwner:key(treasury),syntheticMint:key(mint),
+    syntheticTreasuryAta:key(treasuryAta),paidRaw:s.paid,recoveredRaw:s.free,
+    principalSurplusRaw:7n,rewardSurplusRaw:11n,accepted:1,rejected:14,actualDonationTransfers:2,
+    terminalStateHex:terminal.toString('hex'),allRejectedStatesUnchanged:true,evidence:terminalEvidence,
+    productionExecutableVerified:false,mainnetDeploymentApproved:false,fundingApproved:false})),null,2)+'\n');
+  console.log('V2 actual terminal recovery: 1 accepted, 14 rejected; paid',String(s.paid),
+    'recovered',String(s.free),'principal and reward donations preserved.');
 });

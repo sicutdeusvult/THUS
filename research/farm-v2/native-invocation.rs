@@ -127,6 +127,7 @@ fn verify_post(e:&Expected,before:&[Account],after:&[Account],ix:&[u8],unix:i64,
     Ok(p)
 }
 include!("native-lifecycle.rs");
+include!("native-terminal.rs");
 #[cfg(test)]
 mod tests{
     use super::*;

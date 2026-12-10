@@ -71,6 +71,7 @@ fn process_instruction(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramRe
     check(program.to_bytes()==PROGRAM)?;
     if ix==[0]{return bootstrap(program,a);}
     if ix==[5]{return create_wallet(program,a);}
+    if ix==[6]{return recover_unused(program,a);}
     check(a.len()==9)?;
     decode_action(ix).map_err(invalid)?;
     let mint=Pubkey::new_from_array(MINT);let token_key=Pubkey::new_from_array(TOKEN);
@@ -116,3 +117,4 @@ fn process_instruction(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramRe
 }
 
 include!("runtime-lifecycle.rs");
+include!("runtime-terminal.rs");
