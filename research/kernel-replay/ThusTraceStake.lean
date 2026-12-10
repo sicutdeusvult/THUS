@@ -10,6 +10,38 @@ private def record (attempts : Nat) (s : VmState) : String :=
   "{\"stepAttempts\":" ++ toString attempts ++ ",\"pc\":" ++ toString s.pc ++
   ",\"computeLeft\":" ++ toString s.cu ++ "}"
 
+/-- Export the complete VM state, rather than only PC and meter. Shared
+rodata is checked byte-for-byte before each export. Host InvokeCtx is NOT
+serialized here; these are untrusted native VM candidates, not certificates. -/
+private def fullVmRecord (dir : System.FilePath) (label : String)
+    (attempt : Nat) (s : VmState) (rodata : ByteArray) : IO String := do
+  unless s.mem.rodata == rodata do
+    throw (IO.userError "VM checkpoint changed shared rodata")
+  let stem := label ++ "-vm-" ++ toString attempt
+  IO.FS.writeBinFile (dir / (stem ++ "-stack.bin")) s.mem.stack
+  IO.FS.writeBinFile (dir / (stem ++ "-heap.bin")) s.mem.heap
+  let mut inputs : Array String := #[]
+  for i in [:s.mem.input.size] do
+    let r := s.mem.input[i]!
+    IO.FS.writeBinFile (dir / (stem ++ "-input-" ++ toString i ++ ".bin")) r.data
+    inputs := inputs.push ("{\"vaddrOffset\":" ++ toString r.vaddrOffset ++
+      ",\"addressSpaceReserved\":" ++ toString r.addressSpaceReserved ++
+      ",\"writable\":" ++ toString r.writable ++
+      ",\"hostBase\":" ++ toString r.hostBase ++
+      ",\"bytes\":" ++ toString r.data.size ++ "}")
+  let regs := s.reg.toArray.toList.map (fun x => toString x.toNat)
+  let frames := s.frames.map (fun f =>
+    "[" ++ String.intercalate "," [toString f.r6.toNat, toString f.r7.toNat,
+      toString f.r8.toNat, toString f.r9.toNat, toString f.r10.toNat, toString f.pc] ++ "]")
+  return "{\"stepAttempts\":" ++ toString attempt ++ ",\"pc\":" ++ toString s.pc ++
+    ",\"computeLeft\":" ++ toString s.cu ++ ",\"registers\":[" ++
+    String.intercalate "," regs ++ "],\"frames\":[" ++ String.intercalate "," frames ++
+    "],\"resizeDelta\":" ++ toString s.mem.resizeDelta ++
+    ",\"rodataBytes\":" ++ toString rodata.size ++
+    ",\"stackBytes\":" ++ toString s.mem.stack.size ++
+    ",\"heapBytes\":" ++ toString s.mem.heap.size ++
+    ",\"input\":[" ++ String.intercalate "," inputs.toList ++ "]}"
+
 /-- Record the complete selected region before/after an observed memory
 operation. These files are untrusted witness candidates until linked and
 checked by the compact representation's proofs. -/
@@ -64,6 +96,9 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
   let mut s := initial
   let mut ctx := initialCtx
   let mut records := #[record 0 s]
+  IO.FS.writeBinFile (dir / (label ++ "-vm-rodata.bin")) initial.mem.rodata
+  let first ← fullVmRecord dir label 0 s initial.mem.rodata
+  let mut vmRecords := #[first]
   let mut terminal : Option (Outcome InvokeCtx) := none
   let mut attempts := 0
   let mut syscalls := 0
@@ -113,9 +148,13 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
       ctx := nextCtx
       if attempts % 64 == 0 then
         records := records.push (record attempts s)
+        let checkpoint ← fullVmRecord dir label attempts s initial.mem.rodata
+        vmRecords := vmRecords.push checkpoint
     | .done o =>
       terminal := some o
       records := records.push (record attempts o.vm)
+      let checkpoint ← fullVmRecord dir label attempts o.vm initial.mem.rodata
+      vmRecords := vmRecords.push checkpoint
       break
   unless sawLoad && sawStore do
     throw (IO.userError "Required load/store samples absent")
@@ -137,6 +176,11 @@ private def traceCase (dir : System.FilePath) (signed : Bool) : IO Unit := do
      toString attempts ++ ",\"syscallInstructions\":" ++ toString syscalls ++ ",\"memoryLoads\":" ++ toString loads ++ ",\"memoryStores\":" ++ toString stores ++ ",\"stride\":64,\"computeConsumed\":" ++
      toString (200000-finished.cu) ++ ",\"expectedOutcomeMatched\":true,\"checkpoints\":[" ++
      String.intercalate "," records.toList ++ "]}\n")
+  IO.FS.writeFile (dir / (label ++ "-vm-checkpoints.json"))
+    ("{\"schema\":\"thus-native-vm-checkpoints-v1\",\"case\":\"" ++ label ++
+     "\",\"kernelChecked\":false,\"hostEnvironmentCaptured\":false,\"checkpoints\":[" ++
+     String.intercalate "," vmRecords.toList ++ "]}\n")
+  IO.println s!"{label}: {vmRecords.size} full VM snapshot candidates exported (host context not captured)."
   IO.println s!"{label}: segmented executable trace matched, {attempts} step attempts, {syscalls} syscall instructions; native trace only."
 
 def main (args : List String) : IO Unit := do

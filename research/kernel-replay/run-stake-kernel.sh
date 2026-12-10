@@ -73,6 +73,8 @@ LEAN
   cp ThusKernelSlice.lean ThusTraceStake.lean ThusSliceAudit.lean "$out/"
   timeout --kill-after=15s 300s lake env lean --run ThusTraceStake.lean "$out" \
     2>&1 | tee "$out/native-checkpoints.txt"
+  python3 "$bundle/verify_vm_checkpoints.py" "$out" | tee "$out/native-vm-inventory.txt"
+  cp "$bundle/verify_vm_checkpoints.py" "$out/"
 
   # Prove a new compact representation against the unchanged reference
   # ByteArray API, then replay closed memory-operation proof witnesses.
