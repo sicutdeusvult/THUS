@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import bs58 from 'bs58';
 import {PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram} from '@solana/web3.js';
 import {TOKEN_PROGRAM_ID} from '@solana/spl-token';
 import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
@@ -60,8 +61,26 @@ test('local Farm SBF: funding, deposit, early PDA exit, wrong PDA and replay rej
     const expected=plan(f,{...action,slot:BigInt(bank.slot()),owner,signed:true},action.kind==='exit'?p:null);
     const sig=await send(data,position);
     const receipt=bank.history.get(sig);assert.ok(receipt,'missing local receipt');
-    const legs=receipt.inner.filter(ix=>ix.programId===TOKEN_PROGRAM_ID.toBase58());
+    // The local bank stores inner instructions grouped by top-level
+    // instruction index, not as a flat array. Bind CPI to the actual Farm ix.
+    const farmIndex=receipt.top.findIndex(ix=>ix.programId===keys.program);
+    assert.ok(farmIndex>=0,'missing top-level Farm instruction');
+    assert.equal(receipt.top.filter(ix=>ix.programId===keys.program).length,1);
+    const groups=receipt.inner.filter(group=>group.index===farmIndex);
+    assert.equal(groups.length,1,'missing or duplicate Farm CPI group');
+    assert.equal(receipt.inner.length,1,'unexpected CPI outside Farm instruction');
+    const legs=groups[0].instructions;
     assert.equal(legs.length,expected.transfers.length,'actual token CPI leg count differs');
+    for(let i=0;i<legs.length;i++){
+      const leg=legs[i],t=expected.transfers[i];
+      assert.equal(leg.programId,TOKEN_PROGRAM_ID.toBase58(),'unexpected CPI target');
+      assert.equal(leg.stackHeight,2,'unexpected CPI stack height');
+      assert.deepEqual(leg.accounts,[tokenKeys[t.from],keys.mint,tokenKeys[t.to],
+        t.from==='user'?keys.depositor:keys.authority],'CPI account roles differ');
+      assert.deepEqual(Buffer.from(bs58.decode(leg.data)),
+        Buffer.concat([Buffer.from([12]),le(t.amount),Buffer.from([0])]),'TransferChecked bytes differ');
+    }
+    assert.ok(receipt.units>0,'non-vacuous compute usage required');
     for(const t of expected.transfers){balances[t.from]-=t.amount;balances[t.to]+=t.amount;}
     f=expected.farm;if(expected.position)p=expected.position;
     check();console.log(action.kind,'local SBF compute units:',receipt.units);

@@ -16,7 +16,7 @@ def tree_keys(text):
 
 def check_tree(text,review):
     expected=set(review["expectedBuildPackages"])
-    need(len(expected)==31 and expected=={p["name"]+" "+p["version"] for p in review["packages"] if p["executionClass"]!="inactive"},"review scope mismatch")
+    need(len(expected)==30 and expected=={p["name"]+" "+p["version"] for p in review["packages"] if p["executionClass"]!="inactive"},"review scope mismatch")
     actual=tree_keys(text)
     need(actual==expected,"actual target tree differs: extra "+str(sorted(actual-expected))+" missing "+str(sorted(expected-actual)))
     print("Exact reviewed SBF+host target tree:",len(actual),"packages.")

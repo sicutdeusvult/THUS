@@ -13,7 +13,20 @@
     "metadataArtifact": 16386180759,
     "metadataZipSha256": "eafdec329986ce3324d6f6f4cc5df0b4b6d60dfa9eb0655d4c4f2110a114239c",
     "retainedArchives": 64,
-    "retainedFiles": 1875
+    "retainedFiles": 1875,
+    "actualTargetTree": {
+      "head": "cb478f5863716091e1d6cbd466f1d406a7bfc6cd",
+      "run": 48514162479,
+      "artifact": 16387867358,
+      "zipSha256": "4b62131d0f04acc624b9b5c2fab11e6aef620c5eeecb07d565aed34cedd0397f",
+      "treeSha256": "6bf4acd1c9b8731755efdf90a39666ceeaca5acf2894747850a0f408f5ac64bb",
+      "observedPackages": 30,
+      "unexpectedPackages": [],
+      "missingPreviouslyExpected": [
+        "tinyvec 1.13.3"
+      ],
+      "compilationInvoked": false
+    }
   },
   "expectedBuildPackages": [
     "autocfg 1.5.1",
@@ -45,7 +58,6 @@
     "solana-stable-layout 2.2.1",
     "solana-sysvar-id 2.2.1",
     "syn 2.0.119",
-    "tinyvec 1.13.3",
     "unicode-ident 1.0.27"
   ],
   "expectedBuildScripts": [
@@ -600,9 +612,9 @@
       "name": "tinyvec",
       "version": "1.13.3",
       "archiveSha256": "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee",
-      "executionClass": "both",
+      "executionClass": "inactive",
       "sourceReviewed": true,
-      "sourceNotes": "Reviewed alloc/grab_spare_slice feature role for bs58 and library memory/container code surfaces. No build script or direct external I/O identified. Scope: static identity/manifest and execution-surface triage, not exhaustive code correctness or security audit.",
+      "sourceNotes": "Reviewed alloc/grab_spare_slice feature role for bs58 and library memory/container code surfaces. No build script or direct external I/O identified. Scope: static identity/manifest and execution-surface triage, not exhaustive code correctness or security audit. Actual pinned compiler Cargo tree on cb478f5 (run 48514162479, artifact 16387867358) excludes this crate. The bs58 0.5.1 manifest declares it optional; alloc and std use weak tinyvec?/ feature edges, and the active solana-pubkey and solana-sdk-macro dependencies do not explicitly activate tinyvec. Retain the exact lock/archive/license review but do not permit this crate to compile in this target graph.",
       "licenseReviewed": true,
       "licenseNotes": "Zlib or Apache-2.0 or MIT; inspected all three packaged texts. Local compilation only."
     },

@@ -19,7 +19,12 @@ def msgs():
 class BuildGraphTests(unittest.TestCase):
     def test_exact(self):check_tree(tree(),REVIEW);check_messages(msgs(),REVIEW)
     def test_inactive(self):
-        with self.assertRaises(ValueError):check_tree(tree()+"\nwasm-bindgen v0.2.130",REVIEW)
+        for p in ("wasm-bindgen v0.2.130","tinyvec v1.13.3"):
+            with self.subTest(p=p),self.assertRaises(ValueError):
+                check_tree(tree()+"\n"+p,REVIEW)
+    def test_tinyvec_compiled_rejected(self):
+        extra={"reason":"compiler-artifact","package_id":"registry+https://github.com/rust-lang/crates.io-index#tinyvec@1.13.3"}
+        with self.assertRaises(ValueError):check_messages(msgs()+"\n"+json.dumps(extra),REVIEW)
     def test_missing(self):
         with self.assertRaises(ValueError):check_tree("\n".join(tree().splitlines()[:-1]),REVIEW)
     def test_unreviewed_script(self):
