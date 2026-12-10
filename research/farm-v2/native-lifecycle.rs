@@ -7,7 +7,8 @@ const BOOTSTRAP_SIZES:[usize;3]=[FARM_LEN,165,165];
 struct BootstrapPlan{farm:Farm,due:[u64;3],funded:[u64;3],remaining:u64,user_after:u64}
 fn bootstrap_keys(e:&Expected)->[Key;9]{let mut k=e.keys();k[WALLET]=SYSTEM;k}
 fn bootstrap_plan(e:&Expected,a:&[Account],unix:i64,rent:&MinRent)->R<BootstrapPlan>{
-    need(a.len()==9&&unix>=0&&unix<=START)?;
+    need(a.len()==9)?;
+    let start=activation_start(unix)?; // exact runtime Clock, not an instruction argument
     let keys=bootstrap_keys(e);
     let lengths=[0,0,0,82,0,0,165,0,0];
     for(i,x)in a.iter().enumerate(){
@@ -31,7 +32,7 @@ fn bootstrap_plan(e:&Expected,a:&[Account],unix:i64,rent:&MinRent)->R<BootstrapP
         remaining=sub(remaining,due[j])?;
     }
     need(remaining>=rent[ACTOR])?;
-    let farm=Farm{now:0,next:0,principal:0,free:BUDGET,reserved:0,paid:0,exposure:0};
+    let farm=Farm{now:0,next:0,principal:0,free:BUDGET,reserved:0,paid:0,exposure:0,start};
     farm.check()?;
     Ok(BootstrapPlan{farm,due,funded,remaining,user_after:sub(user,BUDGET)?})
 }
@@ -39,7 +40,7 @@ fn bootstrap_plan(e:&Expected,a:&[Account],unix:i64,rent:&MinRent)->R<BootstrapP
 struct WalletCreation{due:u64,funded:u64,remaining:u64}
 fn wallet_creation_keys(e:&Expected)->[Key;4]{[e.actor,e.farm,e.wallet,SYSTEM]}
 fn wallet_creation_plan(e:&Expected,a:&[Account],unix:i64,minimum:[u64;3])->R<WalletCreation>{
-    need(a.len()==4&&unix>=0&&unix<START+DURATION as i64)?;
+    need(a.len()==4)?;
     let keys=wallet_creation_keys(e);
     for(i,x)in a.iter().enumerate(){
         need(x.key==keys[i]&&x.key!=PROGRAM&&!keys[..i].contains(&x.key))?;
@@ -53,7 +54,8 @@ fn wallet_creation_plan(e:&Expected,a:&[Account],unix:i64,minimum:[u64;3])->R<Wa
     need(a[2].owner==SYSTEM&&a[2].data.is_empty()&&a[3].data.len()<=MAX_EXECUTABLE)?;
     need(minimum.iter().all(|n|*n>0)&&a[1].lamports>=minimum[1])?;
     let f=Farm::decode(a[1].data)?;
-    if unix<START{need(f.now==0)?;}else{need(relative_time(unix)?>=f.now)?;}
+    let elapsed=relative_time(unix,f.start)?;
+    need(elapsed>=f.now&&elapsed<DURATION)?;
     let due=minimum[2].saturating_sub(a[2].lamports);
     let remaining=sub(a[0].lamports,due)?;
     need(remaining>=minimum[0])?;
@@ -90,9 +92,11 @@ mod lifecycle_tests{
         let mut u=vault_bytes(e.actor,BUDGET+1);
         let a=views(&keys,&m,&u);
         let p=bootstrap_plan(&e,&a,START-1,&RENTS).unwrap();
-        assert_eq!(p.farm,Farm::funded());assert_eq!(p.due,[93,200,189]);assert_eq!(p.funded,[100,200,200]);
+        assert_eq!(p.farm,Farm{start:(START-1) as u64,..Farm::funded()});assert_eq!(p.due,[93,200,189]);assert_eq!(p.funded,[100,200,200]);
         assert_eq!(p.remaining,518);assert_eq!(p.user_after,1);
-        assert!(bootstrap_plan(&e,&a,START+1,&RENTS).is_err());
+        let later=bootstrap_plan(&e,&a,START+1,&RENTS).unwrap();
+        assert_eq!(later.farm,Farm{start:(START+1) as u64,..Farm::funded()});
+        assert!(bootstrap_plan(&e,&a,0,&RENTS).is_err());assert!(bootstrap_plan(&e,&a,i64::MAX,&RENTS).is_err());
         let mut bad=a;bad[FARM].owner=PROGRAM;assert!(bootstrap_plan(&e,&bad,START,&RENTS).is_err());
         let mut bad=a;bad[ACTOR].signer=false;assert!(bootstrap_plan(&e,&bad,START,&RENTS).is_err());
         let mut bad=a;bad[ACTOR].lamports=481;assert!(bootstrap_plan(&e,&bad,START,&RENTS).is_err());
@@ -105,7 +109,8 @@ mod lifecycle_tests{
         let a:[Account;4]=std::array::from_fn(|i|Account{key:keys[i],owner:if i==1{PROGRAM}else{SYSTEM},
             lamports:[1000,100,7,1][i],signer:i==0,writable:matches!(i,0|2),executable:i==3,
             data:if i==1{&f[..]}else{&[]}});
-        let p=wallet_creation_plan(&e,&a,START-1,[10,100,100]).unwrap();
+        assert!(wallet_creation_plan(&e,&a,START-1,[10,100,100]).is_err());
+        let p=wallet_creation_plan(&e,&a,START,[10,100,100]).unwrap();
         assert_eq!(p,WalletCreation{due:93,funded:100,remaining:907});
         let mut b=a;b[1].writable=true;assert_eq!(wallet_creation_plan(&e,&b,START,[10,100,100]),Ok(p));
         let blank=[0;WALLET_LEN];let mut b=a;b[2].owner=PROGRAM;b[2].data=&blank;

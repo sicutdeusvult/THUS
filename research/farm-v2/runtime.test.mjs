@@ -23,9 +23,10 @@ const ata=k=>derive([k.publicKey.toBuffer(),token.toBuffer(),mint.toBuffer()],AS
 const le=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(n);return b;};
 const meta=(pubkey,isWritable=false,isSigner=false)=>({pubkey,isWritable,isSigner});
 function farmBytes(s){
-  const b=Buffer.alloc(72);b.write('THUSFRM2');
+  const b=Buffer.alloc(80);b.write('THUSFRM3');
   [s.now,s.next,s.principal,s.free,s.reserved,s.paid].forEach((v,i)=>b.writeBigUInt64LE(v,8+8*i));
   b.writeBigUInt64LE(s.exposure&((1n<<64n)-1n),56);b.writeBigUInt64LE(s.exposure>>64n,64);
+  b.writeBigUInt64LE(BigInt(START),72);
   return b;
 }
 function walletBytes(k,v,id){

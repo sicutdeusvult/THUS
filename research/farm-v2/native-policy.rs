@@ -15,11 +15,15 @@ const WALLET_MAX:u64=500_000_000_000;
 const DURATION:u64=31_536_000;
 const DELAY:u64=604_800;
 const DEN:u64=86_400_000;
-const FARM_LEN:usize=72;
+// Version 3 appends immutable activation Unix time to the existing accounting bytes.
+const FARM_LEN:usize=80;
+#[cfg(test)]
+const START:i64=1_800_000_000; // fixture only, never compiled into production
 const WALLET_LEN:usize=90;
 fn need(b:bool)->R<()>{if b{Ok(())}else{Err(())}}
 fn add(a:u64,b:u64)->R<u64>{a.checked_add(b).ok_or(())}
 fn sub(a:u64,b:u64)->R<u64>{a.checked_sub(b).ok_or(())}
+fn valid_start(start:u64)->bool{start>0&&start<=(i64::MAX as u64)-DURATION-DELAY}
 fn read(b:&[u8],i:usize)->u64{u64::from_le_bytes(b[i..i+8].try_into().expect("checked layout"))}
 fn put(b:&mut[u8],i:usize,v:u64){b[i..i+8].copy_from_slice(&v.to_le_bytes());}
 fn reward(amount:u64,opened:u64,now:u64)->R<u64>{
@@ -27,27 +31,28 @@ fn reward(amount:u64,opened:u64,now:u64)->R<u64>{
     u64::try_from(u128::from(amount)*u128::from(dt)/u128::from(DEN)).map_err(|_|())
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct Farm{now:u64,next:u64,principal:u64,free:u64,reserved:u64,paid:u64,exposure:u128}
+struct Farm{now:u64,next:u64,principal:u64,free:u64,reserved:u64,paid:u64,exposure:u128,start:u64}
 impl Farm{
     // Test-only funded genesis; never treats an unfunded live vault as funded.
     #[cfg(test)]
-    fn funded()->Self{Self{now:0,next:0,principal:0,free:BUDGET,reserved:0,paid:0,exposure:0}}
+    fn funded()->Self{Self{now:0,next:0,principal:0,free:BUDGET,reserved:0,paid:0,exposure:0,start:START as u64}}
     fn check(&self)->R<()>{
+        need(valid_start(self.start))?;
         need(self.principal<=CAP && add(add(self.free,self.reserved)?,self.paid)?==BUDGET)?;
         need(self.exposure<=u128::from(CAP)*u128::from(self.now.min(DURATION)))?;
         need(u128::from(self.paid)*u128::from(DEN)<=self.exposure)?;
         need(self.paid<=reward(CAP,0,DURATION)?)
     }
     fn decode(b:&[u8])->R<Self>{
-        need(b.len()==FARM_LEN && &b[..8]==b"THUSFRM2")?;
+        need(b.len()==FARM_LEN && &b[..8]==b"THUSFRM3")?;
         let f=Self{now:read(b,8),next:read(b,16),principal:read(b,24),free:read(b,32),
-            reserved:read(b,40),paid:read(b,48),exposure:u128::from_le_bytes(b[56..72].try_into().map_err(|_|())?)};
+            reserved:read(b,40),paid:read(b,48),exposure:u128::from_le_bytes(b[56..72].try_into().map_err(|_|())?),start:read(b,72)};
         f.check()?;Ok(f)
     }
     fn encode(&self)->[u8;FARM_LEN]{
-        let mut b=[0;FARM_LEN];b[..8].copy_from_slice(b"THUSFRM2");
+        let mut b=[0;FARM_LEN];b[..8].copy_from_slice(b"THUSFRM3");
         for (i,v) in [self.now,self.next,self.principal,self.free,self.reserved,self.paid].into_iter().enumerate(){put(&mut b,8+8*i,v);}
-        b[56..72].copy_from_slice(&self.exposure.to_le_bytes());b
+        b[56..72].copy_from_slice(&self.exposure.to_le_bytes());put(&mut b,72,self.start);b
     }
     fn advance(&mut self,now:u64)->R<()>{
         need(now>=self.now)?;
@@ -175,6 +180,8 @@ mod tests{
         let f=Farm::funded();assert_eq!(Farm::decode(&f.encode()),Ok(f.clone()));
         let mut b=f.encode();b[7]=b'1';assert!(Farm::decode(&b).is_err());
         assert!(Farm::decode(&b[..71]).is_err());
+        let mut b=f.encode();b[7]=b'2';assert!(Farm::decode(&b).is_err());assert!(Farm::decode(&b[..72]).is_err());
+        for start in [0,u64::MAX,(i64::MAX as u64)-DURATION-DELAY+1]{let mut b=f.encode();put(&mut b,72,start);assert!(Farm::decode(&b).is_err());}
         let p=plan(f,None,OWNER,true,0,Action::Deposit(0,MIN)).unwrap();
         let mut b=p.wallet.encode();assert_eq!(Wallet::decode(&b),Ok(p.wallet));
         b[81]=2;assert!(Wallet::decode(&b).is_err());b[81]=0;b[82]=1;

@@ -7,13 +7,14 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {LIMITS,initialWalletCampaign,transition} from '../farm-release/wallet-exit-policy.mjs';
 const binary=process.env.THUS_FARM_V2_RUST,report=process.env.THUS_FARM_V2_REPORT;
 assert.ok(binary&&report);
-const DAY=86400n,WEEK=7n*DAY,END=365n*DAY;
+const DAY=86400n,WEEK=7n*DAY,END=365n*DAY,START=1800000000;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const owner=w=>createHash('sha256').update('synthetic-wallet:'+w).digest();
 function farm(s){
-  const b=Buffer.alloc(72);b.write('THUSFRM2');
+  const b=Buffer.alloc(80);b.write('THUSFRM3');
   [s.now,s.next,s.principal,s.free,s.reserved,s.paid].forEach((v,i)=>b.writeBigUInt64LE(v,8+8*i));
   b.writeBigUInt64LE(s.exposure&((1n<<64n)-1n),56);b.writeBigUInt64LE(s.exposure>>64n,64);
+  b.writeBigUInt64LE(BigInt(START),72);
   return b.toString('hex');
 }
 function wallet(w,v,id){

@@ -5,13 +5,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {join} from 'node:path';
 import bs58 from 'bs58';
 import {Keypair,PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram,SystemProgram} from '@solana/web3.js';
 import {TOKEN_PROGRAM_ID,ASSOCIATED_TOKEN_PROGRAM_ID,createTransferCheckedInstruction,createInitializeAccount3Instruction} from '@solana/spl-token';
-import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
+import {startBank,svmMissing,SVM_DIR} from '../../tests/helpers/bank.mjs';
 import {mintData,tokenData} from '../farm-spl/fixtures.mjs';
 import {LIMITS,initialWalletCampaign,transition} from '../farm-release/wallet-exit-policy.mjs';
-const DAY=86400n,START=1800000000;
+const DAY=86400n,START=1800004321; // deliberately different activation clock
 const pk=s=>new PublicKey(s),sha=b=>createHash('sha256').update(b).digest('hex');
 const program=new PublicKey(Buffer.alloc(32,10)),mint=new PublicKey('11111111111111111111111111111112');
 const token=TOKEN_PROGRAM_ID,system=SystemProgram.programId;
@@ -27,9 +29,10 @@ const meta=(pubkey,isWritable=false,isSigner=false)=>({pubkey,isWritable,isSigne
 const key=k=>k.toBase58();
 const json=x=>JSON.stringify(x,(_k,v)=>typeof v==='bigint'?String(v):v);
 function farmBytes(s){
-  const b=Buffer.alloc(72);b.write('THUSFRM2');
+  const b=Buffer.alloc(80);b.write('THUSFRM3');
   [s.now,s.next,s.principal,s.free,s.reserved,s.paid].forEach((v,i)=>b.writeBigUInt64LE(v,8+8*i));
   b.writeBigUInt64LE(s.exposure&((1n<<64n)-1n),56);b.writeBigUInt64LE(s.exposure>>64n,64);
+  b.writeBigUInt64LE(BigInt(START),72);
   return b;
 }
 function walletBytes(k,v,id){
@@ -122,7 +125,7 @@ test('V2 actual local SBF: atomic bootstrap, fixed funding, PDA creation and del
   reject('insufficient-reserve',user,boot(user));
   const unsigned=boot(sponsor);unsigned.keys[0].isSigner=false;
   reject('unsigned-bootstrap',sponsor,unsigned,false);
-  const allocations=[allocated(sponsor,farm,72,program,prefund),allocated(sponsor,principal,165,token,0n),allocated(sponsor,rewards,165,token,0n)];
+  const allocations=[allocated(sponsor,farm,80,program,prefund),allocated(sponsor,principal,165,token,0n),allocated(sponsor,rewards,165,token,0n)];
   const bootstrapWants=[...allocations.flatMap(a=>a.wants),
     createInitializeAccount3Instruction(principal,mint,authority,token),
     createInitializeAccount3Instruction(rewards,mint,authority,token),
@@ -147,12 +150,15 @@ test('V2 actual local SBF: atomic bootstrap, fixed funding, PDA creation and del
     evidence.push({kind:'rejection',label:'bootstrap-transaction-rollback',at:bank.time()-START,successfulTokenCpis:3,
       preStateSha256:pre,postStateSha256:stateHash(),error:errors[0]});
   }
+  // The earlier compound attempt funded and then rolled back. It cannot set
+  // the start. Only the later successful bootstrap fixes the timestamp.
+  at(0n);
   await send('atomic-bootstrap-and-fund',sponsor,boot(sponsor),bootstrapWants);
   let s=initialWalletCampaign(),expectedWallet=Buffer.alloc(90),userSol=10000000000n;
   const sponsorSol=10000000000n-allocations.reduce((n,a)=>n+a.due,0n);
   let userTokens=userInitial;
   const check=()=>{
-    exact(farm,program,farmBytes(s),rent(72));exact(authority,system,Buffer.alloc(0),prefund);
+    exact(farm,program,farmBytes(s),rent(80));exact(authority,system,Buffer.alloc(0),prefund);
     exact(mint,token,m,10000000n);
     exact(principal,token,tokenData(key(authority),s.principal,key(mint)),rent(165));
     exact(rewards,token,tokenData(key(authority),s.free+s.reserved,key(mint)),rent(165));
@@ -161,14 +167,21 @@ test('V2 actual local SBF: atomic bootstrap, fixed funding, PDA creation and del
     exact(sponsor.publicKey,system,Buffer.alloc(0),sponsorSol);exact(user.publicKey,system,Buffer.alloc(0),userSol);
     assert.equal(s.principal+s.free+s.reserved+userTokens+sponsorInitial-LIMITS.budget,supply);
   };
-  check();reject('duplicate-bootstrap',sponsor,boot(sponsor));
+  check();
   const wrong=create(user);wrong.keys[2].pubkey=wallet(sponsor);
   reject('wrong-wallet-PDA',user,wrong);
   const walloc=allocated(user,wallet(user),90,program,prefund);
   await send('create-canonical-wallet',user,create(user),walloc.wants);userSol-=walloc.due;
   exact(wallet(user),program,expectedWallet,rent(90));check();
   reject('duplicate-wallet-creation',user,create(user));
+  // Preserve the pre-start rejection: inject an earlier Clock timestamp at
+  // an increased slot, after creating a valid wallet at the actual start.
+  const {Clock}=createRequire(join(SVM_DIR,'package.json'))('litesvm');
+  const c=bank.svm.getClock();bank.svm.setClock(new Clock(c.slot+1n,c.epochStartTimestamp,c.epoch,c.leaderScheduleEpoch,BigInt(START-1)));
+  bank.svm.expireBlockhash();
   reject('deposit-before-start',user,action('deposit',0n,LIMITS.minimum));
+  const restored=bank.svm.getClock();bank.svm.setClock(new Clock(restored.slot+1n,restored.epochStartTimestamp,restored.epoch,restored.leaderScheduleEpoch,BigInt(START)));
+  bank.svm.expireBlockhash();
   const apply=async(kind,id,t,n=0n)=>{
     at(t);const pred=transition(s,{kind,wallet:key(user.publicKey),id:String(id),amount:String(n),at:String(t),signed:true});
     const p=pred.receipt,wants=[];
@@ -183,6 +196,8 @@ test('V2 actual local SBF: atomic bootstrap, fixed funding, PDA creation and del
   };
   await apply('deposit',0n,0n,LIMITS.minimum);
   assert.equal((await apply('claim',0n,DAY)).rewardOut,300n*1000000n);
+  // Re-initialization at a later time must not reset the campaign.
+  reject('duplicate-bootstrap',sponsor,boot(sponsor));check();
   assert.equal((await apply('requestExit',0n,DAY)).readyAt,8n*DAY);
   at(8n*DAY-1n);reject('one-second-early-exit',user,action('exit',0n));
   const out=await apply('exit',0n,8n*DAY);

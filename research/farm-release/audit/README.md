@@ -1,3 +1,15 @@
+# Activation policy update (2026-12-10)
+
+The owner selected automatic activation instead of a scheduled UTC date. The exact previously verified feature-frozen source below uses a compile-time start. This change replaces it with the immutable actual Clock timestamp of the first **successful, fully funded** bootstrap. Bare executable deployment does not fund or activate the Farm. Permissionless full-budget bootstrap remains unchanged; a party able to fund the entire reserve could activate before the intended sponsor. No automatic funding, transaction signing, deployment or authority change is approved.
+
+The economic state transition and all reward, principal, delay and terminal rules remain unchanged. The new 80-byte active/terminal account versions THUSFRM3/THUSCLS3 retain all former offsets and append the positive checked Unix activation timestamp at offset 72. All relative time uses that stored start, with checked subtraction; pre-activation and regressed timestamps reject. Terminal recovery retains the start, and no existing operation can reset it. Old 72-byte fixtures are not a supported migration input; no production Farm has been deployed. Existing five actual SBF suites and native differential corpus are adapted to the new layout and exact same economic expectations. In the actual lifecycle suite a complete failed bootstrap rolls back at an earlier time, a later successful bootstrap fixes the start, an earlier Clock at a higher slot rejects, and a duplicate bootstrap after a day of accrual cannot reset it. Different fixture activation timestamps exercise the same compiled program. Native tests cover invalid activation times, arbitrary valid bootstrap times, old versions, and terminal timestamp preservation. No new workflow or unrelated proof goal.
+
+This change invalidates the historical production source binding and binary evidence for the final candidate. The existing guarded binder is deliberately **not repinned before exact-head runtime verification**; it rejects the changed application blobs. Once the existing build/proof/runtime gates pass, replace the fixed-date binding with automatic activation and refresh the review package using the actual new verified artifacts. Independent review and separate deployment/funding approval still mandatory. No live operations.
+
+---
+
+## Prior verified fixed-date candidate (historical)
+
 # THUS Farm V2 — final feature set and release review target
 
 **Current target: terminal recovery included.** The pre-recovery package below is retained solely as historical evidence. It does not describe the final Farm. No further speculative features are in scope for the initial release. Independent reviewers must review the exact final production configuration and executable before separate deployment/funding approval.

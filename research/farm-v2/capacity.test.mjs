@@ -30,9 +30,10 @@ const le=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(n);return b;};
 const meta=(pubkey,isWritable=false,isSigner=false)=>({pubkey,isWritable,isSigner});
 const synthetic=id=>Keypair.fromSeed(createHash('sha256').update('THUS V2 full-capacity local fixture '+id).digest());
 function farmBytes(s){
-  const b=Buffer.alloc(72);b.write('THUSFRM2');
+  const b=Buffer.alloc(80);b.write('THUSFRM3');
   [s.now,s.next,s.principal,s.free,s.reserved,s.paid].forEach((v,i)=>b.writeBigUInt64LE(v,8+8*i));
   b.writeBigUInt64LE(s.exposure&((1n<<64n)-1n),56);b.writeBigUInt64LE(s.exposure>>64n,64);
+  b.writeBigUInt64LE(BigInt(START),72);
   return b;
 }
 function walletBytes(k,v,id){
@@ -143,9 +144,9 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
     assert.deepEqual(Buffer.from(x.data[0],'base64'),data,'account bytes '+key(k));
   };
   let s=initialWalletCampaign();
-  const sponsorSol=10000000000n-rent(72)-2n*rent(165);
+  const sponsorSol=10000000000n-rent(80)-2n*rent(165);
   const checkCommon=()=>{
-    exact(farm,program,farmBytes(s),rent(72));exact(authority,system,Buffer.alloc(0),rent(0));
+    exact(farm,program,farmBytes(s),rent(80));exact(authority,system,Buffer.alloc(0),rent(0));
     exact(mint,token,m,10000000n);
     exact(principal,token,tokenData(key(authority),s.principal,key(mint)),rent(165));
     exact(rewards,token,tokenData(key(authority),s.free+s.reserved,key(mint)),rent(165));
@@ -197,8 +198,9 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
     checkCommon();checkUser(v);
     evidence.push({kind:'rejection',label,at:t,owner:v.key,positionId:id,preStateSha256:pre,postStateSha256:fullHash(),error:errors[0]});
   };
+  at(0n);
   await send('bootstrap',sponsor,boot,[
-    ...allocation(sponsor,farm,72,program),...allocation(sponsor,principal,165,token),...allocation(sponsor,rewards,165,token),
+    ...allocation(sponsor,farm,80,program),...allocation(sponsor,principal,165,token),...allocation(sponsor,rewards,165,token),
     createInitializeAccount3Instruction(principal,mint,authority,token),createInitializeAccount3Instruction(rewards,mint,authority,token),
     createTransferCheckedInstruction(ata(sponsor),mint,rewards,sponsor.publicKey,LIMITS.budget,6,[],token)]);
   checkpoint('funded');
@@ -299,7 +301,7 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
   assert.equal(got.programId,key(token));assert.equal(got.stackHeight,2);
   assert.deepEqual(got.accounts,want.keys.map(m=>key(m.pubkey)));
   assert.deepEqual(Buffer.from(bs58.decode(got.data)),Buffer.from(want.data));
-  const terminal=farmBytes(s);terminal.write('THUSCLS2');
+  const terminal=farmBytes(s);terminal.write('THUSCLS3');
   const expected=structuredClone(before);
   const fi=terminalKeys.indexOf(key(farm));expected[fi]={...expected[fi],data:[terminal.toString('base64'),'base64']};
   projectAmount(expected,rewards,11n);projectAmount(expected,treasuryAta,140000n*U);

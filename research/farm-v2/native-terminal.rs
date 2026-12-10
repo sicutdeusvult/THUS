@@ -4,7 +4,7 @@
 // This does not authorize a mainnet build or transfer.
 const TREASURY:Key=[6,121,135,48,82,41,4,4,213,189,4,7,133,105,246,68,
     200,23,4,73,124,77,243,133,189,255,59,31,235,21,116,122];
-const CLOSED_MAGIC:&[u8;8]=b"THUSCLS2";
+const CLOSED_MAGIC:&[u8;8]=b"THUSCLS3";
 const TERMINAL_LEN:usize=8;
 #[derive(Clone,Copy)]
 struct TerminalExpected{actor:Key,farm:Key,authority:Key,principal:Key,rewards:Key,recipient:Key}
@@ -12,7 +12,7 @@ impl TerminalExpected{
     fn keys(&self)->[Key;TERMINAL_LEN]{[self.actor,self.farm,self.authority,MINT,self.principal,self.rewards,self.recipient,TOKEN]}
 }
 #[derive(Debug,PartialEq,Eq)]
-struct ClosedFarm{now:u64,next:u64,recovered:u64,paid:u64,exposure:u128}
+struct ClosedFarm{now:u64,next:u64,recovered:u64,paid:u64,exposure:u128,start:u64}
 impl ClosedFarm{
     fn from_active(mut f:Farm,now:u64)->R<Self>{
         f.check()?;
@@ -21,14 +21,14 @@ impl ClosedFarm{
         need(now>=DURATION&&f.principal==0&&f.reserved==0&&f.free>0)?;
         f.advance(now)?;f.check()?;
         need(add(f.free,f.paid)?==BUDGET)?;
-        Ok(Self{now:f.now,next:f.next,recovered:f.free,paid:f.paid,exposure:f.exposure})
+        Ok(Self{now:f.now,next:f.next,recovered:f.free,paid:f.paid,exposure:f.exposure,start:f.start})
     }
     fn encode(&self)->[u8;FARM_LEN]{
         let mut b=[0;FARM_LEN];b[..8].copy_from_slice(CLOSED_MAGIC);
         // Same length, deliberately disjoint magic. Offsets 24 and 40
         // remain zero liabilities; offset 32 is recovered, not free.
         for(i,v)in [self.now,self.next,0,self.recovered,0,self.paid].into_iter().enumerate(){put(&mut b,8+8*i,v);}
-        b[56..72].copy_from_slice(&self.exposure.to_le_bytes());b
+        b[56..72].copy_from_slice(&self.exposure.to_le_bytes());put(&mut b,72,self.start);b
     }
 }
 #[derive(Debug,PartialEq,Eq)]
@@ -52,7 +52,8 @@ fn terminal_plan(e:&TerminalExpected,a:&[Account],unix:i64,rent:&MinRent)->R<Ter
     let rb=token(&a[REWARDS],e.authority)?;
     let tb=token(&a[USER],TREASURY)?;
     need(u128::from(pb)+u128::from(rb)+u128::from(tb)<=u128::from(supply))?;
-    let closed=ClosedFarm::from_active(f,relative_time(unix)?)?;
+    let elapsed=relative_time(unix,f.start)?;
+    let closed=ClosedFarm::from_active(f,elapsed)?;
     let amount=closed.recovered;
     // Recover only credited rewards; any physical surplus remains.
     let reward_after=sub(rb,amount)?;
@@ -88,7 +89,7 @@ mod terminal_tests{
         assert_eq!(p.closed.recovered,BUDGET);assert_eq!(p.closed.paid,0);
         let b=p.closed.encode();assert_eq!(&b[..8],CLOSED_MAGIC);
         assert_eq!(read(&b,8),DURATION);assert_eq!(read(&b,24),0);assert_eq!(read(&b,40),0);
-        assert_eq!(read(&b,32),BUDGET);assert!(Farm::decode(&b).is_err());
+        assert_eq!(read(&b,32),BUDGET);assert_eq!(read(&b,72),START as u64);assert!(Farm::decode(&b).is_err());
         f.data[FARM]=b.to_vec();
         assert!(f.plan(DURATION).is_err());assert!(f.plan(DURATION+1).is_err());
     }

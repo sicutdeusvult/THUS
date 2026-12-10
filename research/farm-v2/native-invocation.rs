@@ -12,7 +12,6 @@ const MINT:Key={let mut k=[0;32];k[31]=1;k};
 const TOKEN:Key=[6,221,246,225,215,101,161,147,217,203,225,70,206,235,121,172,
     28,180,133,237,95,91,55,145,58,140,245,133,126,255,0,169];
 const DECIMALS:u8=6;
-const START:i64=1_800_000_000; // synthetic immutable start, not production
 const ACTOR:usize=0; const FARM:usize=1; const AUTH:usize=2;
 const MINT_I:usize=3; const PRINCIPAL:usize=4; const REWARDS:usize=5;
 const USER:usize=6; const TOKEN_I:usize=7; const WALLET:usize=8;
@@ -28,8 +27,12 @@ impl Expected{
 // The actor and authority roles have no data; the token executable is
 // separately checked by the runtime. No caller-supplied rent instruction.
 type MinRent=[u64;9];
-fn relative_time(unix:i64)->R<u64>{
-    u64::try_from(unix.checked_sub(START).ok_or(())?).map_err(|_|())
+fn activation_start(unix:i64)->R<u64>{
+    let t=u64::try_from(unix).map_err(|_|())?;need(valid_start(t))?;Ok(t)
+}
+fn relative_time(unix:i64,start:u64)->R<u64>{
+    need(valid_start(start))?;
+    sub(u64::try_from(unix).map_err(|_|())?,start)
 }
 fn decode_action(ix:&[u8])->R<Action>{
     match (ix.first(),ix.len()){
@@ -95,7 +98,8 @@ fn prepare(e:&Expected,a:&[Account],ix:&[u8],unix:i64,rent:&MinRent)->R<Prepared
     let w=if a[WALLET].data.iter().all(|&x|x==0){
         need(matches!(action,Action::Deposit(..)))?;None
     }else{Some(Wallet::decode(a[WALLET].data)?)};
-    let p=plan(f,w,e.actor,a[ACTOR].signer,relative_time(unix)?,action)?;
+    let elapsed=relative_time(unix,f.start)?;
+    let p=plan(f,w,e.actor,a[ACTOR].signer,elapsed,action)?;
     let mut balances=[pb,rb,ub];
     let mut legs=Vec::with_capacity(2);
     for (from,to,amount) in [(USER,PRINCIPAL,p.principal_in),(PRINCIPAL,USER,p.principal_out),(REWARDS,USER,p.reward_out)]{
@@ -171,8 +175,10 @@ mod tests{
         for n in [0,5,255]{assert!(decode_action(&[n]).is_err());}
         assert!(decode_action(&ix(1,0,MIN)[..16]).is_err());
         let mut long=ix(2,0,0);long.push(0);assert!(decode_action(&long).is_err());
-        assert_eq!(relative_time(START),Ok(0));assert_eq!(relative_time(START+DELAY as i64),Ok(DELAY));
-        assert!(relative_time(START-1).is_err());assert!(relative_time(i64::MIN).is_err());
+        assert_eq!(relative_time(START,START as u64),Ok(0));assert_eq!(relative_time(START+DELAY as i64,START as u64),Ok(DELAY));
+        assert!(relative_time(START-1,START as u64).is_err());assert!(relative_time(i64::MIN,START as u64).is_err());
+        assert_eq!(relative_time(START+100,START as u64+100),Ok(0));
+        assert!(activation_start(0).is_err());assert!(activation_start(i64::MIN).is_err());assert!(activation_start(i64::MAX).is_err());
     }
     #[test]fn v2_admission_roles(){
         let f=Fixture::new();let d=ix(1,0,MIN);

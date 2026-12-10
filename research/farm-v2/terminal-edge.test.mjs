@@ -11,7 +11,7 @@ import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
 import {mintData,tokenData} from '../farm-spl/fixtures.mjs';
 import {LIMITS,initialWalletCampaign,transition} from '../farm-release/wallet-exit-policy.mjs';
 import {proposeRecovery} from '../farm-release/unused-reward-proposal.mjs';
-const START=1800000000,END=LIMITS.duration,DELAY=LIMITS.delay;
+const START=1800009876,END=LIMITS.duration,DELAY=LIMITS.delay;
 const program=new PublicKey(Buffer.alloc(32,10)),mint=new PublicKey('11111111111111111111111111111112');
 const treasuryOwner=new PublicKey('SGvis4P8y1DnB4iSZy4mWjvxV7B5xz5REC2FqwZCZxD');
 const token=TOKEN_PROGRAM_ID,system=SystemProgram.programId;
@@ -28,9 +28,10 @@ const le=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(n);return b;};
 const meta=(pubkey,isWritable=false,isSigner=false)=>({pubkey,isWritable,isSigner});
 const json=x=>JSON.stringify(x,(_k,v)=>typeof v==='bigint'?String(v):v);
 function farmBytes(s,closed=null){
-  const b=Buffer.alloc(72);b.write(closed?'THUSCLS2':'THUSFRM2');
+  const b=Buffer.alloc(80);b.write(closed?'THUSCLS3':'THUSFRM3');
   [closed?.at??s.now,s.next,s.principal,closed?.recovered??s.free,s.reserved,s.paid].forEach((v,i)=>b.writeBigUInt64LE(v,8+8*i));
   b.writeBigUInt64LE(s.exposure&((1n<<64n)-1n),56);b.writeBigUInt64LE(s.exposure>>64n,64);
+  b.writeBigUInt64LE(BigInt(START),72);
   return b;
 }
 const bytes=a=>Buffer.from(a.data[0],'base64');
@@ -67,6 +68,7 @@ test('V2 actual SBF: terminal reward-only recovery, persistent close, late users
     const boot=new TransactionInstruction({programId:program,data:Buffer.from([0]),
       keys:[meta(sponsor.publicKey,true,true),meta(farm,true),meta(authority),meta(mint),
         meta(principal,true),meta(rewards,true),meta(sa,true),meta(token),meta(system)]});
+    bank.ahead(60);assert.equal(bank.time(),START);
     await send([boot],[sponsor]);
     let s=initialWalletCampaign();
     assert.deepEqual(bytes(bank.acct(key(farm))),farmBytes(s));
@@ -177,7 +179,7 @@ test('V2 actual SBF: terminal reward-only recovery, persistent close, late users
     assert.deepEqual(legs[0].accounts,want.keys.map(m=>key(m.pubkey)));
     assert.deepEqual(Buffer.from(bs58.decode(legs[0].data)),Buffer.from(want.data));
     // Compare every tracked account, preserving all metadata and exact
-    // bytes except the 72-byte terminal state and two token balances.
+    // bytes except the 80-byte terminal state and two token balances.
     const expected=structuredClone(before);
     expected[0].data[0]=farmBytes(s,quote).toString('base64');
     expected[4].data[0]=tokenData(key(authority),11n,key(mint)).toString('base64');
