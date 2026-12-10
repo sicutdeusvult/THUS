@@ -311,7 +311,7 @@ test('actual V2 SBF full-capacity campaign: 328 active wallets, claims, delayed 
   terminalReject('closed-farm-claim',caller,[action('claim',caller,0n)]);
   terminalReject('closed-farm-request',caller,[action('requestExit',caller,0n)]);
   terminalReject('closed-farm-exit',caller,[action('exit',caller,0n)]);
-  terminalReject('closed-farm-bootstrap',records[0],[boot(records[0].k)]);
+  terminalReject('closed-farm-bootstrap',{k:sponsor},[boot]);
   terminalReject('closed-farm-wallet-creation',records[0],[create(records[0])]);
   assert.deepEqual(terminalSnapshot(),expected);
   assert.equal(terminalEvidence.filter(e=>e.kind==='rejection').length,14);
