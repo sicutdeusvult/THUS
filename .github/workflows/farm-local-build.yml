@@ -192,11 +192,14 @@ jobs:
           mkdir "$work/home"
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-sbf/runtime.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_RUNTIME_DIFFERENTIAL_REPORT="$work/runtime-differential.json" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-sbf/runtime.test.mjs research/farm-sbf/runtime-differential.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+          test -s "$work/runtime-differential.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: thus-farm-local-cpi-evidence
-          path: ${{ runner.temp }}/farm-local-elf/runtime-test.log
+          path: |
+            ${{ runner.temp }}/farm-local-elf/runtime-test.log
+            ${{ runner.temp }}/farm-local-elf/runtime-differential.json
           if-no-files-found: warn
