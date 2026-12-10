@@ -1,8 +1,9 @@
 //! V2 fixed-campaign native transition candidate. NOT an SBF entrypoint.
 //! An adapter must authenticate canonical per-wallet accounts, signers,
 //! monotone time, exact funding and atomic CPI. No live operations.
+#[cfg(not(target_os = "solana"))]
 use std::io::{self,BufRead,Write};
-#[cfg(test)]
+#[cfg(any(test,target_os = "solana"))]
 #[path = "native-invocation.rs"]
 mod native_invocation;
 type R<T>=Result<T,()>;
@@ -132,12 +133,16 @@ fn plan(mut f:Farm,w:Option<Wallet>,owner:Key,signed:bool,now:u64,action:Action)
     f.check()?;wallet.check(&f)?;
     Ok(Plan{farm:f,wallet,principal_in,principal_out,reward_out,ready})
 }
+#[cfg(not(target_os = "solana"))]
 fn hex(b:&[u8])->String{b.iter().map(|x|format!("{x:02x}")).collect()}
+#[cfg(not(target_os = "solana"))]
 fn unhex(s:&str,len:usize)->R<Vec<u8>>{
     need(s.len()==2*len&&s.bytes().all(|c|c.is_ascii_digit()||(b'a'..=b'f').contains(&c)))?;
     (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).map_err(|_|())).collect()
 }
+#[cfg(not(target_os = "solana"))]
 fn num(s:&str)->R<u64>{let n:u64=s.parse().map_err(|_|())?;need(n.to_string()==s)?;Ok(n)}
+#[cfg(not(target_os = "solana"))]
 fn run(line:&str)->R<Plan>{
     let a:Vec<_>=line.split_ascii_whitespace().collect();need(a.len()==8)?;
     let f=Farm::decode(&unhex(a[0],FARM_LEN)?)?;
@@ -150,6 +155,7 @@ fn run(line:&str)->R<Plan>{
         ("requestExit",0)=>Action::Request(id),("exit",0)=>Action::Exit(id),_=>return Err(())};
     plan(f,w,owner,signed,now,action)
 }
+#[cfg(not(target_os = "solana"))]
 fn main()->io::Result<()>{
     let mut out=io::BufWriter::new(io::stdout().lock());
     for line in io::stdin().lock().lines(){

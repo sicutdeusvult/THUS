@@ -3,6 +3,9 @@
 //! runtime, never from instruction data. This module does not derive PDAs,
 //! authenticate signatures, read a sysvar, execute a CPI or initialize accounts.
 use super::*;
+#[cfg(target_os = "solana")]
+#[path = "runtime-entry.rs"]
+mod runtime_entry;
 const SYSTEM:Key=[0;32];
 const PROGRAM:Key=[10;32]; // local synthetic identity, not proposed production key
 const MINT:Key={let mut k=[0;32];k[31]=1;k};
