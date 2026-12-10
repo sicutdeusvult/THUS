@@ -38,3 +38,7 @@ Reviewers should be independent of the code authors. Report scope, exact commit 
 ## Open user decisions
 
 The program address is proposed, not proof of key possession. Confirm the dedicated key role, never transmit the keypair. Choose a future start date after independent review and deployment readiness. Decide whether unspent rewards remain locked or whether a separately reviewed, fixed-destination, post-campaign recovery mechanism is needed. The 60M reserve is not funded by this handoff. No date, treasury recipient, new admin permission, or deployment authorization has been inferred.
+
+## Changed terminal implementation needs fresh review inputs
+
+The historical pre-recovery source and evidence pins above are not the current release target. At 886b03d a new local terminal instruction and two conditional zero-principal/empty-book theorem targets were added. The guarded binder must continue to reject changed or missing source files; it must not emit a purported production draft omitting native-terminal.rs or runtime-terminal.rs. Once the full-capacity and supplemental terminal runtime gates pass, pin actual new artifacts/source identities, expand the exact file inventory to both added Rust modules, independently inspect the evidence, regenerate the source-only review draft with dates unset until agreed, and request fresh independent code/theorem/security/dependency review. No old evidence or local review receipt constitutes independent approval for this new executable.

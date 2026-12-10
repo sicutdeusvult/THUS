@@ -8,6 +8,8 @@ on:
       - 'research/farm-release/wallet-exit-policy.mjs'
       - 'research/farm-release/confirmed-campaign.json'
       - 'research/farm-release/budget-policy.mjs'
+      - 'research/farm-release/unused-reward-proposal.mjs'
+      - 'research/farm-release/treasury-recovery-config.json'
       - 'research/farm-sbf/preflight/**'
       - 'research/farm-sbf/Cargo.toml'
       - 'research/farm-sbf/Cargo.lock'
@@ -214,13 +216,14 @@ jobs:
           mkdir "$work/home"
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" THUS_FARM_V2_TERMINAL_REPORT="$work/terminal-v2.json" \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs research/farm-v2/recovery.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" THUS_FARM_V2_TERMINAL_REPORT="$work/terminal-v2.json" THUS_FARM_V2_TERMINAL_EDGE_REPORT="$work/terminal-edge-v2.json" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs research/farm-v2/recovery.test.mjs research/farm-v2/terminal-edge.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
           test -s "$work/runtime-v2.json"
           test -s "$work/lifecycle-v2.json"
           test -s "$work/capacity-v2.json"
           test -s "$work/recovery-v2.json"
           test -s "$work/terminal-v2.json"
+          test -s "$work/terminal-edge-v2.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -232,4 +235,5 @@ jobs:
             ${{ runner.temp }}/farm-local-elf/capacity-v2.json
             ${{ runner.temp }}/farm-local-elf/recovery-v2.json
             ${{ runner.temp }}/farm-local-elf/terminal-v2.json
+            ${{ runner.temp }}/farm-local-elf/terminal-edge-v2.json
           if-no-files-found: warn
