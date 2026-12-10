@@ -109,6 +109,8 @@ jobs:
         run: bash research/solanalib/check-farm-wallet-policy.sh
       - name: Build and independently audit V2 aggregate ledger correspondence
         run: bash research/solanalib/check-farm-v2-ledger.sh
+      - name: Audit unapproved terminal reward recovery accounting proposal
+        run: bash research/solanalib/check-farm-unused-recovery.sh
       - name: Build dependency-free pinned native Farm transition candidate
         shell: bash
         run: |
@@ -208,4 +210,9 @@ jobs:
         with:
           name: thus-farm-v2-ledger-research
           path: research/solanalib/farm-v2-ledger-audit.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-unused-recovery-proposal
+          path: research/solanalib/farm-unused-recovery-audit.txt
           if-no-files-found: error

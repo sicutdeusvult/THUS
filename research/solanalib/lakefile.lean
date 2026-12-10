@@ -41,3 +41,5 @@ lean_lib ThusFarmBudget
 lean_lib ThusFarmWalletPolicy
 
 lean_lib ThusFarmV2Ledger
+
+lean_lib ThusFarmUnusedRecovery
