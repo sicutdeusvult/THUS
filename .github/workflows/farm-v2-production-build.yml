@@ -1,10 +1,11 @@
-name: THUS Farm V2 production identity build and isolated CPI
+name: THUS Farm V2 sBPFv3 production identity build and isolated CPI
 on:
   push:
     branches:
       - research/farm-program
     paths:
       - 'research/farm-v2/**'
+      - 'research/farm-release/sbpf-v3/**'
       - 'research/farm-release/wallet-exit-policy.mjs'
       - 'research/farm-release/confirmed-campaign.json'
       - 'research/farm-release/budget-policy.mjs'
@@ -44,6 +45,11 @@ jobs:
           cp research/farm-sbf/{Cargo.toml,Cargo.lock,source-review-approval.json} "$work/research/farm-sbf/"
           cp -r research/farm-sbf/license-evidence "$work/research/farm-sbf/"
           cp research/farm-sbf/preflight/{offline_vendor.py,toolchain.py,toolchain-pin.json,offline-build.sh,check_build_graph.py,compare_builds.py} "$work/research/farm-sbf/preflight/"
+          dir="$work/research/farm-sbf/preflight"
+          cp research/farm-release/sbpf-v3/{profile_v3.py,toolchain-v3.json} "$dir/"
+          python3 "$dir/profile_v3.py" stage
+          bash -n "$dir/offline-build-v3.sh"
+          PYTHONPATH="$dir" python3 -P research/farm-release/sbpf-v3/test_profile.py -v
           # Exact reviewed Cargo manifest/lock/dependency graph; separate
           # V2 application source staged at the unchanged manifest lib path.
           cp research/farm-v2/sbf-root.rs "$work/research/farm-program/native-plan.rs"
@@ -63,7 +69,7 @@ jobs:
           (cd "$work" && find . -type f ! -name INPUTS.sha256 -print0 | sort -z | xargs -0 sha256sum > INPUTS.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-input
+          name: thus-farm-v2-sbpf-v3-production-identity-build-input
           path: ${{ runner.temp }}/farm-build-input/
           include-hidden-files: true
           if-no-files-found: error
@@ -79,7 +85,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-input
+          name: thus-farm-v2-sbpf-v3-production-identity-build-input
           path: ${{ runner.temp }}/farm-build-input
       - name: Verify compiler archive and source bundle, then compile in isolated unprivileged workspace
         run: |
@@ -109,9 +115,10 @@ jobs:
               "runnerImage":os.environ.get("ImageVersion","unknown")}
           out.write_text(json.dumps(context,indent=2,sort_keys=True)+"\n")
           PY
-          url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$dir/toolchain-pin.json")
+          python3 "$dir/profile_v3.py" verify
+          url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$dir/toolchain-v3.json")
           curl --fail --location --silent --show-error --retry 2 --proto '=https' --proto-redir '=https' --max-filesize 531406444 "$url" -o "$work/platform-tools.tar.bz2"
-          python3 "$dir/toolchain.py" extract "$dir/toolchain-pin.json" "$work/platform-tools.tar.bz2" "$work/toolchain" "$RUNNER_TEMP/farm-build-evidence/toolchain-archive.json"
+          python3 "$dir/toolchain.py" extract "$dir/toolchain-v3.json" "$work/platform-tools.tar.bz2" "$work/toolchain" "$RUNNER_TEMP/farm-build-evidence/toolchain-archive.json"
           chmod -R a+rX "$work/input" "$work/toolchain"
           sudo -n chown nobody:nogroup "$work/home" "$work/out"
           outer_net=$(readlink /proc/self/ns/net)
@@ -119,12 +126,12 @@ jobs:
           sudo -n unshare --net --pid --fork --mount-proc -- \
             setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
             env -i HOME="$work/home" PATH=/usr/bin:/bin LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0 CARGO_INCREMENTAL=0 \
-            bash "$dir/offline-build.sh" "$work/input/research/farm-sbf" "$work/input/bundle" "$work/toolchain" "$work/out" "$outer_net" || status=$?
+            bash "$dir/offline-build-v3.sh" "$work/input/research/farm-sbf" "$work/input/bundle" "$work/toolchain" "$work/out" "$outer_net" || status=$?
           python3 - "$work/out" "$RUNNER_TEMP/farm-build-evidence" <<'PY'
           import os,stat,sys
           from pathlib import Path
           src,dst=map(Path,sys.argv[1:])
-          for name in ("vendor.json","rust-version.txt","cargo-version.txt","cargo-tree.txt","farm-build.log","cargo-messages.jsonl","farm-elf-header.txt","farm-elf-symbols.txt","thus_farm_sbf_candidate.so","thus_farm_sbf_candidate.json"):
+          for name in ("vendor.json","target-cfg.txt","rust-version.txt","cargo-version.txt","cargo-tree.txt","farm-build.log","cargo-messages.jsonl","farm-elf-header.txt","farm-elf-symbols.txt","thus_farm_sbf_candidate.so","thus_farm_sbf_candidate.json"):
               p=src/name
               if not p.exists():continue
               with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
@@ -137,7 +144,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: thus-farm-v2-production-identity-build-evidence-${{ matrix.replica }}
+          name: thus-farm-v2-sbpf-v3-production-identity-build-evidence-${{ matrix.replica }}
           path: ${{ runner.temp }}/farm-build-evidence/
           if-no-files-found: warn
   reproduce:
@@ -148,15 +155,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-input
+          name: thus-farm-v2-sbpf-v3-production-identity-build-input
           path: ${{ runner.temp }}/farm-build-input
       - uses: actions/download-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-evidence-a
+          name: thus-farm-v2-sbpf-v3-production-identity-build-evidence-a
           path: ${{ runner.temp }}/farm-build-a
       - uses: actions/download-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-evidence-b
+          name: thus-farm-v2-sbpf-v3-production-identity-build-evidence-b
           path: ${{ runner.temp }}/farm-build-b
       - name: Require exact whole-ELF reproducibility before runtime tests
         run: |
@@ -167,13 +174,14 @@ jobs:
           a="$RUNNER_TEMP/farm-build-a"; b="$RUNNER_TEMP/farm-build-b"
           out="$RUNNER_TEMP/farm-reproduced"
           mkdir "$out"
-          python3 "$input/research/farm-sbf/preflight/compare_builds.py" "$a" "$b" "$input" "$out/reproducibility.json" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          python3 "$input/research/farm-sbf/preflight/profile_v3.py" compare "$a" "$b" "$input" "$out/reproducibility.json" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
           cp -a "$a/." "$out/"
+          cp "$input/research/farm-sbf/preflight/toolchain-v3.json" "$out/"
           cp "$input/V2-SOURCE-MAP.txt" "$input/production-identity.json" "$out/"
           grep -Fx 'V2 production identities; isolated candidate only; NOT deployment approved' "$out/V2-SOURCE-MAP.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-evidence
+          name: thus-farm-v2-sbpf-v3-production-identity-build-evidence
           path: ${{ runner.temp }}/farm-reproduced/
           if-no-files-found: error
   local-cpi:
@@ -192,7 +200,7 @@ jobs:
           cache: npm
       - uses: actions/download-artifact@v4
         with:
-          name: thus-farm-v2-production-identity-build-evidence
+          name: thus-farm-v2-sbpf-v3-production-identity-build-evidence
           path: ${{ runner.temp }}/farm-local-elf
       - name: Fetch existing pinned local runtime
         run: |
@@ -205,6 +213,8 @@ jobs:
           test "$(cat "$work/source-head.txt")" = "$GITHUB_SHA"
           grep -Fx 'V2 production identities; isolated candidate only; NOT deployment approved' "$work/V2-SOURCE-MAP.txt"
           python3 research/farm-release/stage-production-candidate.py verify "$work"
+          python3 research/farm-release/sbpf-v3/profile_v3.py elf "$work/thus_farm_sbf_candidate.so"
+          cmp research/farm-release/sbpf-v3/toolchain-v3.json "$work/toolchain-v3.json"
           elf="$work/thus_farm_sbf_candidate.so"
           digest=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["sha256"])' "$work/thus_farm_sbf_candidate.json")
           printf '%s  %s\n' "$digest" "$elf" | sha256sum --check
@@ -213,6 +223,8 @@ jobs:
           from pathlib import Path
           r=json.loads(Path(sys.argv[1]).read_text()); b=Path(sys.argv[2]).read_bytes()
           if not (r["byteIdentical"] is True and r["normalizationApplied"] is False
+                  and r["target"]=="sbpfv3-solana-solana" and r["sbpfVersion"]==3
+                  and r["targetPinSha256"]==hashlib.sha256(Path(sys.argv[2]).with_name("toolchain-v3.json").read_bytes()).hexdigest()
                   and r["sourceHead"]==sys.argv[3] and r["runId"]==sys.argv[4]
                   and r["runAttempt"]==sys.argv[5] and r["elfBytes"]==len(b)
                   and r["elfSha256"]==hashlib.sha256(b).hexdigest()):
@@ -222,8 +234,9 @@ jobs:
           mkdir "$work/home"
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" THUS_FARM_V2_TERMINAL_REPORT="$work/terminal-v2.json" THUS_FARM_V2_TERMINAL_EDGE_REPORT="$work/terminal-edge-v2.json" \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs research/farm-v2/recovery.test.mjs research/farm-v2/terminal-edge.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_V3_LOADER_REPORT="$work/loader-v3.json" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" THUS_FARM_V2_RECOVERY_REPORT="$work/recovery-v2.json" THUS_FARM_V2_TERMINAL_REPORT="$work/terminal-v2.json" THUS_FARM_V2_TERMINAL_EDGE_REPORT="$work/terminal-edge-v2.json" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-release/sbpf-v3/loader.test.mjs research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs research/farm-v2/recovery.test.mjs research/farm-v2/terminal-edge.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+          test -s "$work/loader-v3.json"
           test -s "$work/runtime-v2.json"
           test -s "$work/lifecycle-v2.json"
           test -s "$work/capacity-v2.json"
@@ -233,8 +246,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: thus-farm-v2-production-identity-cpi-evidence
+          name: thus-farm-v2-sbpf-v3-production-identity-cpi-evidence
           path: |
+            ${{ runner.temp }}/farm-local-elf/loader-v3.json
             ${{ runner.temp }}/farm-local-elf/runtime-test.log
             ${{ runner.temp }}/farm-local-elf/runtime-v2.json
             ${{ runner.temp }}/farm-local-elf/lifecycle-v2.json
