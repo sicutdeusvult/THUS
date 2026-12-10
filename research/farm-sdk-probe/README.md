@@ -1,0 +1,15 @@
+# Farm SDK dependency reduction experiment — 2026-12-10
+
+The original runtime candidate is blocked. Exact-head advisory run [48473370308](https://github.com/sicutdeusvult/THUS/actions/runs/48473370308) passed all six parser tests but failed screening 167 versions: five packages, six reported IDs. Findings artifact [16366846644](https://github.com/sicutdeusvult/THUS/actions/runs/48473370308/artifacts/16366846644), reported ZIP digest e42d7792bc0318832a22610a8bdd60e39e6857556eb2b21943df067e2f396c91. Machine/SPL/Engine push and PR checks passed; this does not override the failed advisory gate.
+
+| Package | RustSec finding | Initial triage (not an exemption) |
+|---|---|---|
+| bincode 1.3.3 | [2025-0141](https://github.com/rustsec/advisory-db/blob/main/crates/bincode/RUSTSEC-2025-0141.md) | Unmaintained, no patched version listed. |
+| ctutils 0.4.2 | [2026-0385](https://github.com/rustsec/advisory-db/blob/main/crates/ctutils/RUSTSEC-2026-0385.md) | Secret-dependent branches, patched >=0.4.4. |
+| curve25519-dalek 4.1.3 | [2026-0620](https://github.com/rustsec/advisory-db/blob/main/crates/curve25519-dalek/RUSTSEC-2026-0620.md) | AVX-512 arithmetic, patched >=5.1.0; upstream lists stable or serial backend mitigations for 4.1.3, not established here. |
+| libsecp256k1 0.6.0 | [2025-0161](https://github.com/rustsec/advisory-db/blob/main/crates/libsecp256k1/RUSTSEC-2025-0161.md) | Unmaintained, recommends k256. |
+| rand 0.7.3 | [2026-0097](https://github.com/rustsec/advisory-db/blob/main/crates/rand/RUSTSEC-2026-0097.md) / GHSA-cq8v-f236-94qc | Thread RNG custom logger unsoundness under stated features/conditions; no 0.7 patched version listed. |
+
+Reviewed the advisory text, not the complete package source, build features or reachability on SBF. No advisory is accepted or waived. The old runtime manifest and fail-closed screen remain unchanged.
+
+This separate probe asks whether nine exact modular Solana 2.2.1 dependencies corresponding to the adapter's imports can reduce the graph versus the umbrella SDK. In particular it uses the public modular [solana-cpi 2.2.1](https://docs.rs/crate/solana-cpi/2.2.1) interface and [solana-rent 2.2.1](https://docs.rs/crate/solana-rent/2.2.1/source/Cargo.toml) sysvar feature as candidates. It has a compile_error placeholder: do not build it. Resolution-only workflow uses pinned Rust 1.85.1, checks direct version and graph identity, compares the exact original inventory, verifies all candidate registry archive checksums/metadata, screens all exact versions and reports paths to any advisory hits. Every hit remains fail-closed. No adapter source changed; the modular features and API/ABI equivalence have not been established. If the experiment fails, inspect the actual graph/resolution and consider reviewed patched versions or other narrow alternatives rather than suppress advisories. Even a clean graph requires source/build-script/proc-macro/license review, exact committed lock, verified SBF toolchain, actual local CPI, lifecycle/rollback/differential and independent review. No live assets, funds, deployment or authority changes.
