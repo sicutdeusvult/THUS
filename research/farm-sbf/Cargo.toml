@@ -15,7 +15,7 @@ runtime = []
 modular-runtime = ["runtime"]
 
 # Local-only SBF candidate. No build job until source/toolchain review.
-# The exact screened graph is preserved except for a direct syscall edge.
+# Retain exact screened versions; omit unused solana-sysvar after direct syscall migration.
 [dependencies]
 solana-account-info = { version = "=2.2.1", default-features = false }
 solana-clock = { version = "=2.2.1", default-features = false, features = ["sysvar"] }
@@ -26,7 +26,6 @@ solana-program-entrypoint = { version = "=2.2.1", default-features = false }
 solana-program-error = { version = "=2.2.1", default-features = false }
 solana-pubkey = { version = "=2.2.1", default-features = false, features = ["std"] }
 solana-rent = { version = "=2.2.1", default-features = false, features = ["sysvar"] }
-solana-sysvar = { version = "=2.2.1", default-features = false }
 
 [profile.release]
 overflow-checks = true

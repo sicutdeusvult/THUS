@@ -25,17 +25,37 @@ def verify(old_manifest, new_manifest, old_lock, new_lock):
     require(new_manifest["features"] == {"default":["modular-runtime"],"runtime":[],"modular-runtime":["runtime"]}, "unexpected runtime features")
     require(new_manifest["profile"] == {"release":{"overflow-checks":True}}, "release profile changed")
     expected = dict(old_manifest["dependencies"])
+    del expected["solana-sysvar"]  # modular adapter uses direct checked syscalls
     expected[SYSCALL] = {"version":"=2.3.0","default-features":False}
     require(new_manifest["dependencies"] == expected, "unreviewed SDK manifest change")
     require(set(new_manifest) == {"package","lib","features","dependencies","profile"}, "unexpected manifest table")
     a,b=packages(old_lock),packages(new_lock)
     old_root,new_root=a.pop(OLD),b.pop(NEW)
-    require(a==b and len(b)==82, "registry package graph changed")
+    require(len(a)==82, "screened baseline graph changed")
     root=dict(old_root,name=NEW[0])
-    root["dependencies"]=sorted(old_root["dependencies"]+[SYSCALL])
+    root["dependencies"]=sorted([d for d in old_root["dependencies"] if d!="solana-sysvar"]+[SYSCALL])
     require(new_root==root, "unexpected local dependency edge")
+    # Reachability from the exact root with only this one unused edge removed.
+    # No versions, checksums, retained dependency lists or features may change.
+    reachable=set()
+    todo=list(root["dependencies"])
+    while todo:
+        d=todo.pop()
+        parts=d.split()
+        require(len(parts) in (1,2), "unexpected dependency syntax")
+        matches=[k for k in a if k[0]==parts[0] and (len(parts)==1 or k[1]==parts[1])]
+        require(len(matches)==1, "unresolved or ambiguous dependency "+d)
+        k=matches[0]
+        if k not in reachable:
+            reachable.add(k)
+            todo.extend(a[k].get("dependencies",[]))
+    require(len(reachable)==66 and b=={k:a[k] for k in reachable},
+            "candidate is not the exact reachable screened subgraph")
+    require(("solana-sysvar","2.2.1") not in b, "unused dependency still reachable")
     require((SYSCALL,"2.3.0") in b, "missing screened syscall crate")
-    return {"registryPackages":len(b),"registryGraphIdentical":True,
+    return {"registryPackages":len(b),"retainedPackageRecordsIdentical":True,
+            "removedRootDependency":"solana-sysvar 2.2.1",
+            "removedRegistryPackages":sorted(" ".join(k) for k in set(a)-set(b)),
             "addedRootDependency":SYSCALL+" 2.3.0","sourceCompilationVerified":False}
 
 def main():

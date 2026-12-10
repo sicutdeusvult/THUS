@@ -13,8 +13,8 @@ import tomllib
 
 SOURCE_REPORT_SHA = "8a2000be537ad6901eec8df85c4385f902114cbce0f95da134daddc4b0e182f3"
 ADVISORIES_SHA = "fadb124b73884735ac644fd32f9a6bd44f13917703afafc38fd739144a504a2d"
-CANDIDATE_LOCK_SHA = "58ff24e2cc913d123558623a2835bb790350ebe6a54cd883340989b9fd55760f"
-CANDIDATE_MANIFEST_SHA = "cea795295986e08e8565ad06e0d3022c57fae63cb0681e7b62d21ce9370d31fe"
+CANDIDATE_LOCK_SHA = "4dfc5455be6ea80530b25cf1771da445b3807f259bc419cd52314efd0452e4f1"
+CANDIDATE_MANIFEST_SHA = "ae557fb5991caefd41390e3346f3f2b8d88f7f9f118cb1d10900e64662628d0d"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
 def need(ok,msg):
@@ -70,26 +70,54 @@ def locked(candidate):
         need(p.get("source")==REGISTRY and re.fullmatch(r"[0-9a-f]{64}",p.get("checksum","")),"unapproved source")
         need(key not in expected,"duplicate lock identity")
         expected[key]=p["checksum"]
-    need(len(expected)==82 and len(pkgs)==83,"unexpected lock size")
+    need(len(expected)==66 and len(pkgs)==67,"unexpected lock size")
     return expected
+
+def upstream_license(candidate,p,files):
+    """Match archive VCS declaration and license text to pinned evidence.
+    Text recovery is not legal approval or a source audit."""
+    directory=candidate/"license-evidence"
+    evidence=json.loads((directory/"upstream.json").read_text())
+    key=p["name"]+" "+p["version"]
+    item=evidence["packages"].get(key)
+    need(item is not None,"missing upstream license evidence "+key)
+    vcs=json.loads(files[".cargo_vcs_info.json"])
+    need(vcs["git"]["sha1"]==item["revision"] and vcs["path_in_vcs"]==item["cratePath"],
+         "archive VCS identity differs "+key)
+    need(item["archiveSha256"]==p["archiveSha256"] and item["license"]==p["license"],
+         "license package identity differs "+key)
+    need(item["licenseFile"] in ("LICENSE-five8.txt","LICENSE-solana-sdk.txt"),
+         "unexpected evidence path")
+    data=(directory/item["licenseFile"]).read_bytes()
+    actual=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+    need(actual==item["licenseGitBlob"],"license text Git blob differs "+key)
+    return {"package":key,"revision":item["revision"],"license":item["license"],
+            "licenseSha256":sha(data),"licenseGitBlob":actual,"source":item["repository"]+"/blob/"+item["revision"]+"/LICENSE"}
 
 def prepare(candidate,bundle,dest,report_path):
     expected=locked(candidate)
     source=verified_json(bundle/"SOURCE-REVIEW.json",SOURCE_REPORT_SHA)
     advisories=verified_json(bundle/"advisories.json",ADVISORIES_SHA)
     got={(p["name"],p["version"]):p["archiveSha256"] for p in source["packages"]}
-    need(got==expected and len(source["packages"])==82,"source inventory differs from lock")
-    need({(a["name"],a["version"]) for a in advisories}==set(expected)
+    need(len(got)==len(source["packages"])==82 and all(got.get(k)==v for k,v in expected.items()),
+         "retained source inventory differs from lock")
+    need({(a["name"],a["version"]) for a in advisories}==set(got)
          and len(advisories)==82 and all(not a["advisoryIds"] for a in advisories),
          "prior advisory evidence incomplete or nonempty")
     need(not dest.exists(),"fresh vendor directory required")
     dest.mkdir(parents=True)
     total=0
     license_missing=[]
+    retained_total=0
+    license_evidence=[]
     for p in source["packages"]:
         name=p["name"]+"-"+p["version"]
         need(p["reviewArchive"]=="archives/"+name+".crate","archive path differs")
         files=crate_files((bundle/p["reviewArchive"]).read_bytes(),p)
+        total+=len(files)
+        if (p["name"],p["version"]) not in expected:
+            continue
+        retained_total+=len(files)
         target=dest/name
         target.mkdir()
         hashes={}
@@ -99,17 +127,20 @@ def prepare(candidate,bundle,dest,report_path):
             out.write_bytes(data)
             hashes[path]=sha(data)
         (target/".cargo-checksum.json").write_text(json.dumps({"files":hashes,"package":p["archiveSha256"]},sort_keys=True)+"\n")
-        total+=len(files)
-        if not p["licensePaths"]:license_missing.append(name)
-    need(total==2145,"file count differs")
+        if not p["licensePaths"]:
+            license_missing.append(name)
+            license_evidence.append(upstream_license(candidate, p, files))
+    need(total==2145 and retained_total==1926,"file count differs")
+    need(len(license_evidence)==23,"upstream license evidence count differs")
     report={"scope":"offline vendor preparation only; unsigned",
         "sourceReportSha256":SOURCE_REPORT_SHA,"advisoriesSha256":ADVISORIES_SHA,
         "candidateLockSha256":CANDIDATE_LOCK_SHA,"candidateManifestSha256":CANDIDATE_MANIFEST_SHA,
-        "registryPackages":82,"verifiedFiles":total,"licenseTextAbsentInArchive":license_missing,
+        "registryPackages":66,"verifiedFiles":retained_total,"baselineVerifiedFiles":total,
+        "licenseTextAbsentInArchive":license_missing,"upstreamLicenseEvidence":license_evidence,
         "sourceReviewComplete":False,"licenseReviewComplete":False,"dependencyCodeExecuted":False,
         "farmCompiled":False}
     report_path.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
-    print("Verified offline vendor:",len(expected),"crates;",total,"files.")
+    print("Verified offline vendor:",len(expected),"crates;",retained_total,"files; baseline",total,"files.")
     print("Archives missing standalone license/notice paths:",len(license_missing))
 
 def gate(candidate,bundle,receipt,pin):
@@ -122,7 +153,7 @@ def gate(candidate,bundle,receipt,pin):
          value.get("candidateManifestSha256")==CANDIDATE_MANIFEST_SHA,"review is not bound to exact sources")
     need(value.get("toolchainPinSha256")==sha(pin.read_bytes()),"review is not bound to exact toolchain")
     approvals=value.get("packages",[])
-    need(len(approvals)==82,"missing package review entries")
+    need(len(approvals)==len(expected),"missing package review entries")
     observed={}
     for a in approvals:
         key=(a["name"],a["version"])
