@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "cluster": "mainnet",
+  "programId": null,
+  "mint": "5moAEe9WVezdNXGVAq5cQg4V8sdoSyBvC6MXpeY4EAZk",
+  "decimals": 6,
+  "expectedSupplyRaw": "955061853968500",
+  "farmId": null,
+  "startSlot": null,
+  "endSlot": null,
+  "rateNum": null,
+  "rateDen": null,
+  "plannedRewardBudgetRaw": null,
+  "minimumLeadSlots": null,
+  "tokenProgramPin": {
+    "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "programData": "3gvYRKWyXRR9xKWe1ZjPhLY5ZJRN7KDB4rFZFGoJfFk2",
+    "deploymentSlot": 419472000,
+    "authority": null,
+    "rawSha256": "8190d3f7ceb6cb7a7a8d8924bff89f9f611e15ce1f806f2b6237f3311a98f697",
+    "rawBytes": 108600
+  }
+}

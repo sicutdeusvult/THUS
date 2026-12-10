@@ -35,6 +35,9 @@ test('exact source binding is deterministic and all approval fields stay false',
   for(const k of ['productionCompilationAllowed','productionExecutableVerified','independentReviewComplete',
     'mainnetDeploymentApproved','fundingApproved','authorityChangeApproved','immutabilityApproved'])assert.equal(a.manifest[k],false);
   assert.match(a.sources['native-invocation.rs'],/const RELEASE_DECIMALS:u8=6;/);
+  assert.match(a.sources['native-invocation.rs'],/const RELEASE_OBSERVED_SUPPLY_CEILING:u64=1000000;/);
+  assert.match(a.sources['native-invocation.rs'],/supply>0 && supply<=RELEASE_OBSERVED_SUPPLY_CEILING/);
+  assert.equal(a.manifest.initializationSupplyPolicy,'positive-and-at-most-reviewed-observation');
   assert.match(a.sources['native-invocation.rs'],/const LOCAL_FARM_ID:u64=17;/);
   assert.match(a.sources['native-invocation.rs'],/release_terms\(&f\)\?/);
   assert.match(a.sources['runtime-entry.rs'],/data.push\(RELEASE_DECIMALS\)/);

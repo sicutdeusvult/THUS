@@ -70,7 +70,7 @@ export function bindSource(input,obs,baseline){
   let i=baseline['native-invocation.rs'],e=baseline['runtime-entry.rs'];
   i=patch(i,'const PROGRAM:Key=[9;32];','const PROGRAM:Key='+rustKey(c.programId)+';');
   i=patch(i,'const MINT:Key={let mut k=[0;32];k[31]=1;k};',
-    'const MINT:Key='+rustKey(c.mint)+';\nconst RELEASE_DECIMALS:u8='+c.decimals+';\nconst RELEASE_EXPECTED_SUPPLY:u64='+c.expectedSupplyRaw+';');
+    'const MINT:Key='+rustKey(c.mint)+';\nconst RELEASE_DECIMALS:u8='+c.decimals+';\nconst RELEASE_OBSERVED_SUPPLY_CEILING:u64='+c.expectedSupplyRaw+';');
   i=patch(i,'b[44]==0 && b[45]==1','b[44]==RELEASE_DECIMALS && b[45]==1');
   for(const [name,old,value] of [
     ['LOCAL_FARM_ID','0',c.farmId],['LOCAL_START','20',c.startSlot],
@@ -79,10 +79,16 @@ export function bindSource(input,obs,baseline){
   i=patch(i,'const INIT_TARGETS:[usize;3]=[FARM,PRINCIPAL,REWARDS];',
     'fn release_terms(f:&Farm)->R<()>{require(f.id==LOCAL_FARM_ID && f.start==LOCAL_START && f.end==LOCAL_END && f.num==LOCAL_RATE_NUM && f.den==LOCAL_RATE_DEN)}\nconst INIT_TARGETS:[usize;3]=[FARM,PRINCIPAL,REWARDS];');
   i=patch(i,'    require(f.id==e.farm_id)?;','    require(f.id==e.farm_id)?;\n    release_terms(&f)?;');
-  i=patch(i,'    mint(&a[MINT_I])?;','    require(mint(&a[MINT_I])?==RELEASE_EXPECTED_SUPPLY)?;');
-  // Normal operations intentionally do not pin total supply forever:
-  // legitimate holder burns must not by themselves block withdrawal.
-  // Existing authority, decimal and physical-balance checks stay intact.
+  // The exact supply remains bound to the reviewed preflight observation
+  // as an upper bound. An immutable mint can lose supply through burns;
+  // an unrelated holder's burn must not make initialization impossible.
+  // A positive supply above the bound is inconsistent with our reviewed
+  // no-mint-authority assumption. Neither rule alters existing balance checks.
+  i=patch(i,'    mint(&a[MINT_I])?;',
+    '    let supply=mint(&a[MINT_I])?;\\n    require(supply>0 && supply<=RELEASE_OBSERVED_SUPPLY_CEILING)?;');
+  // Normal operations still validate actual mint supply against physical
+  // balances, not equality to the historical observation. They do not
+  // use the initialization-only ceiling as an exit restriction.
   e=patch(e,'let f=Farm::decode(&a[FARM].try_borrow_data()?).map_err(invalid)?;',
     'let f=Farm::decode(&a[FARM].try_borrow_data()?).map_err(invalid)?;\n    release_terms(&f).map_err(invalid)?;');
   e=patch(e,'data.push(0);','data.push(RELEASE_DECIMALS);');
@@ -113,8 +119,8 @@ mod release_profile_tests {
         let mut bad=f.clone();bad.den^=1;assert!(release_terms(&bad).is_err());
         let mut advanced=f.clone();advanced.slot=LOCAL_END;assert!(release_terms(&advanced).is_ok());
     }
-    #[test]fn mint_supply_and_decimals_at_initialization(){
-        let mut m=[0;82];write(&mut m,36,RELEASE_EXPECTED_SUPPLY);m[44]=RELEASE_DECIMALS;m[45]=1;
+    #[test]fn mint_supply_ceiling_and_decimals_at_initialization(){
+        let mut m=[0;82];write(&mut m,36,RELEASE_OBSERVED_SUPPLY_CEILING);m[44]=RELEASE_DECIMALS;m[45]=1;
         let expected=[[11;32],[12;32],[13;32],MINT,[14;32],[15;32]];
         let mut a=[acc(expected[0],SYSTEM,&[],true,true),acc(expected[1],SYSTEM,&[],true,false),
             acc(expected[2],SYSTEM,&[],false,false),acc(MINT,TOKEN,&m,false,false),
@@ -123,9 +129,20 @@ mod release_profile_tests {
         assert_eq!(p.farm.encode(),bound_farm().encode());
         let mut wrong=m;wrong[44]^=1;a[MINT_I].data=&wrong;
         assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());
-        let mut burned=m;write(&mut burned,36,RELEASE_EXPECTED_SUPPLY-1);a[MINT_I].data=&burned;
+        let mut burned=m;write(&mut burned,36,RELEASE_OBSERVED_SUPPLY_CEILING-1);a[MINT_I].data=&burned;
+        if RELEASE_OBSERVED_SUPPLY_CEILING>1{
+            assert_eq!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).unwrap().farm.encode(),bound_farm().encode());
+        }else{assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());}
+        assert_eq!(mint(&a[MINT_I]),Ok(RELEASE_OBSERVED_SUPPLY_CEILING-1));
+        let mut empty=m;write(&mut empty,36,0);a[MINT_I].data=&empty;
         assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());
-        assert_eq!(mint(&a[MINT_I]),Ok(RELEASE_EXPECTED_SUPPLY-1));
+        let mut increased=m;write(&mut increased,36,RELEASE_OBSERVED_SUPPLY_CEILING.saturating_add(1));
+        a[MINT_I].data=&increased;
+        if RELEASE_OBSERVED_SUPPLY_CEILING<u64::MAX{assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());}
+        let mut mintable=burned;mintable[0]=1;a[MINT_I].data=&mintable;
+        assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());
+        let mut freezable=burned;freezable[46]=1;a[MINT_I].data=&freezable;
+        assert!(initialization_plan(&expected,&a,LOCAL_START,[1,1,1],1).is_err());
     }
 }
 `;
@@ -136,7 +153,7 @@ mod release_profile_tests {
     configSha256,observationSha256,observationAuthentication:'not independently authenticated; historical RPC observation only',
     sources:Object.fromEntries(Object.entries(sources).map(([k,v])=>[k,sha(Buffer.from(v))])),
     cargoLockSha256:PIN.cargoLockSha256,cargoManifestSha256:PIN.cargoManifestSha256,
-    plannedBudgetEnforcedOnChain:false,expectedSupplyPinnedAtInitializationOnly:true,
+    plannedBudgetEnforcedOnChain:false,initializationSupplyPolicy:'positive-and-at-most-reviewed-observation',expectedSupplyPinnedAtInitializationOnly:false,
     productionCompilationAllowed:false,productionExecutableVerified:false,independentReviewComplete:false,
     mainnetDeploymentApproved:false,fundingApproved:false,authorityChangeApproved:false,immutabilityApproved:false}};
 }
