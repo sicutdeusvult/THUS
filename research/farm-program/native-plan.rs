@@ -1,7 +1,7 @@
 //! Dependency-free native transition candidate, not an sBPF program.
 //! Callers must authenticate accounts, PDA, signer, clock and CPI externally.
 type R<T> = Result<T, ()>;
-#[cfg(test)]
+#[cfg(any(test, feature = "runtime"))]
 #[path = "native-invocation.rs"]
 mod native_invocation;
 #[derive(Clone, Debug)]

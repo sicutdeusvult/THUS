@@ -3,6 +3,8 @@
 //! MUST derive Expected from the executing program, canonical PDA bumps,
 //! immutable mint and actual signer (never accept it as instruction data).
 use super::*;
+#[cfg(feature = "runtime")]
+mod runtime_entry { include!("runtime-entry.rs"); }
 type Key=[u8;32];
 const SYSTEM:Key=[0;32];
 const PROGRAM:Key=[9;32];

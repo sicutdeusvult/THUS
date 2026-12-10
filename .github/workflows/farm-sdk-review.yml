@@ -1,0 +1,53 @@
+name: THUS Farm SDK dependency review candidate
+on:
+  push:
+    paths:
+      - 'research/farm-program/Cargo.toml'
+      - '.github/workflows/farm-sdk-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve registry metadata only (no build or dependency code execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          cd research/farm-program
+          rustup run 1.85.1 cargo --version
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback rustup run 1.85.1 cargo generate-lockfile
+          rustup run 1.85.1 cargo metadata --locked --no-deps --format-version 1 > manifest-metadata.json
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          lock = tomllib.loads(Path('Cargo.lock').read_text())
+          p = lock['package']
+          sdk = [x for x in p if x['name'] == 'solana-program']
+          assert len(sdk) == 1 and sdk[0]['version'] == '2.2.1'
+          assert sdk[0]['checksum'] == '586469467e93ceb79048f8d8e3a619bf61d05396ee7de95cb40280301a589d05'
+          for x in p:
+              if x['name'] == 'thus-farm-local-candidate':
+                  assert 'source' not in x
+              else:
+                  assert x['source'] == 'registry+https://github.com/rust-lang/crates.io-index'
+                  assert len(x['checksum']) == 64
+              print(x['name'], x['version'], x.get('checksum', 'local'))
+          print('Resolved', len(p), 'packages; candidate lock is not yet reviewed or accepted.')
+          PY
+          sha256sum Cargo.toml Cargo.lock manifest-metadata.json > SDK-REVIEW.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farm-sdk-lock-candidate
+          path: |
+            research/farm-program/Cargo.toml
+            research/farm-program/Cargo.lock
+            research/farm-program/manifest-metadata.json
+            research/farm-program/SDK-REVIEW.sha256
+          if-no-files-found: error
