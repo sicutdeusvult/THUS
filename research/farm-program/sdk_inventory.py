@@ -79,14 +79,26 @@ def graph(lock):
     return [p for k, p in sorted(packages.items()) if k != ROOT]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise ValueError("unexpected registry redirect")
+
+
+def registry_url(url):
+    u = urlparse(url)
+    return u.scheme == "https" and u.netloc in (
+        "index.crates.io", "static.crates.io") and not u.fragment
+
+
 def get(url):
-    # No credentials or Cargo/build scripts; bound network reads and reject
-    # redirects outside the two public registry endpoints.
-    with urllib.request.urlopen(urllib.request.Request(url, headers={
-        "User-Agent": "THUS-static-sdk-review/1"}), timeout=30) as response:
-        u = urlparse(response.geturl())
-        require(u.scheme == "https" and u.hostname in
-                ("index.crates.io", "static.crates.io"), "unexpected registry redirect")
+    # Check the initial origin and refuse redirects before any second request.
+    # No credentials or Cargo/build scripts; keep the bounded response read.
+    require(registry_url(url), "unexpected registry URL")
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "THUS-static-sdk-review/1"})
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
+        require(response.status == 200 and response.geturl() == url,
+                "unexpected registry response")
         data = response.read(MAX_DOWNLOAD + 1)
         require(len(data) <= MAX_DOWNLOAD, "registry response exceeds review budget")
         return data
