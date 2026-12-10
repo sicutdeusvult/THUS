@@ -1,0 +1,45 @@
+name: THUS Farm V2 read-only deployed byte and campaign check
+on:
+  push:
+    branches: [feature/farm-status]
+    paths:
+      - 'server/chain/farm-status.mjs'
+      - 'scripts/farm-observe.mjs'
+      - 'tests/farm-status.test.mjs'
+      - '.github/workflows/farm-status.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Test account and byte checks with isolated synthetic inputs
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/farm-home"
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/farm-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" \
+            node --test tests/farm-status.test.mjs
+      - name: Read finalized public accounts and deployment status
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          env -i HOME="$RUNNER_TEMP/farm-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" \
+            node scripts/farm-observe.mjs
+          sha256sum farm-observed.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-finalized-snapshot
+          path: |
+            farm-observation.json
+            farm-observed.so
+          if-no-files-found: error

@@ -12,6 +12,7 @@ import { Fees } from './pages/Fees'
 import { Engine } from './pages/Engine'
 import { Guard } from './pages/Guard'
 import { EvidenceExplorer } from './pages/EvidenceExplorer'
+import { Farm } from './pages/Farm'
 import { DexLab } from './pages/DexLab'
 
 function NotFound() {
@@ -30,6 +31,7 @@ function Waiting({ error, retry }: { error: string | null; retry: () => void }) 
 
 export function App() {
   const { pathname } = useLocation()
+  if (pathname === '/farm' || pathname === '/farm/') return <Farm />
   if (pathname === '/evidence' || pathname === '/evidence/') return <EvidenceExplorer />
   if (pathname === '/dex-lab' || pathname === '/dex-lab/') return <DexLab />
   return (
