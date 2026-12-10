@@ -42,6 +42,8 @@ jobs:
           PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/probe.py "$RUNNER_TEMP/farm-sdk-baseline" "$RUNNER_TEMP/farm-sdk-probe" "$RUNNER_TEMP/farm-sdk-probe/SDK-PROBE.json"
       - name: Inspect exact registry PDA implementation (no compilation)
         run: PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/locked_pda.py --source-review research/farm-sdk-probe "$RUNNER_TEMP/farm-sdk-probe/PDA-SOURCE.json"
+      - name: Inspect exact owner-curve syscall ABI and reference runtime source (no compilation)
+        run: PYTHONPATH=research/farm-program python3 research/farm-sdk-probe/curve_contract.py research/farm-sdk-probe "$RUNNER_TEMP/farm-sdk-probe/CURVE-CONTRACT.json"
       - name: Preserve candidate and findings
         if: always()
         uses: actions/upload-artifact@v4
