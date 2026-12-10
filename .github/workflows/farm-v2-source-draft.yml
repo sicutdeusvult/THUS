@@ -1,0 +1,61 @@
+name: THUS Farm V2 production source review draft
+on:
+  push:
+    branches: [research/farm-program]
+    paths:
+      - 'research/farm-release/bind-v2-draft*.mjs'
+      - 'research/farm-release/v2-production-baseline.json'
+      - 'research/farm-release/v2-review-terms.json'
+      - '.github/workflows/farm-v2-source-draft.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-review-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-farm-selected-asset-observation
+          run-id: 48572167059
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/v2-asset
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-farm-v2-vacancy-observation
+          run-id: 48572169076
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/v2-vacancy
+      - name: Require exact independently inspected raw observations
+        run: |
+          set -euo pipefail
+          test "$(cat "$RUNNER_TEMP/v2-vacancy/source-head.txt")" = 7670cfb54b659d6357f61f08666bdf32e4826c11
+          printf '%s  %s\n' 83ea46d4955b13829c35a894d1b7726eb0408e41666a5fef749fa783cf6db772 "$RUNNER_TEMP/v2-asset/raw-observation.json" | sha256sum --check
+          printf '%s  %s\n' e9cb1db668b83dcc956a8c44bdd60013f05769f89016a4e494cd4ed1acbb9345 "$RUNNER_TEMP/v2-vacancy/observation/raw-vacancy.json" | sha256sum --check
+      - name: Verify source binding fixtures and generate guarded draft offline
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v2-draft-home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/v2-draft-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/bind-v2-draft.test.mjs && node research/farm-release/bind-v2-draft-cli.mjs research/farm-release/v2-review-terms.json "$2" "$3" "$4"' bash "$outer_net" "$RUNNER_TEMP/v2-asset/raw-observation.json" "$RUNNER_TEMP/v2-vacancy/observation/raw-vacancy.json" "$RUNNER_TEMP/v2-review-draft"
+          test -s "$RUNNER_TEMP/v2-review-draft/source-binding.json"
+          grep -F 'compile_error!("V2 production source review only; separate reviewed build required");' "$RUNNER_TEMP/v2-review-draft/sbf-root.rs"
+          test ! -e "$RUNNER_TEMP/v2-review-draft/Cargo.toml"
+          git rev-parse HEAD > "$RUNNER_TEMP/v2-review-draft/source-head.txt"
+          test "$(cat "$RUNNER_TEMP/v2-review-draft/source-head.txt")" = "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-v2-production-review-draft
+          path: ${{ runner.temp }}/v2-review-draft/
+          if-no-files-found: error
