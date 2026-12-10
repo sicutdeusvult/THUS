@@ -75,4 +75,77 @@ theorem conflicting_quorums_impossible (xs : List Member)
   have hf := overlap_le_faulty xs honest
   omega
 
+
+/-! Typed synthetic vote-set projection, not a wire parser or authentication.
+Each committee index is visited once. The executable admission layer
+separately rejects invalid indices, duplicates and nonpositive weights. -/
+
+structure VoteContext where
+  epoch : Nat
+  roundId : Nat
+  weights : List Nat
+  deriving DecidableEq
+
+structure BoundVoteSet where
+  context : VoteContext
+  candidate : String
+  voters : List Nat
+
+def projectRows (left right faulty : List Nat) : List Nat → Nat → List Member
+  | [], _ => []
+  | w :: ws, i =>
+    ⟨w, left.contains i, right.contains i, faulty.contains i⟩ ::
+      projectRows left right faulty ws (i + 1)
+
+def boundRows (l r : BoundVoteSet) (faulty : List Nat) : Option (List Member) :=
+  if l.context = r.context then
+    if l.candidate = r.candidate then none
+    else some (projectRows l.voters r.voters faulty l.context.weights 0)
+  else none
+
+theorem projectRows_total (l r f ws : List Nat) (i : Nat) :
+    totalWeight (projectRows l r f ws i) = ws.sum := by
+  induction ws generalizing i with
+  | nil => rfl
+  | cons w ws ih => simp [projectRows, totalWeight, ih]
+
+theorem boundRows_reject_context (l r : BoundVoteSet) (f : List Nat)
+    (h : l.context ≠ r.context) : boundRows l r f = none := by
+  simp [boundRows, h]
+
+theorem boundRows_reject_candidate (l r : BoundVoteSet) (f : List Nat)
+    (h : l.candidate = r.candidate) : boundRows l r f = none := by
+  by_cases hc : l.context = r.context <;> simp [boundRows, hc, h]
+
+theorem boundRows_same_context (l r : BoundVoteSet) (f : List Nat)
+    (hc : l.context = r.context) (hd : l.candidate ≠ r.candidate) :
+    boundRows l r f =
+      some (projectRows l.voters r.voters f l.context.weights 0) := by
+  simp [boundRows, hc, hd]
+
+theorem boundRows_sound (l r : BoundVoteSet) (f : List Nat) (rows : List Member)
+    (h : boundRows l r f = some rows) :
+    l.context = r.context ∧ l.candidate ≠ r.candidate ∧
+      rows = projectRows l.voters r.voters f l.context.weights 0 := by
+  by_cases hc : l.context = r.context
+  · by_cases hd : l.candidate = r.candidate
+    · simp [boundRows, hc, hd] at h
+    · have he : projectRows l.voters r.voters f l.context.weights 0 = rows := by
+        simpa [boundRows, hc, hd] using h
+      exact ⟨hc, hd, he.symm⟩
+  · simp [boundRows, hc] at h
+
+theorem boundRows_total (l r : BoundVoteSet) (f : List Nat) (rows : List Member)
+    (h : boundRows l r f = some rows) :
+    totalWeight rows = l.context.weights.sum := by
+  rw [(boundRows_sound l r f rows h).2.2]
+  exact projectRows_total l.voters r.voters f l.context.weights 0
+
+/-- Closed example: repeated indices do not inflate support. -/
+theorem projectRows_duplicate_example :
+    leftWeight (projectRows [0, 0, 1, 1] [0, 2] [0] [2, 1, 1] 0) = 3 ∧
+    rightWeight (projectRows [0, 0, 1, 1] [0, 2] [0] [2, 1, 1] 0) = 3 ∧
+    overlapWeight (projectRows [0, 0, 1, 1] [0, 2] [0] [2, 1, 1] 0) = 2 := by
+  decide
+
 end ThusValidatorQuorum

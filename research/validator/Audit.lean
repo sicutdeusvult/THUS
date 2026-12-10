@@ -3,3 +3,10 @@ import ThusValidatorQuorum
 #print axioms ThusValidatorQuorum.overlap_le_faulty
 #print axioms ThusValidatorQuorum.strict_quorum_overlap
 #print axioms ThusValidatorQuorum.conflicting_quorums_impossible
+#print axioms ThusValidatorQuorum.projectRows_total
+#print axioms ThusValidatorQuorum.boundRows_reject_context
+#print axioms ThusValidatorQuorum.boundRows_reject_candidate
+#print axioms ThusValidatorQuorum.boundRows_same_context
+#print axioms ThusValidatorQuorum.boundRows_sound
+#print axioms ThusValidatorQuorum.boundRows_total
+#print axioms ThusValidatorQuorum.projectRows_duplicate_example

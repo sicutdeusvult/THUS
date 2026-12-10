@@ -1,4 +1,4 @@
-"""Fail closed unless exactly the four named targets have allowed axioms."""
+"""Fail closed unless exactly the named targets have allowed axioms."""
 import re
 import sys
 from pathlib import Path
@@ -6,7 +6,14 @@ from pathlib import Path
 allowed = {'propext', 'Classical.choice', 'Quot.sound'}
 targets = {'ThusValidatorQuorum.' + n for n in (
     'weight_overlap_bound', 'overlap_le_faulty',
-    'strict_quorum_overlap', 'conflicting_quorums_impossible')}
+    'strict_quorum_overlap', 'conflicting_quorums_impossible',
+    'projectRows_total',
+    'boundRows_reject_context',
+    'boundRows_reject_candidate',
+    'boundRows_same_context',
+    'boundRows_sound',
+    'boundRows_total',
+    'projectRows_duplicate_example')}
 found = {}
 for line in Path(sys.argv[1]).read_text().splitlines():
     if not line.strip():
@@ -17,5 +24,5 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     found[m[1]] = {a.strip() for a in (m[3] or '').split(',') if a.strip()}
 if set(found) != targets or not all(a <= allowed for a in found.values()):
     raise ValueError(found)
-print('Exact validator quorum audit targets and standard axiom allowlist passed: 4')
+print('Exact validator quorum audit targets and standard axiom allowlist passed: 11')
 
