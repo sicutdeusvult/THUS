@@ -173,7 +173,8 @@ theorem deposit_preserves {cap duration budget den : Nat} {s : Ledger}
     change p ∈ newEntry s amount :: s.book at hmem
     rcases List.mem_cons.mp hmem with he | he
     · subst p
-      simp [newEntry, earned, scaled]
+      change s.elapsed ≤ s.elapsed ∧ 0 ≤ earned den s.elapsed (newEntry s amount)
+      exact ⟨Nat.le_refl _, Nat.zero_le _⟩
     · exact hg p he
   · change s.principal + amount = amount + totalOf Entry.amount s.book
     omega
