@@ -107,6 +107,8 @@ jobs:
         run: bash research/solanalib/check-farm-budget.sh
       - name: Build and independently audit wallet claim and exit-delay lemmas
         run: bash research/solanalib/check-farm-wallet-policy.sh
+      - name: Build and independently audit V2 aggregate ledger correspondence
+        run: bash research/solanalib/check-farm-v2-ledger.sh
       - name: Build dependency-free pinned native Farm transition candidate
         shell: bash
         run: |
@@ -201,4 +203,9 @@ jobs:
             research/solanalib/farm-v2-native-tests.txt
             research/solanalib/farm-v2-differential.json
             research/solanalib/farm-v2-native-sources.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-v2-ledger-research
+          path: research/solanalib/farm-v2-ledger-audit.txt
           if-no-files-found: error
