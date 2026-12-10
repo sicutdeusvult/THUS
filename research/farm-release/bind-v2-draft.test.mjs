@@ -36,16 +36,19 @@ const input={schema:1,startUnixTimestamp:null};
 const bind=async(c=input,f=fixture(),files=readV2Baseline())=>bindV2SyntheticReviewFixture(c,f.asset,f.vacancy,pin,files);
 test('exact verified local baseline, identity substitutions, unset dates and unconditional build guard',async()=>{
   const files=readV2Baseline(),a=await bind(input,fixture(),files),b=await bind(input,fixture(),files);
-  assert.deepEqual(a,b);assert.equal(Object.keys(a.sources).length,6);
+  assert.deepEqual(a,b);assert.equal(Object.keys(a.sources).length,8);
   const invocation=a.sources['native-invocation.rs'];
   assert.ok(invocation.includes('const PROGRAM:Key='+rustKey(profile.proposedProgramId)+';'));
   assert.ok(invocation.includes('const MINT:Key='+rustKey(profile.mint)+';'));
   assert.match(invocation,/const START:i64=0;/);
   assert.ok(a.sources['sbf-root.rs'].includes('compile_error!("V2 production source review only; separate reviewed build required");'));
-  for(const name of ['native-policy.rs','native-lifecycle.rs','runtime-entry.rs','runtime-lifecycle.rs'])
+  for(const name of ['native-policy.rs','native-lifecycle.rs','runtime-entry.rs','runtime-lifecycle.rs','native-terminal.rs','runtime-terminal.rs'])
     assert.equal(a.sources[name],files['research/farm-v2/'+name].toString('utf8'));
   assert.deepEqual(a.manifest.terms,{startUnixTimestamp:null,endUnixTimestamp:null});
-  assert.equal(a.manifest.baselineLocalElf.bytes,122928);assert.equal(a.manifest.actualFinalizedClockChecked,false);
+  assert.equal(a.manifest.baselineLocalElf.bytes,134504);
+  assert.equal(a.manifest.treasuryRecovery.treasuryOwner,'SGvis4P8y1DnB4iSZy4mWjvxV7B5xz5REC2FqwZCZxD');
+  assert.equal(a.manifest.treasuryRecovery.treasuryTokenAccount,'Fw8B6zYswVJ61pWkjYZmSXw25MNXaSXuK3P5x9DFQphh');
+  assert.equal(a.manifest.recoveryDevelopmentApproved,true);assert.equal(a.manifest.actualFinalizedClockChecked,false);
   for(const k of ['programKeyRoleVerified','programKeyPossessionVerified','unspentRewardPolicyReviewed','productionCompilationAllowed',
     'productionExecutableVerified','independentReviewComplete','mainnetDeploymentApproved','fundingApproved','authorityChangeApproved','immutabilityApproved'])
     assert.equal(a.manifest[k],false);
@@ -62,7 +65,8 @@ test('explicit review dates bind exactly 31536000 seconds and retain the non-bui
 });
 test('tampered source or dependency bytes cannot be bound',async()=>{
   for(const name of ['research/farm-v2/native-policy.rs','research/farm-v2/native-invocation.rs',
-    'research/farm-v2/sbf-root.rs','research/farm-sbf/Cargo.lock','research/farm-sbf/source-review-approval.json']){
+    'research/farm-v2/sbf-root.rs','research/farm-v2/native-terminal.rs','research/farm-v2/runtime-terminal.rs',
+    'research/farm-release/treasury-recovery-config.json','research/farm-sbf/Cargo.lock','research/farm-sbf/source-review-approval.json']){
     const files=readV2Baseline();files[name]=Buffer.concat([files[name],Buffer.from('\n')]);
     await assert.rejects(bind(input,fixture(),files),/local source identity differs/);
   }

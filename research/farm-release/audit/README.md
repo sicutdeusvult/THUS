@@ -1,6 +1,27 @@
-# THUS Farm V2 — independent-review handoff
+# THUS Farm V2 — final feature set and release review target
 
-Status: evidence consistency checked; independent reviewers not assigned and production compilation, deployment and funding **not approved**.
+**Current target: terminal recovery included.** The pre-recovery package below is retained solely as historical evidence. It does not describe the final Farm. No further speculative features are in scope for the initial release. Independent reviewers must review the exact final production configuration and executable before separate deployment/funding approval.
+
+Verified local source head: [f3b85c6](https://github.com/sicutdeusvult/THUS/commit/f3b85c607ac9f9b9a0d210d13ee5bbaa51a441d1). All 11 applicable workflows passed (15 successful checks, 2 intentionally skipped PR-only public observation jobs). [Actual runtime run 48609209248](https://github.com/sicutdeusvult/THUS/actions/runs/48609209248): five suites, no failures or skips, including three supplemental terminal campaigns. Local ELF 134504 bytes, SHA-256 bd2a9a19753b33803a57bd9dbf36ca56a8c1882ef90cfb749afc9b15cb4512d8, identical across two clean replicas and canonical artifact, no normalization. Development assistant independently downloaded all five original build/runtime archives, matched ZIP checksums, checked 106 input manifest members and all application/dependency blob identities included in the source binder. Terminal edge reports match the same ELF: empty-existing-recipient and empty-missing-recipient recover 60000000000000 raw each, late user paid 109500000000 raw and recovered 59890500000000 raw; 9+9+15 rejection hash pairs match. This is unsigned local research evidence, not signed attestation or independent audit.
+
+Current evidence (download original ZIP bytes, do not repackage):
+| Run | Evidence | Artifact IDs |
+|---|---|---|
+| 48609209248 | build inputs, replicas, canonical binary, runtime | 16436050564, 16434168389, 16433994810, 16434744593, 16435811739 |
+| 48609209301 | budget, wallet policy, ledger, terminal recovery and native | 16435723340, 16435052465, 16434508141, 16434503130, 16435267247 |
+| 48584067225 | prior combined finalized identity/Clock | 16421184711 |
+
+Machine run 48609209301 passed ten recovery audit targets with permitted axioms, 14 native V2 tests and 2932 native/BigInt comparisons. Prior 32 budget/wallet/aggregate V2 targets remain required. Machine artifact metadata is referenced here; do not confuse it with independent reviewer replay. Independent reviewers should reproduce exact source and tests, including the conditional zero-principal-to-empty-book lemma and actual runtime correspondence assumptions.
+
+Approved economic and recipient policy unchanged: 60M THUS, 164M concurrent cap, 36.5% simple annual rate, 365 days, 300k–500k per wallet, seven-day delay, claims while waiting; no forfeiture or admin principal access. Terminal tag THUSCLS2, one exact PDA-signed recovery of credited unused rewards only after end and zero liabilities. Fixed treasury owner SGvis4P8y1DnB4iSZy4mWjvxV7B5xz5REC2FqwZCZxD; canonical production THUS ATA Fw8B6zYswVJ61pWkjYZmSXw25MNXaSXuK3P5x9DFQphh. No caller-selected payout, no donation or principal recovery. Review recipient authentication, persistent close, no reopening, liability and timing checks, rollback, and conditions for late exits and terminal liveness.
+
+The existing V2 binder now pins the exact final verified eight Rust sources, dependency inputs and selected treasury configuration; it verifies the already embedded treasury constant against the approved public address and preserves both terminal modules byte-for-byte. Existing source-draft workflow and existing six fixtures are updated, not a new feature or proof gate. Source-only output binds production program and mint, retains unconditional compilation guard and null dates. Next: choose actual campaign dates, confirm dedicated program key role, verify actual treasury account and refresh public identities before release, obtain independent code/theorem/security/dependency review and exact production-specific compilation/reproduction/runtime evidence. Separate explicit deployment and funding approval remain required. No live operations performed or authorized.
+
+---
+
+## Historical pre-recovery record (superseded release target)
+
+Historical status: evidence consistency checked; independent reviewers not assigned. The following original verifier and artifacts apply only to the pre-recovery source.
 
 ## Review target and exact evidence
 

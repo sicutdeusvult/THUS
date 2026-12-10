@@ -7,6 +7,7 @@ import {PublicKey} from '@solana/web3.js';
 import {verifyAssetObservation,configIdentity,AssetError} from './observe-thus.mjs';
 import {verifyVacancy,v2Targets} from './v2-vacancy.mjs';
 import {budgetPolicy} from './budget-policy.mjs';
+import {verifyTreasuryConfig} from './fixed-recovery-recipient.mjs';
 import {GENESIS} from '../../server/chain/rpc.mjs';
 const readJSON=name=>JSON.parse(readFileSync(new URL(name,import.meta.url)));
 const PIN=readJSON('./v2-production-baseline.json');
@@ -21,9 +22,10 @@ const uint=n=>Number.isSafeInteger(n)&&n>=0;
 const rustKey=s=>'['+Array.from(new PublicKey(s).toBytes()).join(',')+']';
 const paths=['research/farm-v2/native-policy.rs','research/farm-v2/native-invocation.rs','research/farm-v2/native-lifecycle.rs',
   'research/farm-v2/runtime-entry.rs','research/farm-v2/runtime-lifecycle.rs','research/farm-v2/sbf-root.rs',
+  'research/farm-v2/native-terminal.rs','research/farm-v2/runtime-terminal.rs',
   'research/farm-sbf/Cargo.toml','research/farm-sbf/Cargo.lock','research/farm-sbf/source-review-approval.json',
-  'research/farm-sbf/preflight/toolchain-pin.json'];
-const applications=paths.slice(0,6);
+  'research/farm-sbf/preflight/toolchain-pin.json','research/farm-release/treasury-recovery-config.json'];
+const applications=paths.filter(path=>path.startsWith('research/farm-v2/'));
 const p=budgetPolicy(PROFILE);
 need(PROFILE.schema===1&&PROFILE.mint===HISTORICAL.mint.address&&PROFILE.decimals===6&&
   PROFILE.proposedProgramId==='F5F3aNGpEj6W4cRWVvjvPdqDokZVtki4thdGe8RdAfwi'&&
@@ -102,6 +104,7 @@ function reviewTerms(input,observedAt){
 function renderSources(input,evidence,files){
   const hashes=verifyFiles(files);
   const terms=reviewTerms(input,evidence.observationWindow.lastObservedAt);
+  const treasury=verifyTreasuryConfig(JSON.parse(files['research/farm-release/treasury-recovery-config.json'].toString('utf8')));
   const sources=Object.fromEntries(applications.map(path=>[path.split('/').at(-1),files[path].toString('utf8')]));
   // All other code, including exact caps, delay, fixed funding,
   // accounting, CPI, and account formats, remains byte-identical.
@@ -114,6 +117,11 @@ function renderSources(input,evidence,files){
     'const START:i64='+(terms.startUnixTimestamp??0)+'; // review timestamp; zero means unset');
   need(inv.includes('const DECIMALS:u8=6;'),'mint decimals baseline differs');
   sources['native-invocation.rs']=inv;
+  // The terminal owner is already compiled into the verified local source.
+  // Refuse drift; do not generate or substitute a new authority.
+  const terminal=sources['native-terminal.rs'];
+  const owners=[...terminal.matchAll(/const TREASURY:Key=\[([0-9,\s]+)\];/g)];
+  need(owners.length===1&&owners[0][1].replace(/\s/g,'')===rustKey(treasury.treasuryOwner).slice(1,-1),'embedded terminal treasury differs');
   const core=sources['native-policy.rs'];
   for(const literal of ['const BUDGET:u64=60_000_000_000_000;','const CAP:u64=164_000_000_000_000;',
     'const MIN:u64=300_000_000_000;','const WALLET_MAX:u64=500_000_000_000;',
@@ -130,7 +138,8 @@ function renderSources(input,evidence,files){
     observationWindow:evidence.observationWindow,assetRawSha256:evidence.assetRawSha256,vacancyRawSha256:evidence.vacancyRawSha256,
     rawObservationAuthentication:'unsigned separate historical RPC observations; no current vacancy guarantee',
     actualFinalizedClockChecked:false,programKeyRoleVerified:false,programKeyPossessionVerified:false,
-    unspentRewardPolicy:'no sweep in current source; explicit independent review and user decision outstanding',
+    treasuryRecovery:treasury,recoveryDevelopmentApproved:true,
+    unspentRewardPolicy:'fixed credited unused rewards only after campaign end and zero user liabilities; terminal one-time recovery; independent review pending',
     unspentRewardPolicyReviewed:false,productionCompilationAllowed:false,productionExecutableVerified:false,
     independentReviewComplete:false,mainnetDeploymentApproved:false,fundingApproved:false,authorityChangeApproved:false,immutabilityApproved:false,
     sources:Object.fromEntries(Object.entries(sources).map(([name,value])=>[name,sha(Buffer.from(value))]))}};

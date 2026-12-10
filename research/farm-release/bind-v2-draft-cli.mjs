@@ -14,5 +14,5 @@ try{
   for(const [name,source] of Object.entries(draft.sources))writeFileSync(join(dest,name),source,{flag:'wx'});
   writeFileSync(join(dest,'source-binding.json'),JSON.stringify({...draft.manifest,rawInputFileSha256:{
     terms:terms.sha256,asset:asset.sha256,vacancy:vacancy.sha256}},null,2)+'\n',{flag:'wx'});
-  console.log('V2 production identity-bound source review draft; six files; compilation and deployment not approved.');
+  console.log('V2 production identity-bound source review draft; eight files including terminal recovery; compilation and deployment not approved.');
 }catch(e){console.error(e instanceof AssetError?e.message:'V2 review draft could not be generated');process.exitCode=1;}

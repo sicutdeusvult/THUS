@@ -6,6 +6,8 @@ on:
       - 'research/farm-release/bind-v2-draft*.mjs'
       - 'research/farm-release/v2-production-baseline.json'
       - 'research/farm-release/v2-review-terms.json'
+      - 'research/farm-release/treasury-recovery-config.json'
+      - 'research/farm-release/fixed-recovery-recipient.mjs'
       - '.github/workflows/farm-v2-source-draft.yml'
 permissions:
   contents: read
