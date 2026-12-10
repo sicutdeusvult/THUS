@@ -1,6 +1,9 @@
 //! Dependency-free native transition candidate, not an sBPF program.
 //! Callers must authenticate accounts, PDA, signer, clock and CPI externally.
 type R<T> = Result<T, ()>;
+#[cfg(test)]
+#[path = "native-invocation.rs"]
+mod native_invocation;
 #[derive(Clone, Debug)]
 struct Farm {
     id:u64, start:u64, end:u64, num:u64, den:u64, slot:u64,

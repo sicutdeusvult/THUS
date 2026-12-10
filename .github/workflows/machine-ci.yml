@@ -102,7 +102,8 @@ jobs:
           rustup toolchain install 1.85.1 --profile minimal --no-self-update
           rustup run 1.85.1 rustc --version | tee research/solanalib/farm-rust-version.txt
           rustup run 1.85.1 rustc --edition=2021 --test research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-test"
-          "$RUNNER_TEMP/farm-native-test"
+          "$RUNNER_TEMP/farm-native-test" | tee research/solanalib/farm-native-tests.txt
+          sha256sum research/farm-program/native-plan.rs research/farm-program/native-invocation.rs > research/solanalib/farm-native-sources.sha256
           rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes -C opt-level=2 research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-plan"
           echo "THUS_FARM_RUST=$RUNNER_TEMP/farm-native-plan" >> "$GITHUB_ENV"
       - name: Compare Farm byte-state and transfer plans with audited native ledger corpus
@@ -159,5 +160,7 @@ jobs:
             research/solanalib/farm-ledger-differential.json
             research/solanalib/farm-account-differential.json
             research/solanalib/farm-rust-version.txt
+            research/solanalib/farm-native-tests.txt
+            research/solanalib/farm-native-sources.sha256
             research/solanalib/lake-manifest.json
           if-no-files-found: error
