@@ -6,7 +6,10 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import bs58 from 'bs58';
 import {Keypair,PublicKey,Transaction,TransactionInstruction,ComputeBudgetProgram,SystemProgram} from '@solana/web3.js';
-import {TOKEN_PROGRAM_ID,createTransferCheckedInstruction} from '@solana/spl-token';
+import {TOKEN_PROGRAM_ID,ASSOCIATED_TOKEN_PROGRAM_ID,AuthorityType,
+  createTransferCheckedInstruction,createCloseAccountInstruction,
+  createAssociatedTokenAccountInstruction,createApproveInstruction,
+  createRevokeInstruction,createSetAuthorityInstruction} from '@solana/spl-token';
 import {startBank,svmMissing} from '../../tests/helpers/bank.mjs';
 import {depositor,keys,mintData,tokenData} from '../farm-spl/fixtures.mjs';
 import {initial,plan,encodeFarm,encodePosition} from '../farm-program/account-state.mjs';
@@ -65,6 +68,8 @@ async function fixture(artifact){
   assert.ok(receipt&&receipt.units>0,'nonvacuous bootstrap');
   let f=initial(initialTerms),sol=originalSol-rent(88)-2n*rent(165);
   const positions=new Map(),balances={principal:0n,rewards:0n,user:1000n};
+  let userRent=10000000n;
+  let inactiveUserAuthorities=Buffer.alloc(64);
   const snapshot=()=>protectedAddresses.map(address=>({address,account:bank.acct(address)}));
   const stateHash=()=>sha(Buffer.from(serialized(snapshot())));
   const checkAccount=(address,owner,lamports,data)=>{
@@ -80,7 +85,12 @@ async function fixture(artifact){
     checkAccount(keys.mint,token,10000000n,mintData(1000n));
     for(const [role,address] of Object.entries(roles)){
       const owner=role==='user'?keys.depositor:keys.authority;
-      checkAccount(address,token,role==='user'?10000000n:rent(165),tokenData(owner,balances[role]));
+      const data=tokenData(owner,balances[role]);
+      if(role==='user'){
+        inactiveUserAuthorities.subarray(0,32).copy(data,76);
+        inactiveUserAuthorities.subarray(32).copy(data,133);
+      }
+      checkAccount(address,token,role==='user'?userRent:rent(165),data);
     }
     for(const id of [0n,1n]){
       if(positions.has(id))checkAccount(position(id),keys.program,rent(81),encodePosition(positions.get(id)));
@@ -154,8 +164,57 @@ async function fixture(artifact){
     set(address,prior.owner,result,funded);
     return ()=>set(address,prior.owner,bytes,BigInt(prior.lamports));
   };
+  // Real user-account recovery instructions, never synthetic state
+  // writes. The fee payer is distinct from the position owner and
+  // receives any ATA close refund; exclude only that payer from the
+  // protected state. All other accounts must remain byte-identical.
+  const externalAta=async(ix,signActor=true)=>{
+    assert.ok([token,ASSOCIATED_TOKEN_PROGRAM_ID.toBase58()].includes(ix.programId.toBase58()));
+    const other=()=>snapshot().filter(x=>x.address!==keys.userToken);
+    const before=other(),pre=stateHash();
+    const sig=await bank.send(tx(ix),signActor?[fee,depositor]:[fee]);
+    const r=bank.history.get(sig);assert.ok(r&&r.units>0);
+    assert.ok(r.logs.some(x=>x===`Program ${ix.programId.toBase58()} success`));
+    assert.deepEqual(other(),before,'ATA recovery modified protected non-ATA account');
+    return {program:ix.programId.toBase58(),instructionHex:Buffer.from(ix.data).toString('hex'),
+      computeUnits:r.units,preStateSha256:pre,postStateSha256:stateHash()};
+  };
+  const requireCleanAta=()=>{
+    const a=bank.acct(keys.userToken);assert.ok(a,'canonical ATA missing');
+    assert.equal(a.owner,token);assert.equal(a.executable,false);assert.equal(a.space,165);
+    const lamports=BigInt(a.lamports);assert.ok(lamports>=rent(165),'restored ATA is not rent exempt');
+    const actual=raw(bank,keys.userToken),expected=tokenData(keys.depositor,balances.user);
+    // Some legacy SPL implementations retain inactive COption payloads.
+    // Only the two inactive key payloads may be inherited; the None
+    // tags, zero delegation, owner, mint, state and amount stay exact.
+    actual.subarray(76,108).copy(expected,76);
+    actual.subarray(133,165).copy(expected,133);
+    assert.deepEqual(actual,expected);
+    inactiveUserAuthorities=Buffer.concat([actual.subarray(76,108),actual.subarray(133,165)]);
+    userRent=lamports;check();
+    return String(lamports);
+  };
+  const rejectCompute=(x,units)=>{
+    const prior=snapshot(),pre=stateHash();
+    const t=new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({units}),instruction(x));
+    t.feePayer=fee.publicKey;t.recentBlockhash=bank.svm.latestBlockhash();t.sign(fee,depositor);
+    const response=bank.rpc({jsonrpc:'2.0',id:1,method:'sendTransaction',
+      params:[t.serialize().toString('base64'),{encoding:'base64',skipPreflight:true}]});
+    assert.equal(response.error?.code,-32002);
+    const logs=response.error.data.logs;
+    assert.ok(Array.isArray(logs));
+    assert.equal(logs.filter(l=>l===`Program ${keys.program} invoke [1]`).length,1);
+    const failures=logs.filter(l=>l.startsWith(`Program ${keys.program} failed:`));
+    assert.equal(failures.length,1);
+    assert.match(failures[0],/compute|computational|CUs|budget/i,'must actually exhaust compute in Farm');
+    assert.deepEqual(snapshot(),prior,'compute failure must roll back protected state');
+    assert.equal(stateHash(),pre);check();
+    return {units,failure:failures[0],preStateSha256:pre,postStateSha256:stateHash(),
+      successfulTokenInvocations:logs.filter(l=>l===`Program ${token} success`).length};
+  };
   check();
-  return {bank,step,reject,predict,check,corrupt,farm:()=>f,balances:()=>({...balances})};
+  return {bank,fee,step,reject,predict,check,corrupt,externalAta,requireCleanAta,rejectCompute,
+    farm:()=>f,balances:()=>({...balances})};
 }
 
 const positive=[
@@ -270,4 +329,122 @@ test('actual SBF differential: fixed-term reward rounding and adversarial admiss
     allProtectedRejectionsUnchanged:true,allRejectionsBeforeCpi:true,cases:reports};
   writeFileSync(reportPath,JSON.stringify(JSON.parse(serialized(result)),null,2)+'\n');
   console.log('Farm actual SBF differential matrix:',result.economicCases,'economic cases,',result.rejectionCases,'rejection cases,',result.acceptedEconomicTransitions,'accepted economic transitions.');
+});
+
+
+/** Recovery is real local SPL/ATA execution, not genesis injection.
+ * These witnesses are conditional progress, not a proof of all exit
+ * circumstances. No change to Farm source or account admission. */
+test('actual SBF withdrawal liveness: restore canonical ATA and retry failed exits',{timeout:240000},async()=>{
+  const artifact=process.env.THUS_FARM_SBF_FILE,digest=process.env.THUS_FARM_SBF_SHA256;
+  const reportPath=process.env.THUS_FARM_RUNTIME_LIVENESS_REPORT;
+  assert.ok(artifact&&reportPath&&/^[0-9a-f]{64}$/.test(digest||''));
+  const elf=readFileSync(artifact);
+  assert.equal(elf.subarray(0,4).toString('hex'),'7f454c46');
+  assert.equal(sha(elf),digest);assert.equal(svmMissing(),'','pinned local LiteSVM required');
+  const reports=[],exit={kind:'exit',id:0n};
+  const finish=async(c,amount,slot,earned,cap)=>{
+    at(c.bank,slot);
+    const e=await c.step(exit);
+    assert.deepEqual(e.expectedTransfers,[{from:'principal',to:'user',amount},
+      ...(earned>0n?[{from:'rewards',to:'user',amount:earned}]:[])]);
+    assert.equal(c.farm().principal,0n);assert.equal(c.farm().reserved,0n);
+    assert.equal(c.farm().free,cap-earned+(amount===700n?20n:60n));
+    assert.equal(c.balances().principal,0n);
+    assert.equal(c.balances().user,1000n-(amount===700n?300n:100n)+earned);
+    return e;
+  };
+  const setup=async(amount,budget)=>{
+    const c=await fixture(artifact);
+    at(c.bank,20);
+    const funding=await c.step(fund(budget));
+    const opened=await c.step({...deposit,amount});
+    assert.equal(c.farm().principal,amount);
+    assert.equal(c.farm().reserved,amount*40n/100n);
+    return {c,funding,opened};
+  };
+  {
+    const {c,funding,opened}=await setup(700n,300n);
+    assert.equal(c.balances().user,0n,'ATA must really be empty before closing');
+    at(c.bank,21);
+    const close=await c.externalAta(createCloseAccountInstruction(pk(keys.userToken),c.fee.publicKey,depositor.publicKey,[],TOKEN_PROGRAM_ID));
+    const missing=c.bank.acct(keys.userToken);
+    // A runtime may expose a closed account as an absent account or a
+    // zero-lamport empty system account; neither is an initialized ATA.
+    assert.ok(missing===null||(missing.lamports===0&&missing.owner===system&&missing.space===0),
+      'actual SPL close did not remove the ATA');
+    at(c.bank,22);
+    assert.doesNotThrow(()=>c.predict(exit),'model withdrawal is eligible');
+    const blocked=c.reject(instruction(exit));
+    assert.equal(c.farm().principal,700n);assert.equal(c.farm().reserved,280n);
+    at(c.bank,23);
+    const restored=await c.externalAta(createAssociatedTokenAccountInstruction(c.fee.publicKey,pk(keys.userToken),
+      depositor.publicKey,pk(keys.mint),TOKEN_PROGRAM_ID,ASSOCIATED_TOKEN_PROGRAM_ID),false);
+    const rent=c.requireCleanAta();
+    const paid=await finish(c,700n,60,280n,280n);
+    reports.push({name:'closed-ata-recreated',funding,opened,blocked,repairs:[close,restored],restoredRentLamports:rent,paid,
+      principalRaw:'700',earnedRaw:'280'});
+    console.log('Farm liveness: actual ATA close/recreation and mature withdrawal passed');
+  }
+  {
+    const {c,funding,opened}=await setup(100n,100n);
+    at(c.bank,21);
+    const approve=await c.externalAta(createApproveInstruction(pk(keys.userToken),c.fee.publicKey,depositor.publicKey,1n,[],TOKEN_PROGRAM_ID));
+    const delegated=raw(c.bank,keys.userToken);
+    assert.equal(delegated.readUInt32LE(72),1);
+    assert.deepEqual(delegated.subarray(76,108),c.fee.publicKey.toBuffer());
+    assert.equal(delegated.readBigUInt64LE(121),1n);
+    at(c.bank,22);
+    assert.doesNotThrow(()=>c.predict(exit));
+    const blocked=c.reject(instruction(exit));
+    at(c.bank,23);
+    const revoke=await c.externalAta(createRevokeInstruction(pk(keys.userToken),depositor.publicKey,[],TOKEN_PROGRAM_ID));
+    // Legacy SPL COption may retain inactive key payload bytes after
+    // Revoke. Farm only admits None tag and zero delegated amount and
+    // preserves all other token bytes through CPI. Verify exact observed
+    // post-repair layout separately below rather than assume zero payload.
+    const restoredRentLamports=c.requireCleanAta();
+    const paid=await finish(c,100n,25,5n,40n);
+    reports.push({name:'delegate-revoked',funding,opened,blocked,repairs:[approve,revoke],restoredRentLamports,paid,
+      principalRaw:'100',earnedRaw:'5'});
+    console.log('Farm liveness: actual SPL approve/revoke and early withdrawal passed');
+  }
+  {
+    const {c,funding,opened}=await setup(100n,100n);
+    at(c.bank,21);
+    const change=await c.externalAta(createSetAuthorityInstruction(pk(keys.userToken),depositor.publicKey,
+      AuthorityType.CloseAccount,c.fee.publicKey,[],TOKEN_PROGRAM_ID));
+    const configured=raw(c.bank,keys.userToken);
+    assert.equal(configured.readUInt32LE(129),1);
+    assert.deepEqual(configured.subarray(133,165),c.fee.publicKey.toBuffer());
+    at(c.bank,22);
+    assert.doesNotThrow(()=>c.predict(exit));
+    const blocked=c.reject(instruction(exit));
+    at(c.bank,23);
+    const reset=await c.externalAta(createSetAuthorityInstruction(pk(keys.userToken),c.fee.publicKey,
+      AuthorityType.CloseAccount,null,[],TOKEN_PROGRAM_ID),false);
+    const restoredRentLamports=c.requireCleanAta();
+    const paid=await finish(c,100n,63,40n,40n);
+    reports.push({name:'close-authority-removed',funding,opened,blocked,repairs:[change,reset],restoredRentLamports,paid,
+      principalRaw:'100',earnedRaw:'40'});
+    console.log('Farm liveness: actual close-authority removal and late withdrawal passed');
+  }
+  {
+    const {c,funding,opened}=await setup(100n,100n);
+    at(c.bank,60);
+    assert.doesNotThrow(()=>c.predict(exit));
+    const blocked=c.rejectCompute(exit,10000);
+    // Different blockhash avoids replaying the rejected transaction.
+    const paid=await finish(c,100n,61,40n,40n);
+    assert.ok(paid.computeUnits>blocked.units);
+    reports.push({name:'compute-budget-retry',funding,opened,blocked,repairs:[],paid,principalRaw:'100',earnedRaw:'40'});
+    console.log('Farm liveness: actual low-compute failure rollback and successful retry passed');
+  }
+  assert.equal(new Set(reports.map(x=>x.name)).size,4);
+  for(const r of reports)assert.equal(r.blocked.preStateSha256,r.blocked.postStateSha256);
+  const result={schema:1,scope:'unsigned bounded withdrawal recovery witnesses in pinned local LiteSVM; no universal progress claim',
+    elfSha256:digest,elfBytes:elf.length,suiteSha256:sha(readFileSync(new URL(import.meta.url))),
+    cases:reports,successfulRecoveries:4,allRejectedStatesUnchanged:true};
+  writeFileSync(reportPath,JSON.stringify(JSON.parse(serialized(result)),null,2)+'\n');
+  console.log('Farm actual SBF withdrawal recovery matrix:',result.successfulRecoveries,'cases.');
 });
