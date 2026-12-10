@@ -21,8 +21,8 @@ private def fullVmRecord (dir : System.FilePath) (label : String)
   IO.FS.writeBinFile (dir / (stem ++ "-stack.bin")) s.mem.stack
   IO.FS.writeBinFile (dir / (stem ++ "-heap.bin")) s.mem.heap
   let mut inputs : Array String := #[]
-  for i in [:s.mem.input.size] do
-    let r := s.mem.input[i]!
+  for r in s.mem.input do
+    let i := inputs.size
     IO.FS.writeBinFile (dir / (stem ++ "-input-" ++ toString i ++ ".bin")) r.data
     inputs := inputs.push ("{\"vaddrOffset\":" ++ toString r.vaddrOffset ++
       ",\"addressSpaceReserved\":" ++ toString r.addressSpaceReserved ++
