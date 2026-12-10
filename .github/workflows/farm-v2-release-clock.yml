@@ -1,0 +1,82 @@
+name: THUS Farm V2 finalized Clock and combined identity preflight
+on:
+  push:
+    branches: [research/farm-program]
+    paths:
+      - 'research/farm-release/v2-release-clock*.mjs'
+      - 'research/farm-release/v2-review-terms.json'
+      - 'research/farm-release/confirmed-campaign.json'
+      - 'research/farm-release/thus-observed-asset.json'
+      - 'research/farm-release/v2-production-baseline.json'
+      - 'research/farm-release/bind-v2-draft.mjs'
+      - 'research/farm-release/observe-thus.mjs'
+      - 'research/farm-release/v2-vacancy.mjs'
+      - 'server/chain/guard.mjs'
+      - 'server/chain/builds.mjs'
+      - 'server/chain/rpc.mjs'
+      - '.github/workflows/farm-v2-release-clock.yml'
+  pull_request:
+    paths:
+      - 'research/farm-release/v2-release-clock*.mjs'
+      - 'research/farm-release/v2-review-terms.json'
+      - 'research/farm-release/confirmed-campaign.json'
+      - 'research/farm-release/thus-observed-asset.json'
+      - 'research/farm-release/v2-production-baseline.json'
+      - 'research/farm-release/bind-v2-draft.mjs'
+      - 'research/farm-release/observe-thus.mjs'
+      - 'research/farm-release/v2-vacancy.mjs'
+      - 'server/chain/guard.mjs'
+      - 'server/chain/builds.mjs'
+      - 'server/chain/rpc.mjs'
+      - '.github/workflows/farm-v2-release-clock.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Offline combined identity and Clock fixtures
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/release-clock-home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/release-clock-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/v2-release-clock.test.mjs' bash "$outer_net"
+  observe:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/research/farm-program'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Observe confirmed V2 identity and Clock in one finalized batch
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/release-clock-home" "$RUNNER_TEMP/release-clock-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/release-clock-evidence/source-head.txt"
+          test "$(cat "$RUNNER_TEMP/release-clock-evidence/source-head.txt")" = "$GITHUB_SHA"
+          env -i HOME="$RUNNER_TEMP/release-clock-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            node research/farm-release/v2-release-clock-cli.mjs "$RUNNER_TEMP/release-clock-evidence/observation"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-farm-v2-release-clock-observation
+          path: ${{ runner.temp }}/release-clock-evidence/
+          if-no-files-found: error
