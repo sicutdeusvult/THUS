@@ -143,11 +143,15 @@ async function fixture(artifact){
   };
   // Mutate only synthetic prestate. Restore exactly after the test; no
   // claim that these malformed states are reachable through valid Farm CPI.
-  const corrupt=(address,change)=>{
+  const corrupt=(address,change,rentTopUp=false)=>{
     const prior=bank.acct(address);assert.ok(prior);
     const bytes=raw(bank,address),result=change(Buffer.from(bytes))??bytes;
     // The mutator receives a distinct buffer and must return its bytes.
-    set(address,prior.owner,result,BigInt(prior.lamports));
+    // For oversized snapshots, deliberately supply enough synthetic
+    // lamports so a rent check cannot mask the shape rejection.
+    const lamports=BigInt(prior.lamports);
+    const funded=rentTopUp&&rent(result.length)>lamports?rent(result.length):lamports;
+    set(address,prior.owner,result,funded);
     return ()=>set(address,prior.owner,bytes,BigInt(prior.lamports));
   };
   check();
@@ -171,6 +175,7 @@ const positive=[
 const deposit={kind:'deposit',id:0n,amount:10n};
 const fund=amount=>({kind:'fund',amount});
 const mutate=(offset,value)=>b=>{b[offset]=value;return b;};
+const oversized=b=>{assert.ok(b.length<65536);const x=Buffer.alloc(65536);b.copy(x);return x;};
 const setKey=(offset,key)=>b=>{pk(key).toBuffer().copy(b,offset);return b;};
 const replaceMeta=(i,address,writable=false,signer=false)=>ix=>{ix.keys[i]=meta(address,writable,signer);return ix;};
 // The local state is otherwise valid and each case independently bootstraps
@@ -198,7 +203,15 @@ const negative=[
   {name:'unsupported-vault-extension',account:keys.rewards,change:b=>Buffer.concat([b,Buffer.from([1])])},
   {name:'reward-vault-deficit',account:keys.rewards,change:b=>{b.writeBigUInt64LE(49n,64);return b;}},
   {name:'user-delegate-present',account:keys.userToken,change:mutate(72,1)},
-  {name:'deposit-at-end-slot',slot:60,modelReject:true}
+  {name:'deposit-at-end-slot',slot:60,modelReject:true},
+  // Ordinary fund uses the 8-account path (no creation). All oversized
+  // inputs are separately rent-funded, valid-key synthetic prestates.
+  ...[['actor',keys.depositor],['farm',keys.farm],['authority',keys.authority],
+      ['mint',keys.mint],['principal',keys.principal],['reward',keys.rewards],
+      ['user',keys.userToken]].map(([role,account])=>({
+        name:'oversized-'+role+'-fund',account,change:oversized,action:fund(1n),rentTopUp:true})),
+  {name:'oversized-position-exit',account:position(0n),change:oversized,rentTopUp:true,
+    seedDeposit:true,action:{kind:'exit',id:0n}}
 ];
 
 test('actual SBF differential: fixed-term reward rounding and adversarial admission matrix',{timeout:240000},async()=>{
@@ -208,7 +221,7 @@ test('actual SBF differential: fixed-term reward rounding and adversarial admiss
   const elf=readFileSync(artifact);assert.equal(elf.subarray(0,4).toString('hex'),'7f454c46');
   assert.equal(sha(elf),digest);assert.equal(svmMissing(),'','pinned local LiteSVM required');
   const reports=[];
-  assert.equal(positive.length,12);assert.equal(negative.length,22);
+  assert.equal(positive.length,12);assert.equal(negative.length,30);
   for(const [name,amount,opened,exited] of positive){
     const c=await fixture(artifact),trace=[];
     // Independent integer oracle for this fixed 1/100 schedule; do not
@@ -233,25 +246,26 @@ test('actual SBF differential: fixed-term reward rounding and adversarial admiss
   for(const n of negative){
     const c=await fixture(artifact);
     at(c.bank,20);await c.step(fund(50n));
-    at(c.bank,n.slot??21);
+    if(n.seedDeposit){at(c.bank,21);await c.step(deposit);}
+    at(c.bank,n.slot??(n.seedDeposit?22:21));
     const action=n.action??deposit;
     if(n.modelReject)assert.throws(()=>c.predict(action,n.signed??true),'model must reject '+n.name);
     else assert.doesNotThrow(()=>c.predict(action),'account-only case must be economically valid '+n.name);
-    const restore=n.account?c.corrupt(n.account,n.change):()=>{};
+    const restore=n.account?c.corrupt(n.account,n.change,n.rentTopUp===true):()=>{};
     const ix=instruction(action);
     if(n.modify)n.modify(ix);
     const evidence=c.reject(ix,n.signed??true);
     restore();c.check();
     reports.push({name:n.name,kind:'rejection',action,modelRejected:Boolean(n.modelReject),
-      syntheticMalformedPrestate:Boolean(n.account),...evidence});
+      syntheticMalformedPrestate:Boolean(n.account),oversizedRentFunded:n.rentTopUp===true,...evidence});
     console.log('SBF differential rejected:',n.name);
   }
-  const names=new Set(reports.map(r=>r.name));assert.equal(names.size,34);
+  const names=new Set(reports.map(r=>r.name));assert.equal(names.size,42);
   assert.equal(reports.filter(r=>r.kind==='economic').length,12);
-  assert.equal(reports.filter(r=>r.kind==='rejection').length,22);
+  assert.equal(reports.filter(r=>r.kind==='rejection').length,30);
   const result={schema:1,scope:'unsigned bounded local SBF runtime matrix; not universal refinement or mainnet execution',
     elfSha256:digest,elfBytes:elf.length,plannerSha256:sha(readFileSync(new URL('../farm-program/account-state.mjs',import.meta.url))),
-    suiteSha256:sha(readFileSync(new URL(import.meta.url))),economicCases:12,rejectionCases:22,
+    suiteSha256:sha(readFileSync(new URL(import.meta.url))),economicCases:12,rejectionCases:30,
     acceptedEconomicTransitions:reports.filter(r=>r.kind==='economic').reduce((n,r)=>n+r.trace.length,0),
     allProtectedRejectionsUnchanged:true,allRejectionsBeforeCpi:true,cases:reports};
   writeFileSync(reportPath,JSON.stringify(JSON.parse(serialized(result)),null,2)+'\n');

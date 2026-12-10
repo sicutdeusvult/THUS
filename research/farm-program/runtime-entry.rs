@@ -19,7 +19,7 @@ use {
     solana_program_error::{ProgramError,ProgramResult},
     solana_pubkey::Pubkey, solana_rent::Rent,
     solana_define_syscall::definitions::{
-        sol_curve_validate_point,sol_get_clock_sysvar,sol_get_rent_sysvar,
+        sol_curve_validate_point,sol_get_clock_sysvar,sol_get_rent_sysvar,sol_sha256,
     },
 };
 #[cfg(all(feature = "modular-runtime", not(target_os = "solana")))]
@@ -69,6 +69,9 @@ fn derive(seeds:&[&[u8]],program:&Pubkey)->Result<(Pubkey,u8),ProgramError>{
 }
 struct Snapshot {
     key:Key,owner:Key,lamports:u64,signer:bool,writable:bool,executable:bool,data:Vec<u8>,
+    // Only the canonical read-only token executable is represented by
+    // length + SHA-256. All other role bytes remain exact snapshots.
+    executable_identity:Option<(usize,Key)>,
 }
 impl Snapshot {
     fn view(&self)->Account<'_>{
@@ -76,10 +79,47 @@ impl Snapshot {
             signer:self.signer,writable:self.writable,executable:self.executable,data:&self.data}
     }
 }
-fn capture(a:&[AccountInfo<'_>])->Result<Vec<Snapshot>,ProgramError>{
-    a.iter().map(|x|Ok(Snapshot{key:x.key.to_bytes(),owner:x.owner.to_bytes(),
-        lamports:**x.try_borrow_lamports()?,signer:x.is_signer,writable:x.is_writable,
-        executable:x.executable,data:x.try_borrow_data()?.to_vec()})).collect()
+#[cfg(not(feature = "modular-runtime"))]
+fn hash_executable(data:&[u8])->Result<Key,ProgramError>{
+    Ok(solana_program::hash::hash(data).to_bytes())
+}
+#[cfg(feature = "modular-runtime")]
+fn hash_executable(data:&[u8])->Result<Key,ProgramError>{
+    // Same one-slice ABI as pinned solana-sha256-hasher 2.3.0.
+    // Hash directly from the borrowed input, not a heap copy.
+    let values=[data];let mut digest=[0;32];
+    let status=unsafe{sol_sha256(values.as_ptr().cast(),1,digest.as_mut_ptr())};
+    if status==0{Ok(digest)}else{Err(ProgramError::from(status))}
+}
+fn capture(a:&[AccountInfo<'_>],layout:SnapshotLayout)->Result<Vec<Snapshot>,ProgramError>{
+    // Validate the entire shape before allocating any snapshot or copying
+    // any bytes. Program account identity/privileges are also checked
+    // before hashing, so a substituted executable cannot force hashing.
+    for (i,x) in a.iter().enumerate(){
+        let code=snapshot_policy(layout,a.len(),i,x.data_len(),x.executable).map_err(invalid)?;
+        if code{check(x.key.to_bytes()==TOKEN && !x.is_signer && !x.is_writable)?;}
+    }
+    a.iter().enumerate().map(|(i,x)|{
+        let d=x.try_borrow_data()?;
+        let code=snapshot_policy(layout,a.len(),i,d.len(),x.executable).map_err(invalid)?;
+        let (data,executable_identity)=if code{
+            (Vec::new(),Some((d.len(),hash_executable(&d)?)))
+        }else{(d.to_vec(),None)};
+        Ok(Snapshot{key:x.key.to_bytes(),owner:x.owner.to_bytes(),
+            lamports:**x.try_borrow_lamports()?,signer:x.is_signer,writable:x.is_writable,
+            executable:x.executable,data,executable_identity})
+    }).collect()
+}
+fn matches_snapshot(x:&AccountInfo<'_>,p:&Snapshot)->ProgramResult{
+    check(x.key.to_bytes()==p.key && x.owner.to_bytes()==p.owner &&
+        x.lamports()==p.lamports && x.is_signer==p.signer &&
+        x.is_writable==p.writable && x.executable==p.executable)?;
+    let d=x.try_borrow_data()?;
+    if let Some((len,digest))=p.executable_identity{
+        check(x.key.to_bytes()==TOKEN && x.executable && !x.is_signer &&
+            !x.is_writable && d.len()==len)?;
+        check(hash_executable(&d)?==digest)
+    }else{check(&**d==p.data.as_slice())}
 }
 // The only new lifecycle path is a deposit with a tenth account: the
 // canonical read-only executable System Program. Existing 8/9-account
@@ -95,7 +135,7 @@ fn create_position(program:&Pubkey,all:&[AccountInfo<'_>],e:&Expected,
         (PRINCIPAL,165),(REWARDS,165),(USER,165),(POS,0)]{
         check(a[i].data_len()==len)?;
     }
-    let mut before=capture(a)?;
+    let mut before=capture(a,SnapshotLayout::EmptyPosition)?;
     let (due,remaining,funded)={
         let b:Vec<_>=before.iter().map(Snapshot::view).collect();
         position_creation(e,&b,ix,slot,rent.minimum_balance(81),
@@ -124,13 +164,7 @@ fn create_position(program:&Pubkey,all:&[AccountInfo<'_>],e:&Expected,
     before[POS].data=vec![0;81];
     // Check the complete actual post-creation state before proceeding to
     // the existing token-CPI gate. No reference borrows cross invocations.
-    for (p,x) in before.iter().zip(a){
-        check(x.key.to_bytes()==p.key && x.owner.to_bytes()==p.owner &&
-            x.lamports()==p.lamports && x.is_signer==p.signer &&
-            x.is_writable==p.writable && x.executable==p.executable)?;
-        let data=x.try_borrow_data()?;
-        check(&**data==p.data.as_slice())?;
-    }
+    for (p,x) in before.iter().zip(a){matches_snapshot(x,p)?;}
     check(rent.is_exempt(a[POS].lamports(),a[POS].data_len()))?;
     Ok(before)
 }
@@ -177,7 +211,7 @@ fn initialize_farm(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramResult
     }
     let slot=read_clock()?.slot;let rent=read_rent()?;
     check(rent.is_exempt(a[MINT_I].lamports(),82))?;
-    let mut before=capture(&a[..6])?;
+    let mut before=capture(&a[..6],SnapshotLayout::Bootstrap)?;
     let p={
         let views:Vec<_>=before.iter().map(Snapshot::view).collect();
         initialization_plan(&expected,&views,slot,
@@ -208,13 +242,7 @@ fn initialize_farm(program:&Pubkey,a:&[AccountInfo<'_>],ix:&[u8])->ProgramResult
             initialized_vault_bytes(authority.to_bytes()).to_vec()};
         check(rent.is_exempt(a[i].lamports(),INIT_SIZES[j]))?;
     }
-    for (x,want) in a[..6].iter().zip(before.iter()){
-        check(x.key.to_bytes()==want.key && x.owner.to_bytes()==want.owner &&
-            x.lamports()==want.lamports && x.is_signer==want.signer &&
-            x.is_writable==want.writable && x.executable==want.executable)?;
-        let data=x.try_borrow_data()?;
-        check(&**data==want.data.as_slice())?;
-    }
+    for (x,want) in a[..6].iter().zip(before.iter()){matches_snapshot(x,want)?;}
     let encoded=p.farm.encode();
     a[FARM].try_borrow_mut_data()?.copy_from_slice(&encoded);
     Ok(())
@@ -258,7 +286,7 @@ fn process_instruction(program:&Pubkey,all:&[AccountInfo<'_>],ix:&[u8])->Program
         create_position(program,all,&e,ix,slot,&rent,&farm,
             nonce.ok_or(ProgramError::InvalidArgument)?,
             position_derived.ok_or(ProgramError::InvalidSeeds)?.1)?
-    }else{capture(a)?};
+    }else{capture(a,SnapshotLayout::Ordinary)?};
     let b:Vec<_>=before.iter().map(Snapshot::view).collect();
     let planned=prepare(&e,&b,ix,slot).map_err(invalid)?;
     let bump_bytes=[bump];
@@ -278,7 +306,14 @@ fn process_instruction(program:&Pubkey,all:&[AccountInfo<'_>],ix:&[u8])->Program
     }
     // No borrows into AccountInfo cross a CPI. On error the runtime must
     // roll back all legs; no host-side comparison substitutes for that test.
-    let after=capture(a)?;
+    let after=capture(a,SnapshotLayout::Ordinary)?;
+    // The projected empty data slice is used only for the read-only
+    // executable role. Its actual length/hash must match separately;
+    // verify_post still checks every other byte and all role metadata.
+    check(before.len()==after.len())?;
+    for (p,q) in before.iter().zip(after.iter()){
+        check(p.executable_identity==q.executable_identity)?;
+    }
     let c:Vec<_>=after.iter().map(Snapshot::view).collect();
     let verified=verify_post(&e,&b,&c,ix,slot).map_err(invalid)?;
     a[FARM].try_borrow_mut_data()?.copy_from_slice(&verified.farm.encode());

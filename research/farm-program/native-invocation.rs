@@ -25,6 +25,37 @@ struct Expected {
     position:Option<Key>,
 }
 fn require(b:bool)->R<()>{if b{Ok(())}else{Err(())}}
+// Allocation-free shape check used BEFORE copying runtime account data.
+// For the one executable role, return true to request a hash/length
+// snapshot rather than a byte-vector copy. Never apply this to mutable data.
+#[derive(Clone,Copy)]
+enum SnapshotLayout { Bootstrap, Ordinary, EmptyPosition }
+const MAX_EXECUTABLE_ACCOUNT_DATA:usize=10*1024*1024;
+fn snapshot_policy(layout:SnapshotLayout,count:usize,i:usize,len:usize,executable:bool)->R<bool>{
+    require(match layout{
+        SnapshotLayout::Bootstrap=>count==6,
+        SnapshotLayout::Ordinary=>count==8 || count==9,
+        SnapshotLayout::EmptyPosition=>count==9,
+    })?;
+    require(i<count)?;
+    if i==TOKEN_I && !matches!(layout,SnapshotLayout::Bootstrap){
+        require(executable && len<=MAX_EXECUTABLE_ACCOUNT_DATA)?;
+        return Ok(true)
+    }
+    require(!executable)?;
+    let expected=match i{
+        ACTOR|AUTH=>0,
+        FARM=>if matches!(layout,SnapshotLayout::Bootstrap){0}else{88},
+        MINT_I=>82,
+        PRINCIPAL|REWARDS=>if matches!(layout,SnapshotLayout::Bootstrap){0}else{165},
+        USER=>165,
+        POS=>if matches!(layout,SnapshotLayout::EmptyPosition){0}else{81},
+        _=>return Err(()),
+    };
+    require(len==expected)?;
+    Ok(false)
+}
+
 fn decode_instruction(b:&[u8])->R<Action>{
     match (b.first(),b.len()){
         (Some(0),9)=>Ok(Action::Fund(read(b,1))),
@@ -334,6 +365,37 @@ mod tests {
         let authority=[13;32];let init=vault_initialize_data(authority);
         assert_eq!(init[0],18);assert_eq!(&init[1..],&authority);
         assert_eq!(initialized_vault_bytes(authority),token_bytes(authority,0));
+    }
+    #[test]fn snapshot_policy_bounds_every_non_executable_role(){
+        for (layout,lengths) in [
+            (SnapshotLayout::Bootstrap,&[0,0,0,82,0,0][..]),
+            (SnapshotLayout::Ordinary,&[0,88,0,82,165,165,165,0][..]),
+            (SnapshotLayout::Ordinary,&[0,88,0,82,165,165,165,0,81][..]),
+            (SnapshotLayout::EmptyPosition,&[0,88,0,82,165,165,165,0,0][..]),
+        ]{
+            for (i,&len) in lengths.iter().enumerate(){
+                let executable=i==TOKEN_I;
+                assert_eq!(snapshot_policy(layout,lengths.len(),i,len,executable),Ok(executable));
+                assert!(snapshot_policy(layout,lengths.len(),i,len,!executable).is_err());
+                if !executable{
+                    for bad in [len+1,65_536]{
+                        assert!(snapshot_policy(layout,lengths.len(),i,bad,false).is_err());
+                    }
+                }
+            }
+        }
+        assert!(snapshot_policy(SnapshotLayout::Bootstrap,8,0,0,false).is_err());
+        assert!(snapshot_policy(SnapshotLayout::Ordinary,7,0,0,false).is_err());
+        assert!(snapshot_policy(SnapshotLayout::EmptyPosition,8,0,0,false).is_err());
+        assert!(snapshot_policy(SnapshotLayout::Ordinary,8,8,81,false).is_err());
+    }
+    #[test]fn executable_projection_is_only_the_bounded_token_role(){
+        for len in [0,65_536,MAX_EXECUTABLE_ACCOUNT_DATA]{
+            assert_eq!(snapshot_policy(SnapshotLayout::Ordinary,8,TOKEN_I,len,true),Ok(true));
+        }
+        assert!(snapshot_policy(SnapshotLayout::Ordinary,8,TOKEN_I,MAX_EXECUTABLE_ACCOUNT_DATA+1,true).is_err());
+        assert!(snapshot_policy(SnapshotLayout::Ordinary,8,TOKEN_I,0,false).is_err());
+        assert!(snapshot_policy(SnapshotLayout::Ordinary,8,USER,65_536,true).is_err());
     }
     #[test]fn canonical_instruction_lengths(){
         for (t,n) in [(0,9),(1,17),(2,9)]{
