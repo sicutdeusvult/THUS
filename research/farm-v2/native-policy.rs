@@ -2,6 +2,9 @@
 //! An adapter must authenticate canonical per-wallet accounts, signers,
 //! monotone time, exact funding and atomic CPI. No live operations.
 use std::io::{self,BufRead,Write};
+#[cfg(test)]
+#[path = "native-invocation.rs"]
+mod native_invocation;
 type R<T>=Result<T,()>;
 type Key=[u8;32];
 const BUDGET:u64=60_000_000_000_000;

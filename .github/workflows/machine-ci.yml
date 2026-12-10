@@ -125,6 +125,7 @@ jobs:
           set -euo pipefail
           rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes --test research/farm-v2/native-policy.rs -o "$RUNNER_TEMP/farm-v2-test"
           "$RUNNER_TEMP/farm-v2-test" | tee research/solanalib/farm-v2-native-tests.txt
+          sha256sum research/farm-v2/native-policy.rs research/farm-v2/native-invocation.rs > research/solanalib/farm-v2-native-sources.sha256
           rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes -C opt-level=2 research/farm-v2/native-policy.rs -o "$RUNNER_TEMP/farm-v2-native"
           THUS_FARM_V2_RUST="$RUNNER_TEMP/farm-v2-native" THUS_FARM_V2_REPORT=research/solanalib/farm-v2-differential.json node research/farm-v2/differential.mjs
       - name: Package and verify the audited Machine distribution
@@ -199,4 +200,5 @@ jobs:
           path: |
             research/solanalib/farm-v2-native-tests.txt
             research/solanalib/farm-v2-differential.json
+            research/solanalib/farm-v2-native-sources.sha256
           if-no-files-found: error
