@@ -212,10 +212,11 @@ jobs:
           mkdir "$work/home"
           outer_net=$(readlink /proc/self/ns/net)
           sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
+            env -i HOME="$work/home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C THUS_FARM_SBF_FILE="$elf" THUS_FARM_SBF_SHA256="$digest" THUS_FARM_V2_RUNTIME_REPORT="$work/runtime-v2.json" THUS_FARM_V2_LIFECYCLE_REPORT="$work/lifecycle-v2.json" THUS_FARM_V2_CAPACITY_REPORT="$work/capacity-v2.json" \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test --test-concurrency=1 research/farm-v2/runtime.test.mjs research/farm-v2/lifecycle.test.mjs research/farm-v2/capacity.test.mjs' bash "$outer_net" 2>&1 | tee "$work/runtime-test.log"
           test -s "$work/runtime-v2.json"
           test -s "$work/lifecycle-v2.json"
+          test -s "$work/capacity-v2.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -224,4 +225,5 @@ jobs:
             ${{ runner.temp }}/farm-local-elf/runtime-test.log
             ${{ runner.temp }}/farm-local-elf/runtime-v2.json
             ${{ runner.temp }}/farm-local-elf/lifecycle-v2.json
+            ${{ runner.temp }}/farm-local-elf/capacity-v2.json
           if-no-files-found: warn
