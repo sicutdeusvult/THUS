@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { SideMenu, BottomBar } from '../components/Navigation'
 import { Dots } from '../components/Dots'
 import '../styles/farm.css'
 
@@ -45,6 +47,7 @@ function Observation({ snapshot }: { snapshot: Snapshot }) {
 }
 
 export function Farm() {
+  useEffect(() => { window.scrollTo(0, 0) }, [])
   const [attempt, setAttempt] = useState(0)
   const [snapshot, setSnapshot] = useState<Snapshot | null | 'loading'>('loading')
 
@@ -71,39 +74,56 @@ export function Farm() {
     return () => { window.clearTimeout(timeout); controller.abort() }
   }, [attempt])
 
-  return <main className="farm-page">
-    <header className="row between">
-      <h1 className="brand"><Dots size={38} />THUS Farm V2</h1>
+  return <div className="app farm-shell">
+    <header className="header between">
+      <Link className="brand" aria-label="Back to markets" to="/"><Dots size={38} /><span>THUS</span></Link>
       <span className="farm-label">Read only</span>
     </header>
-    <section className="farm-notice" aria-labelledby="farm-availability">
-      <h2 id="farm-availability" className="h1">Deposits unavailable</h2>
-      <p>Do not send THUS directly. Direct transfers do not count as deposits and may be unrecoverable.</p>
-    </section>
-    <div className="farm-grid">
-      <section className="paper stack-lg" aria-labelledby="farm-status">
-        <div className="row between">
-          <h2 id="farm-status" className="farm-label">Mainnet snapshot</h2>
-          <button className="btn btn-ghost" type="button" disabled={snapshot === 'loading'}
-            onClick={() => { setSnapshot('loading'); setAttempt(n => n + 1) }}>Refresh</button>
+    <div className="body">
+      <SideMenu live />
+      <main className="main" id="main">
+        <div className="farm-page">
+          <section className="farm-notice" aria-labelledby="farm-title">
+            <h1 className="h1" id="farm-title">THUS Farm V2</h1>
+            <h2 className="h3" id="farm-availability">Deposits unavailable</h2>
+            <p>Do not send THUS directly. Direct transfers do not count as deposits and may be unrecoverable.</p>
+          </section>
+          <div className="farm-grid">
+            <section className="paper stack-lg" aria-labelledby="farm-status">
+              <div className="row between">
+                <h2 id="farm-status" className="farm-label">Mainnet snapshot</h2>
+                <button className="btn btn-ghost" type="button" disabled={snapshot === 'loading'}
+                  onClick={() => { setSnapshot('loading'); setAttempt(n => n + 1) }}>Refresh</button>
+              </div>
+              <div role="status" aria-atomic="true" className="stack">
+                {snapshot === 'loading' ? <p>Checking finalized state…</p> : snapshot ?
+                  <Observation snapshot={snapshot} /> :
+                  <><p className="h2">Status unavailable</p><p>We couldn’t verify the Farm state. Try refreshing in a moment.</p></>}
+              </div>
+              <p className="muted small farm-note">Initialization alone does not confirm launch approval. Deposits remain unavailable here.</p>
+            </section>
+            <section className="panel stack-lg" aria-labelledby="farm-terms">
+              <h2 id="farm-terms" className="h3">Campaign terms</h2>
+              <dl className="farm-terms">
+                <div><dt>Required reserve</dt><dd>60,000,000 THUS</dd></div>
+                <div><dt>Duration</dt><dd>365 days</dd></div>
+                <div><dt>Per wallet</dt><dd>300,000–500,000 THUS</dd></div>
+                <div><dt>Withdrawal delay</dt><dd>7 days from first request</dd></div>
+              </dl>
+              <p className="muted small">These terms do not confirm that the reserve has been funded.</p>
+            </section>
+          </div>
+          <section className="farm-guide" aria-labelledby="farm-guide">
+            <h2 className="h3" id="farm-guide">How the campaign works</h2>
+            <ol>
+              <li><strong>Activation</strong> The 365-day clock starts when the full reward reserve is funded through the Farm program.</li>
+              <li><strong>Deposits and claims</strong> Each wallet can have one active position. Rewards accrue only for time in the campaign and can be claimed separately.</li>
+              <li><strong>Withdrawal</strong> A withdrawal request starts a seven-day wait. A second action returns the full principal and any unclaimed rewards.</li>
+            </ol>
+          </section>
         </div>
-        <div role="status" aria-atomic="true" className="stack">
-          {snapshot === 'loading' ? <p>Checking finalized state…</p> : snapshot ?
-            <Observation snapshot={snapshot} /> :
-            <><p className="h2">Status unavailable</p><p>We couldn’t verify the Farm state. Try refreshing in a moment.</p></>}
-        </div>
-        <p className="muted small farm-note">Initialization alone does not confirm launch approval. Deposits remain unavailable here.</p>
-      </section>
-      <section className="panel stack-lg" aria-labelledby="farm-terms">
-        <h2 id="farm-terms" className="h3">Campaign terms</h2>
-        <dl className="farm-terms">
-          <div><dt>Required reserve</dt><dd>60,000,000 THUS</dd></div>
-          <div><dt>Duration</dt><dd>365 days</dd></div>
-          <div><dt>Per wallet</dt><dd>300,000–500,000 THUS</dd></div>
-          <div><dt>Withdrawal delay</dt><dd>7 days from first request</dd></div>
-        </dl>
-        <p className="muted small">These terms do not confirm that the reserve has been funded.</p>
-      </section>
+      </main>
     </div>
-  </main>
+    <BottomBar live />
+  </div>
 }
