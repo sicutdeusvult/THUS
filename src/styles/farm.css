@@ -1,0 +1,35 @@
+.farm-page {
+  width: min(100%, 1160px);
+  margin: auto;
+  padding: clamp(20px, 4vw, 48px) var(--pad);
+}
+.farm-page header { padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.farm-page .brand { font-size: clamp(1.2rem, 4vw, 1.6rem); }
+.farm-label { font: 700 .8rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .07em; }
+.farm-notice { margin: clamp(28px, 5vw, 64px) 0; }
+.farm-notice .h1 { color: var(--lemon); text-wrap: balance; }
+.farm-notice p { margin-top: 16px; max-width: 60ch; font-size: clamp(1rem, 2vw, 1.25rem); }
+.farm-grid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.farm-meta { display: flex; gap: 14px 28px; flex-wrap: wrap; padding-top: 18px; border-top: 1px solid var(--line-ink); }
+.farm-meta dt { font-size: .875rem; color: var(--ink-soft); }
+.farm-meta dd { font: 600 .875rem/1.65 var(--mono); }
+.farm-note { margin-top: auto; }
+.farm-terms > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.farm-terms dt { color: var(--mist); font-size: .9375rem; }
+.farm-terms dd { font-weight: 800; }
+.farm-terms > div:last-child { padding-bottom: 0; }
+@media (min-width: 920px) {
+  .farm-grid { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .farm-terms > div { flex-direction: column; }
+  .farm-page .btn { padding-inline: 14px; }
+}
