@@ -1,0 +1,62 @@
+name: THUS Farm SBF toolchain and source review inputs
+on:
+  push:
+    paths:
+      - 'research/farm-sbf/preflight/**'
+      - '.github/workflows/farm-sbf-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-review-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture exact all-version screened source archives
+        run: |
+          set -euo pipefail
+          PYTHONPATH=research/farm-program:research/farm-sdk-probe python3 research/farm-sbf/preflight/source_review_inputs.py research/farm-sdk-probe "$RUNNER_TEMP/farm-source-review"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farm-sdk-source-review-inputs
+          path: ${{ runner.temp }}/farm-source-review/
+          if-no-files-found: warn
+  toolchain-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test archive, source and ELF verifier
+        run: python3 -m unittest discover -s research/farm-sbf/preflight -p 'test_*.py' -v
+      - name: Fetch and verify exact public SBF toolchain
+        run: |
+          set -euo pipefail
+          dir=research/farm-sbf/preflight
+          work="$RUNNER_TEMP/farm-sbf-preflight"
+          mkdir -p "$work/out" "$work/home"
+          url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$dir/toolchain-pin.json")
+          curl --fail --location --silent --show-error --retry 2 --proto '=https' --proto-redir '=https' --max-filesize 531406444 "$url" -o "$work/platform-tools.tar.bz2"
+          python3 "$dir/toolchain.py" extract "$dir/toolchain-pin.json" "$work/platform-tools.tar.bz2" "$work/toolchain" "$work/out/toolchain-archive.json"
+          cp "$dir/toolchain-pin.json" "$work/out/"
+      - name: Compile dependency-free SBFv0 smoke in isolated network namespace
+        run: |
+          set -euo pipefail
+          dir="$PWD/research/farm-sbf/preflight"
+          work="$RUNNER_TEMP/farm-sbf-preflight"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$work/home" PATH=/usr/bin:/bin LC_ALL=C \
+            bash "$dir/smoke.sh" "$work/toolchain" "$dir/smoke.rs" "$work/out" "$outer_net"
+          python3 "$dir/toolchain.py" elf "$dir/toolchain-pin.json" "$work/out/thus_sbf_smoke.so" "$work/out/smoke.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farm-sbf-toolchain-preflight
+          path: ${{ runner.temp }}/farm-sbf-preflight/out/
+          if-no-files-found: warn
