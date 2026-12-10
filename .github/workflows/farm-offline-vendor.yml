@@ -46,10 +46,29 @@ jobs:
           PY
           rustup_home="$(rustup show home)"
           outer_net=$(readlink /proc/self/ns/net)
-          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            env -i HOME="$work/home" PATH="$HOME/.cargo/bin:/usr/bin:/bin" RUSTUP_HOME="$rustup_home" CARGO_HOME="$work/cargo-home" LC_ALL=C \
-            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && rustup run 1.85.1 cargo metadata --manifest-path research/farm-sbf/Cargo.toml --locked --offline --format-version 1' bash "$outer_net" > "$work/offline-metadata.json"
-          git diff --exit-code -- research/farm-sbf/Cargo.lock
+          isolated_cargo() {
+            sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+              env -i HOME="$work/home" PATH="$HOME/.cargo/bin:/usr/bin:/bin" RUSTUP_HOME="$rustup_home" CARGO_HOME="$work/cargo-home" LC_ALL=C \
+              bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && shift && exec rustup run 1.85.1 cargo "$@"' bash "$outer_net" "$@"
+          }
+          if isolated_cargo metadata --manifest-path research/farm-sbf/Cargo.toml --locked --offline --format-version 1 > "$work/offline-metadata.json"; then
+            git diff --exit-code -- research/farm-sbf/Cargo.lock
+          else
+            # Diagnostic only. Never change the tracked lock, compile, or
+            # accept the failing gate. Resolve from the verified vendor in
+            # a disposable copy so a real Cargo diff is available.
+            mkdir -p "$work/diagnostic/research/farm-sbf" "$work/diagnostic/research/farm-program"
+            cp research/farm-sbf/{Cargo.toml,Cargo.lock} "$work/diagnostic/research/farm-sbf/"
+            cp research/farm-program/native-plan.rs "$work/diagnostic/research/farm-program/"
+            if isolated_cargo metadata --manifest-path "$work/diagnostic/research/farm-sbf/Cargo.toml" --offline --format-version 1 > "$work/diagnostic-metadata.json"; then
+              cp "$work/diagnostic/research/farm-sbf/Cargo.lock" "$work/diagnostic-Cargo.lock"
+              diff -u research/farm-sbf/Cargo.lock "$work/diagnostic-Cargo.lock" > "$work/diagnostic-lock.diff" || test "$?" -eq 1
+              cat "$work/diagnostic-lock.diff"
+            fi
+            git diff --exit-code -- research/farm-sbf/Cargo.lock
+            echo 'Locked metadata failed; diagnostic resolution is not an accepted lock.'
+            exit 1
+          fi
       - name: Record missing review receipt without claiming a build
         run: |
           test ! -f research/farm-sbf/source-review-approval.json
@@ -61,4 +80,7 @@ jobs:
           path: |
             ${{ runner.temp }}/farm-offline/vendor.json
             ${{ runner.temp }}/farm-offline/offline-metadata.json
+            ${{ runner.temp }}/farm-offline/diagnostic-Cargo.lock
+            ${{ runner.temp }}/farm-offline/diagnostic-lock.diff
+            ${{ runner.temp }}/farm-offline/diagnostic-metadata.json
           if-no-files-found: warn

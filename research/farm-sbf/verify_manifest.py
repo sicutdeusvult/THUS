@@ -35,8 +35,17 @@ def verify(old_manifest, new_manifest, old_lock, new_lock):
     root=dict(old_root,name=NEW[0])
     root["dependencies"]=sorted([d for d in old_root["dependencies"] if d!="solana-sysvar"]+[SYSCALL])
     require(new_root==root, "unexpected local dependency edge")
-    # Reachability from the exact root with only this one unused edge removed.
-    # No versions, checksums, retained dependency lists or features may change.
+    # The removed sysvar crate was the sole activator of solana-hash's
+    # optional bytemuck feature in the prior resolved metadata. Removing
+    # that feature removes exactly these two optional dependency edges.
+    # No other retained dependency record may change.
+    hash_key=("solana-hash","2.3.0")
+    original_hash=a[hash_key]
+    optional_edges={"bytemuck","bytemuck_derive"}
+    require(optional_edges <= set(original_hash["dependencies"]), "baseline feature edges differ")
+    reduced=dict(a)
+    reduced[hash_key]=dict(original_hash,dependencies=[
+        d for d in original_hash["dependencies"] if d not in optional_edges])
     reachable=set()
     todo=list(root["dependencies"])
     while todo:
@@ -48,12 +57,13 @@ def verify(old_manifest, new_manifest, old_lock, new_lock):
         k=matches[0]
         if k not in reachable:
             reachable.add(k)
-            todo.extend(a[k].get("dependencies",[]))
-    require(len(reachable)==66 and b=={k:a[k] for k in reachable},
+            todo.extend(reduced[k].get("dependencies",[]))
+    require(len(reachable)==64 and b=={k:reduced[k] for k in reachable},
             "candidate is not the exact reachable screened subgraph")
     require(("solana-sysvar","2.2.1") not in b, "unused dependency still reachable")
     require((SYSCALL,"2.3.0") in b, "missing screened syscall crate")
-    return {"registryPackages":len(b),"retainedPackageRecordsIdentical":True,
+    return {"registryPackages":len(b),"retainedVersionsAndChecksumsIdentical":True,
+            "onlyRetainedRecordChange":"solana-hash 2.3.0: remove optional bytemuck and bytemuck_derive edges",
             "removedRootDependency":"solana-sysvar 2.2.1",
             "removedRegistryPackages":sorted(" ".join(k) for k in set(a)-set(b)),
             "addedRootDependency":SYSCALL+" 2.3.0","sourceCompilationVerified":False}

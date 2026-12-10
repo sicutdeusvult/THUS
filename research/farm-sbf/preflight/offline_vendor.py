@@ -13,7 +13,7 @@ import tomllib
 
 SOURCE_REPORT_SHA = "8a2000be537ad6901eec8df85c4385f902114cbce0f95da134daddc4b0e182f3"
 ADVISORIES_SHA = "fadb124b73884735ac644fd32f9a6bd44f13917703afafc38fd739144a504a2d"
-CANDIDATE_LOCK_SHA = "4dfc5455be6ea80530b25cf1771da445b3807f259bc419cd52314efd0452e4f1"
+CANDIDATE_LOCK_SHA = "4ec9b2110937765c4b84425f11334d3d772c2c3448cef6b82726bfaf8d4e1e37"
 CANDIDATE_MANIFEST_SHA = "ae557fb5991caefd41390e3346f3f2b8d88f7f9f118cb1d10900e64662628d0d"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
@@ -70,7 +70,7 @@ def locked(candidate):
         need(p.get("source")==REGISTRY and re.fullmatch(r"[0-9a-f]{64}",p.get("checksum","")),"unapproved source")
         need(key not in expected,"duplicate lock identity")
         expected[key]=p["checksum"]
-    need(len(expected)==66 and len(pkgs)==67,"unexpected lock size")
+    need(len(expected)==64 and len(pkgs)==65,"unexpected lock size")
     return expected
 
 def upstream_license(candidate,p,files):
@@ -130,12 +130,12 @@ def prepare(candidate,bundle,dest,report_path):
         if not p["licensePaths"]:
             license_missing.append(name)
             license_evidence.append(upstream_license(candidate, p, files))
-    need(total==2145 and retained_total==1926,"file count differs")
+    need(total==2145 and retained_total==1875,"file count differs")
     need(len(license_evidence)==23,"upstream license evidence count differs")
     report={"scope":"offline vendor preparation only; unsigned",
         "sourceReportSha256":SOURCE_REPORT_SHA,"advisoriesSha256":ADVISORIES_SHA,
         "candidateLockSha256":CANDIDATE_LOCK_SHA,"candidateManifestSha256":CANDIDATE_MANIFEST_SHA,
-        "registryPackages":66,"verifiedFiles":retained_total,"baselineVerifiedFiles":total,
+        "registryPackages":64,"verifiedFiles":retained_total,"baselineVerifiedFiles":total,
         "licenseTextAbsentInArchive":license_missing,"upstreamLicenseEvidence":license_evidence,
         "sourceReviewComplete":False,"licenseReviewComplete":False,"dependencyCodeExecuted":False,
         "farmCompiled":False}

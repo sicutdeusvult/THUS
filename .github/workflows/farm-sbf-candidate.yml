@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test exact feature-aware dependency graph
+        run: PYTHONPATH=research/farm-program:research/farm-sdk-probe python3 -m unittest discover -s research/farm-sbf -p 'test_manifest*.py' -v
       - name: Confirm exact screened graph and direct syscall edge
         run: |
           set -euo pipefail
