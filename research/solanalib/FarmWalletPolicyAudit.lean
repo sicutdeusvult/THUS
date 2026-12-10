@@ -1,0 +1,10 @@
+import ThusFarmWalletPolicy
+#print axioms ThusFarmWalletPolicy.claim_delta_exact
+#print axioms ThusFarmWalletPolicy.claims_telescope
+#print axioms ThusFarmWalletPolicy.claim_reservation_exact
+#print axioms ThusFarmWalletPolicy.claim_preserves
+#print axioms ThusFarmWalletPolicy.claim_reachable
+#print axioms ThusFarmWalletPolicy.unrequested_exit_rejected
+#print axioms ThusFarmWalletPolicy.early_exit_rejected
+#print axioms ThusFarmWalletPolicy.exit_ready_at_deadline
+#print axioms ThusFarmWalletPolicy.exit_ready_after_deadline
