@@ -154,6 +154,13 @@ export function clientResolver(config = '') {
 }
 export const clientOf = clientResolver();
 
+// What a visitor is counted under. Whoever holds one IPv6 address holds its whole /64, so the limits count such a visitor by that
+// network: a new address from the same network is the same visitor. An IPv4 address, or what is no address, is counted as it is.
+export function network(ip) {
+  if (isIP(ip) !== 6) return ip;
+  return (numeric(ip) >> 64n).toString(16).padStart(16,'0').match(/.{4}/g).join(':') + '::/64';
+}
+
 /** `allow(key)` answers whether one more request fits in the window: `max` a `windowMs` for each key. */
 export function rateLimiter({ max, windowMs, total = max * 8, maxKeys = 4096, clock = Date.now }) {
   const seen = new Map();

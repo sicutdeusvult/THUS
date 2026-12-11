@@ -50,7 +50,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { json, send, fail, bodyAdmission, clientResolver, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
+import { json, send, fail, bodyAdmission, clientResolver, network, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
@@ -108,7 +108,8 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   }) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
-  const clientOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
+  const addressOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
+  const clientOf = req => network(addressOf(req)); /* whom the limits count a request under */
   const admit = apiCapacity();
   const receive = bodyAdmission(admit);
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -131,7 +132,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     const p = url.pathname; const method = req.method || 'GET';
     const post = (work,limit) => receive(clientOf(req),req,p,work,limit);
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
-    if (p === '/api/client' && method === 'GET' && env.THUS_CLIENT_ECHO === '1') { within('read', req, 'requests'); return json(res, 200, clientOf.describe(req)); }
+    if (p === '/api/client' && method === 'GET' && env.THUS_CLIENT_ECHO === '1') { within('read', req, 'requests'); return json(res, 200, addressOf.describe(req)); }
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
     if (p === '/api/farm/status' && method === 'GET') {
