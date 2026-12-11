@@ -10,6 +10,8 @@ If that is not open to you, write to [@solanathus](https://x.com/solanathus) on 
 
 There is no security mailbox. Nobody from THUS will ask you for a seed phrase, a private key, or a signature to "verify" a report.
 
+THUS's own site is <https://solanathus.fun> and its account on X is <https://x.com/solanathus>. Whoever writes to you about a report from somewhere else, or asks for keys or a payment, is not THUS.
+
 A good report says:
 
 - what is affected: a route, a page, a file and line, or a program address;
