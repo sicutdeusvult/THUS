@@ -32,7 +32,7 @@
 //   GET  /api/coins/<id>/candles           its market cap in candles (?step= 60, 300, 900, 3600, 14400 or 86400 seconds)
 //   GET  /api/coins/<id>/holders           how many wallets hold it, and the largest twenty
 //   POST /api/trade/quote                  what a buy or a sell would give
-//   POST /api/trade/prepare                a trade, built for a wallet to sign
+//   POST /api/trade/prepare                a trade, built for a wallet to sign (`minOut` holds it to the least a quote named)
 //   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet (`as` asks for one side of a wallet that is both)
 //   POST /api/graduate/prepare             the next step of a graduation, for any wallet
 //   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
@@ -50,7 +50,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { json, send, fail, bodyAdmission, clientResolver, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
+import { json, send, fail, bodyAdmission, clientResolver, network, isInside, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
@@ -108,7 +108,11 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   }) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
-  const clientOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
+  const addressOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
+  const clientOf = req => network(addressOf(req)); /* whom the limits count a request under */
+  /* Whose uploads and waiting launches are bounded as one visitor's. An address from inside (an unlisted proxy in front, or this
+     machine) is not one visitor but everybody: nothing is counted as theirs, and only the bounds for all hold. */
+  const visitorOf = req => { const address = addressOf(req); return isInside(address) ? '' : network(address); };
   const admit = apiCapacity();
   const receive = bodyAdmission(admit);
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -131,7 +135,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     const p = url.pathname; const method = req.method || 'GET';
     const post = (work,limit) => receive(clientOf(req),req,p,work,limit);
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
-    if (p === '/api/client' && method === 'GET' && env.THUS_CLIENT_ECHO === '1') { within('read', req, 'requests'); return json(res, 200, clientOf.describe(req)); }
+    if (p === '/api/client' && method === 'GET' && env.THUS_CLIENT_ECHO === '1') { within('read', req, 'requests'); return json(res, 200, addressOf.describe(req)); }
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
     if (p === '/api/farm/status' && method === 'GET') {
@@ -245,15 +249,19 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
 
     /* ------------------------------------------------------------ on chain */
-    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); return post(async bytes => { const saved = await c.media.saveImage(bytes); return json(res, 201, { id: saved.id, url: saved.local }); },MAX_IMAGE); }
+    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); return post(async bytes => { const saved = await c.media.saveImage(bytes, { holder: visitorOf(req) }); return json(res, 201, { id: saved.id, url: saved.local }); },MAX_IMAGE); }
     if (p === '/api/launch/prepare' && method === 'POST') {
       const c = onChain(); within('launch', req, 'launches'); return post(async body => {
-        try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body)); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
+        try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body, { from: visitorOf(req) })); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
       });
     }
     const lm = p.match(/^\/api\/launch\/([0-9a-f]{24})$/); if (lm && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().launchStatus(lm[1])); }
     if (p === '/api/trade/quote' && method === 'POST') { const c = onChain(); within('quote', req, 'quotes'); return await post(async body => json(res, 200, await c.quote(body))); }
-    if (p === '/api/trade/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareTrade(body))); }
+    if (p === '/api/trade/prepare' && method === 'POST') {
+      const c = onChain(); within('prepare', req, 'requests'); return await post(async body => {
+        try { return json(res, 200, await c.prepareTrade(body)); } catch (e) { if (e.statusCode === 409 && e.quote) return json(res, 409, { error: e.message, quote: e.quote }); throw e; } /* the pool moved past what the page showed: said with the new quote */
+      });
+    }
     if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareClaim(body))); }
     if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareGraduate(body))); }
     if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return await post(async body => json(res, 200, await c.prepareConfig(body))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }

@@ -76,16 +76,18 @@ export function TradePanel({ coin, state, view, changed }: { coin: Coin; state: 
   const [side, setSide] = useState<'buy' | 'sell'>('buy'); const [text, setText] = useState(''); const [slippage, setSlippage] = useState(300); const [last, setLast] = useState<{ words: string; signature: string } | null>(null)
   const amount = parseUnits(text, side === 'buy' ? 9 : 6); const wanted = useDebounced(amount, 350)
   const body: TradeBody | null = wanted ? { coin: coin.id, side, amount: wanted, slippageBps: slippage } : null; const key = body ? JSON.stringify(body) : ''
-  /* asked again when the pool's fee moves, so the quote on the page is never for a fee that has passed */
-  const quote = useAsync<Quote | null>(() => (body ? api.quote(body) : Promise.resolve(null)), [key, state.fee.numerator, state.phase])
+  /* asked again when the pool's fee or its price moves, so the quote on the page is never for a fee or a price that has passed */
+  const quote = useAsync<Quote | null>(() => (body ? api.quote(body) : Promise.resolve(null)), [key, state.fee.numerator, state.phase, state.marketCap])
   useEffect(() => { setText(''); setLast(null); send.reset() }, [side]) // eslint-disable-line react-hooks/exhaustive-deps
   const q = quote.data && amount === wanted ? quote.data : null; const closed = state.phase === 'complete'
   const quick = side === 'buy' ? ['0.1', '0.5', '1'] : ['25%', '50%', '100%']
   const pick = (v: string) => { if (side === 'buy') return setText(v); const held = BigInt(view?.tokens || '0'); const part = held * BigInt(parseInt(v, 10)) / 100n; setText(part > 0n ? (Number(part) / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, '') : '') }
   const go = async () => {
-    if (!wallet?.signs || !amount) return; setLast(null)
-    const sent = await send.run(async () => { const p = await api.prepareTrade({ coin: coin.id, side, amount, slippageBps: slippage, owner: wallet.address }); return { id: p.txId, transaction: p.transaction } })
+    if (!wallet?.signs || !amount || !q) return; setLast(null)
+    /* the trade is held to the least this page shows: the server builds it to give no less, or does not build it and says the price moved */
+    const sent = await send.run(async () => { const p = await api.prepareTrade({ coin: coin.id, side, amount, slippageBps: slippage, owner: wallet.address, minOut: q.minOut }); return { id: p.txId, transaction: p.transaction } })
     if (sent) { setLast({ words: side === 'buy' ? `Bought ${coin.ticker}.` : `Sold ${coin.ticker}.`, signature: sent.signature }); setText(''); changed() }
+    else quote.reload() /* whatever went wrong, the numbers on the page are asked again before the next try */
   }
   const high = q && q.phase === 'curve' && q.settled === false
   return (
@@ -118,7 +120,7 @@ export function TradePanel({ coin, state, view, changed }: { coin: Coin; state: 
         </div>
         <details className="fold"><summary>Slippage: {pct(slippage)}</summary>
           <fieldset className="stack"><legend className="sr-only">Slippage</legend><div className="chips">{SLIPPAGE.map(v => <label className="chip" key={v}><input type="radio" name="slippage" checked={slippage === v} onChange={() => setSlippage(v)} />{pct(v)}</label>)}</div>
-            <p className="hint">If the price moves further than this before your trade lands, the pool refuses it and nothing moves.</p></fieldset>
+            <p className="hint">If the price moves further than this from the quote above before your trade lands, the trade is refused and nothing moves.</p></fieldset>
         </details>
       </>}
     </section>

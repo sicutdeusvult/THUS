@@ -163,7 +163,7 @@ export function openRelist({ scan, cfg, menu, store, media, checkLaunch, checkWi
     const own = String(image || '').match(/^https?:\/\/[^/\s]+\/media\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/);
     if (own) return media.hasImage(own[1]) ? `/media/${own[1]}` : '';
     const ipfs = String(image || '').match(/^ipfs:\/\/([A-Za-z0-9]{40,100})$/);
-    if (ipfs) { for (const gate of IPFS_GATEWAYS) { const bytes = await fetchBytes(fetchImpl, `${gate}${ipfs[1]}`, { max: MAX_IMAGE, ms: 20_000 }); if (!bytes) continue; try { return (await media.saveImage(bytes)).local; } catch { return ''; } } }
+    if (ipfs) { for (const gate of IPFS_GATEWAYS) { const bytes = await fetchBytes(fetchImpl, `${gate}${ipfs[1]}`, { max: MAX_IMAGE, ms: 20_000 }); if (!bytes) continue; try { return (await media.saveImage(bytes, { keep: true })).local; /* the picture of a coin that is on chain: not an upload that gives way to others */ } catch { return ''; } } }
     return '';
   }
   /** When the coin was made: the first transaction that touched its record on chain, which is its launch. */

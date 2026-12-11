@@ -154,6 +154,21 @@ export function clientResolver(config = '') {
 }
 export const clientOf = clientResolver();
 
+// An address no visitor comes from: this machine, a private network, a carrier's shared range, or none at all. When the client of
+// a request resolves to one of these, a proxy in front of the server has not been listed (THUS_TRUSTED_PROXY_IPS) and everybody
+// behind it looks like one visitor: what is counted for each visitor's own good must then not be counted at all.
+const INSIDE = new BlockList();
+for (const [net,bits] of [['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['0.0.0.0',8]]) INSIDE.addSubnet(net,bits,'ipv4');
+for (const [net,bits] of [['::1',128],['::',128],['fc00::',7],['fe80::',10]]) INSIDE.addSubnet(net,bits,'ipv6');
+export const isInside = ip => isIP(ip) === 0 || INSIDE.check(ip,isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+
+// What a visitor is counted under. Whoever holds one IPv6 address holds its whole /64, so the limits count such a visitor by that
+// network: a new address from the same network is the same visitor. An IPv4 address, or what is no address, is counted as it is.
+export function network(ip) {
+  if (isIP(ip) !== 6) return ip;
+  return (numeric(ip) >> 64n).toString(16).padStart(16,'0').match(/.{4}/g).join(':') + '::/64';
+}
+
 /** `allow(key)` answers whether one more request fits in the window: `max` a `windowMs` for each key. */
 export function rateLimiter({ max, windowMs, total = max * 8, maxKeys = 4096, clock = Date.now }) {
   const seen = new Map();
@@ -180,6 +195,9 @@ export function rateLimiter({ max, windowMs, total = max * 8, maxKeys = 4096, cl
 
 // Bound in-flight work independently of client identity. Farm receipts and
 // submissions have dedicated capacity even during a burst of preparations.
+// Quotes are asked for with every keystroke and build nothing: they wait in
+// a pool of their own, so that a burst of them never takes a slot a trade,
+// a claim or a graduation is built in.
 export function apiCapacity() {
   const pool = max => {
     let active = 0;
@@ -190,7 +208,7 @@ export function apiCapacity() {
       finally { --active; }
     };
   };
-  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16);
+  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16), quote = pool(64);
   const farmRead = pool(24), farmPrepare = pool(16), farmSubmit = pool(16), farmReceipt = pool(16);
   return (method, path, work) => {
     if (path === '/api/health') return work();
@@ -199,6 +217,7 @@ export function apiCapacity() {
     if (path === '/api/farm/prepare') return farmPrepare(work);
     if (path.startsWith('/api/farm/')) return farmRead(work);
     if (path === '/api/coins' && (method === 'GET' || method === 'HEAD')) return coinList(work);
+    if (path === '/api/trade/quote') return quote(work);
     if (method === 'GET' || method === 'HEAD') return read(work);
     if (['/api/coins','/api/launch/prepare','/api/upload/image','/api/check'].includes(path)) return launch(work);
     if (path.endsWith('/submit')) return submit(work);

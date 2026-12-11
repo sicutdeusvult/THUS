@@ -206,3 +206,23 @@ test('Coin-list work uses an independent bounded pool, preserving other reads an
   } finally { hold.resolve(); await Promise.all(pending); }
   assert.equal(await admit('GET','/api/coins',()=>true),true);
 });
+
+test('Quotes wait in a pool of their own and never take the slots trades, claims and graduations are built in', async () => {
+  const admit = apiCapacity();
+  const hold = Promise.withResolvers();
+  const quotes = Array.from({length:64}, () => admit('POST','/api/trade/quote', () => hold.promise));
+  try {
+    await assert.rejects(admit('POST','/api/trade/quote',()=>assert.fail('unexpected admission')), {statusCode:429});
+    for (const path of ['/api/trade/prepare','/api/claim/prepare','/api/graduate/prepare','/api/tx/submit','/api/launch/prepare'])
+      assert.equal(await admit('POST',path,()=>path),path);
+    assert.equal(await admit('GET','/api/coins/x/state',()=>true),true);
+  } finally { hold.resolve(); await Promise.all(quotes); }
+  assert.equal(await admit('POST','/api/trade/quote',()=>true),true);
+  // and the other way round: sixteen trades being built leave every quote its slot
+  const busy = Promise.withResolvers();
+  const trades = Array.from({length:16}, () => admit('POST','/api/trade/prepare', () => busy.promise));
+  try {
+    await assert.rejects(admit('POST','/api/claim/prepare',()=>assert.fail('unexpected admission')), {statusCode:429});
+    assert.equal(await admit('POST','/api/trade/quote',()=>true),true);
+  } finally { busy.resolve(); await Promise.all(trades); }
+});

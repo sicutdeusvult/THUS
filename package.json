@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.7.0",
   "description": "THUS: a launchpad where every rule is a Lean theorem, and a launch Lean has checked becomes a coin on Solana. Stated. Proven. Thus, launched.",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"
