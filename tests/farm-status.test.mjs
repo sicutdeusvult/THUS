@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { LOADER_UPGRADEABLE } from '../server/chain/builds.mjs';
 import { TOKEN_LEGACY } from '../server/chain/guard.mjs';
-import { FARM_BUILD as build, farmAddresses, checkFarmDeployment, checkCampaign, observeFarm, farmReader } from '../server/chain/farm-status.mjs';
+import { FARM_BUILD as build, farmAddresses, checkFarmDeployment, checkCampaign, checkCampaignSnapshot, observeFarm, farmReader } from '../server/chain/farm-status.mjs';
 
 const slot = build.slot + 10;
 const keys = farmAddresses();
@@ -68,6 +68,9 @@ test('missing and system-prefunded accounts both mean uninitialized, partial cre
   const a = sample();
   for (const i of [3, 4, 5, 6]) {
     assert.deepEqual(checkCampaign(a, slot), { phase: 'uninitialized', startUnix: null });
+    assert.deepEqual(checkCampaignSnapshot(a, slot), {
+      phase: 'uninitialized', startUnix: null, clockUnix: 1_800_000_000, totals: null,
+    });
     a[i] = account(SystemProgram.programId, 0);
   }
   a[5] = sample('initialized')[5];
@@ -83,6 +86,50 @@ test('initialized and closed state stay distinct, uncredited surplus never start
   const a = sample('closed');
   a[3].data.writeBigUInt64LE(0n, 8);
   assert.throws(() => checkCampaign(a, slot), /terminal/);
+});
+
+test('finalized totals separate principal, commitments and payouts and exclude both vault surpluses', () => {
+  // One position opened at activation, claimed after one day. Its last raw unit
+  // earns less than one raw unit over a year and rounds down in the program.
+  const a = sample('initialized'), b = a[3].data;
+  const principal = 300_000_000_001n, paid = 300_000_000n, maximum = 109_500_000_000n;
+  b.writeBigUInt64LE(86_400n, 8);
+  b.writeBigUInt64LE(1n, 16);
+  b.writeBigUInt64LE(principal, 24);
+  b.writeBigUInt64LE(budget - maximum, 32);
+  b.writeBigUInt64LE(maximum - paid, 40);
+  b.writeBigUInt64LE(paid, 48);
+  b.writeBigUInt64LE(principal * 86_400n, 56);
+  a[5].data.writeBigUInt64LE(principal + 7n, 64);
+  a[6].data.writeBigUInt64LE(budget - paid + 11n, 64);
+  a[7].data.writeBigInt64LE(1_760_086_401n, 32);
+  const snapshot = checkCampaignSnapshot(a, slot);
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), {
+    phase: 'initialized', startUnix: 1_760_000_000, clockUnix: 1_760_086_401,
+    totals: { principalRaw: '300000000001', freeRaw: '59890500000000',
+      reservedRaw: '109200000000', paidRaw: '300000000', recoveredRaw: '0' },
+  });
+  a[5].data.writeBigUInt64LE(principal - 1n, 64);
+  assert.throws(() => checkCampaignSnapshot(a, slot), /vault coverage/);
+  a[5].data.writeBigUInt64LE(principal, 64);
+  a[6].data.writeBigUInt64LE(budget - paid - 1n, 64);
+  assert.throws(() => checkCampaignSnapshot(a, slot), /vault coverage/);
+});
+
+test('elapsed campaign time alone cannot move rewards to recovered totals', () => {
+  const a = sample('initialized');
+  const expired = checkCampaignSnapshot(a, slot);
+  assert.ok(expired.clockUnix >= expired.startUnix + 31_536_000);
+  assert.equal(expired.phase, 'initialized');
+  assert.deepEqual(expired.totals, {
+    principalRaw: '0', freeRaw: budget.toString(), reservedRaw: '0', paidRaw: '0', recoveredRaw: '0',
+  });
+  const closed = sample('closed');
+  closed[6].data.writeBigUInt64LE(11n, 64);
+  assert.deepEqual(checkCampaignSnapshot(closed, slot), {
+    phase: 'closed', startUnix: expired.startUnix, clockUnix: expired.clockUnix,
+    totals: { principalRaw: '0', freeRaw: '0', reservedRaw: '0', paidRaw: '0', recoveredRaw: budget.toString() },
+  });
 });
 
 test('reject wrong mint controls, clock, ledger, token ownership, vault deficits or delegates', () => {

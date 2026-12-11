@@ -56,11 +56,13 @@ import { leanLabel, leanName } from './src/lib/toolchain.mjs';
 import { openStore, isWallet, newId, row } from './server/store.mjs';
 import { createChain, chainConfig } from './server/chain/engine.mjs';
 import { MAX_IMAGE } from './server/chain/meta.mjs';
-import { rpcDown } from './server/chain/rpc.mjs';
+import { makeRpc, rpcDown, rpcUrls } from './server/chain/rpc.mjs';
 import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
 import { makeReceipt } from './server/evidence-receipt.mjs';
+import { createFarmService } from './server/chain/farm-service.mjs';
+import { FARM_WALLET_RELEASED } from './src/lib/farm-position.mjs';
 import { farmReader } from './server/chain/farm-status.mjs';
 import { openGuard, emptyGuard } from './server/chain/guard.mjs';
 import { RELEASE, LEAN_PIN, PACKED_LAKE, assertRelease, lakeIsPinned } from './server/release.mjs';
@@ -100,6 +102,9 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
   const farm = chain && mode === 'mainnet' ? farmReader(chain.conn) : null;
+  const participant = FARM_WALLET_RELEASED && farm ? createFarmService({
+    conn: makeRpc({ urls: rpcUrls(env), timeoutMs: chain.cfg.timeoutMs, sendOnce: true }).connection,
+  }) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -127,6 +132,25 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       within('read', req, 'requests');
       const snapshot = farm && chain.status.ready ? await farm() : null;
       return snapshot ? json(res, 200, snapshot) : json(res, 503, { depositsEnabled: false, error: 'Farm status unavailable' });
+    }
+    const task = p.match(/^\/api\/farm\/(position|prepare|submit|receipt)$/)?.[1];
+    if (participant && task && method === 'POST') {
+      if (!chain.status.ready) throw fail('Farm unavailable', 503);
+      if (req.headers.origin !== new URL(chain.cfg.publicUrl).origin ||
+          req.headers['content-type']?.split(';')[0] !== 'application/json') throw fail('Invalid Farm request', 403);
+      within(task === 'submit' ? 'submit' : 'prepare', req, 'Farm requests');
+      const body = await readJson(req, 4096);
+      try {
+        const result = task === 'position' ? await participant.position(body.owner, body.minSlot)
+          : task === 'prepare' ? await participant.prepare(body)
+          : task === 'submit' ? await participant.submit(body)
+          : await participant.receipt(body.signature, body.lastValidBlockHeight);
+        return json(res, 200, result);
+      } catch {
+        // The service reports uncertain broadcasts as pending. A rejected
+        // preparation must never expose RPC URLs, simulation logs or wire bytes.
+        return json(res, 409, { error: 'Farm request could not be verified. Refresh the position.' });
+      }
     }
     if (p === '/api/guard' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, guard ? guard.request() : emptyGuard()); }
     if (p === '/api/engine/status' && method === 'GET') {
