@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import bs58 from 'bs58';
-import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { createFarmService } from '../server/chain/farm-service.mjs';
 import { checkIntent } from '../src/lib/farm-intent.mjs';
 
@@ -286,6 +286,55 @@ test('Farm service refuses missing or corrupted signatures and valid signatures 
     await assert.rejects(checkIntent(intent(input), ticket.transaction, body.signed));
     await assert.rejects(service.submit(body));
     assert.equal(rpc.broadcasts.length, 0);
+  }
+});
+
+test("Farm service sends a reply that carries only the wallet's own guard around the prepared request", async () => {
+  const lighthouse = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+  const guard = owner => new TransactionInstruction({ programId: lighthouse, data: Buffer.from([9, 1]),
+    keys: [{ pubkey: new PublicKey(owner), isSigner: false, isWritable: false }] });
+  for (const wrap of [
+    (tx, owner) => { tx.add(guard(owner)); },
+    tx => { tx.instructions.unshift(ComputeBudgetProgram.setComputeUnitLimit({ units: 90_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 4000 })); },
+    (tx, owner) => { tx.instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }), guard(owner)); tx.add(guard(owner)); },
+  ]) {
+    const { service, input, owner, sign, rpc } = fixture();
+    const ticket = await service.prepare(input);
+    const body = sign(ticket, tx => wrap(tx, owner));
+    assert.notEqual(body.signed.length, ticket.transaction.length);
+    const signature = await checkIntent(intent(input), ticket.transaction, body.signed);
+    assert.deepEqual(await service.submit(body), { signature, status: 'finalized', slot: slot + 1 });
+    // The signed simulation and the one broadcast both carry the reply, not the proposal.
+    assert.deepEqual(rpc.simulations.map(s => s.options.sigVerify), [false, true]);
+    assert.ok(rpc.simulations[1].bytes.equals(Buffer.from(body.signed, 'base64')));
+    assert.equal(rpc.broadcasts.length, 1);
+    assert.ok(rpc.broadcasts[0].bytes.equals(Buffer.from(body.signed, 'base64')));
+    // The ticket is spent: neither the guarded reply nor a plain one is sent again.
+    await assert.rejects(service.submit(body));
+    await assert.rejects(service.submit(sign(ticket)));
+    assert.equal(rpc.broadcasts.length, 1);
+  }
+});
+
+test('Farm service refuses a reply with anything but a wallet guard beside the request', async () => {
+  const stranger = Keypair.generate();
+  for (const alter of [
+    (tx, owner) => { tx.add(SystemProgram.transfer({ fromPubkey: new PublicKey(owner), toPubkey: stranger.publicKey, lamports: 1 })); },
+    tx => { tx.add(tx.instructions[0]); },
+    tx => { tx.add(new TransactionInstruction({ programId: tx.instructions[0].programId, data: Buffer.from([2, 19, 0, 0, 0, 0, 0, 0, 0]), keys: tx.instructions[0].keys })); },
+    tx => { tx.add(new TransactionInstruction({ programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), data: Buffer.from([9]), keys: [tx.instructions[0].keys[6]] })); },
+    tx => { tx.instructions[0].keys[3] = { ...tx.instructions[0].keys[3], isWritable: true }; tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 })); },
+    tx => { tx.instructions[0] = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }); },
+    tx => { tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 })); tx.recentBlockhash = bs58.encode(Buffer.alloc(32, 66)); },
+  ]) {
+    const { service, input, owner, sign, rpc } = fixture();
+    const ticket = await service.prepare(input);
+    const body = sign(ticket, tx => alter(tx, owner));
+    await assert.rejects(checkIntent(intent(input), ticket.transaction, body.signed));
+    await assert.rejects(service.submit(body));
+    assert.equal(rpc.broadcasts.length, 0);
+    // A refused reply does not spend the request: the plain signature still goes through.
+    assert.equal((await service.submit(sign(ticket))).status, 'finalized');
   }
 });
 

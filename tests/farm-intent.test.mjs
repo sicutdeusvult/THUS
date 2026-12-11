@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { checkIntent } from '../src/lib/farm-intent.mjs';
 import { TEST_OWNER, unsignedFarmAction } from './fixtures/farm-actions.mjs';
@@ -80,4 +80,54 @@ test('Farm verifies a disposable synthetic signature and rejects a re-signed mes
     await assert.rejects(checkIntent(input,unsigned,reply));
   }
   await assert.rejects(checkIntent(input,signed));
+});
+
+test("Farm accepts a wallet's own compute budget or assertion guard around the unchanged request, and nothing else", async () => {
+  // Test-only key and offline blockhashes. The reply is what a wallet could return, never a prepared proposal.
+  const key = Keypair.generate(), other = Keypair.generate();
+  const tx = read(unsignedFarmAction('create',0n,0n));
+  const ix = tx.instructions[0];
+  ix.keys[0].pubkey = key.publicKey;
+  ix.keys[2].pubkey = PublicKey.findProgramAddressSync(
+    [Buffer.from('wallet-v2'),ix.keys[1].pubkey.toBuffer(),key.publicKey.toBuffer()],ix.programId)[0];
+  const input = {owner:key.publicKey.toBase58(),action:'create',nonce:0n,amountRaw:0n};
+  const unsigned = encode(new Transaction({feePayer:key.publicKey,recentBlockhash:hash(71)}).add(ix));
+  const lighthouse = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+  const guard = new TransactionInstruction({programId:lighthouse,data:Buffer.from([9,1]),keys:[{pubkey:key.publicKey,isSigner:false,isWritable:false}]});
+  const price = ComputeBudgetProgram.setComputeUnitPrice({microLamports:5000}), limit = ComputeBudgetProgram.setComputeUnitLimit({units:60000});
+  const reply = (instructions,n=71,signers=[key]) => {
+    const signed = new Transaction({feePayer:key.publicKey,recentBlockhash:hash(n)}).add(...instructions);
+    signed.sign(...signers);
+    return signed;
+  };
+  for (const instructions of [[ix,guard],[limit,price,ix],[price,ix,guard,guard],[guard,ix]]) {
+    const signed = reply(instructions);
+    assert.equal(await checkIntent(input,unsigned,encode(signed)),bs58.encode(signed.signature));
+  }
+  const altered = change => { const copy = new TransactionInstruction({programId:ix.programId,data:Buffer.from(ix.data),keys:ix.keys.map(k=>({...k}))}); change(copy); return copy; };
+  const outside = SystemProgram.transfer({fromPubkey:key.publicKey,toPubkey:other.publicKey,lamports:1});
+  for (const [label,signed] of Object.entries({
+    'a transfer beside the guard': reply([ix,guard,outside]),
+    'the request twice': reply([ix,ix,guard]),
+    'the request missing': reply([price,guard]),
+    'another Farm instruction': reply([ix,guard,altered(c=>{ c.data=Buffer.from([4,0,0,0,0,0,0,0,0]); })]),
+    'changed request data': reply([altered(c=>{ c.data=Buffer.from([5,0]); }),guard]),
+    'a replaced account': reply([altered(c=>{ c.keys[2]={...c.keys[2],pubkey:other.publicKey}; }),guard]),
+    'a readonly account made writable': reply([altered(c=>{ c.keys[1]={...c.keys[1],isWritable:true}; }),guard]),
+    'another blockhash': reply([ix,guard],72),
+    'a second signer': reply([ix,guard,SystemProgram.transfer({fromPubkey:other.publicKey,toPubkey:key.publicKey,lamports:1})],71,[key,other]),
+  })) await assert.rejects(checkIntent(input,unsigned,encode(signed)),label);
+  // A guarded reply must still carry the owner's signature over the bytes that will be sent.
+  const guardedReply = encode(reply([ix,guard]));
+  await assert.rejects(checkIntent(input,unsigned,change(guardedReply,b=>{ b[2]^=1; })));
+  await assert.rejects(checkIntent(input,unsigned,change(guardedReply,b=>{ b[b.length-1]^=1; })));
+  await assert.rejects(checkIntent(input,unsigned,Buffer.concat([Buffer.from(guardedReply,'base64'),Buffer.of(0)]).toString('base64')));
+  const foreign = new Transaction({feePayer:other.publicKey,recentBlockhash:hash(71)}).add(ix,guard);
+  foreign.sign(other,key);
+  await assert.rejects(checkIntent(input,unsigned,encode(foreign)));
+  const versioned = new VersionedTransaction(new TransactionMessage({payerKey:key.publicKey,recentBlockhash:hash(71),instructions:[ix,guard]}).compileToV0Message());
+  versioned.sign([key]);
+  await assert.rejects(checkIntent(input,unsigned,Buffer.from(versioned.serialize()).toString('base64')));
+  // The proposal itself is still exact: a guard is the wallet's to add, never the server's.
+  await assert.rejects(checkIntent(input,encode(new Transaction({feePayer:key.publicKey,recentBlockhash:hash(71)}).add(ix,guard))));
 });
