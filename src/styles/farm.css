@@ -40,3 +40,22 @@
 @media (max-width: 959px) {
   .farm-shell .main { padding-bottom: calc(var(--bar) + 16px + env(safe-area-inset-bottom)); }
 }
+
+.farm-preview { display: grid; gap: 24px; border-top: 1px solid var(--line); padding-top: 26px; margin-top: 24px; }
+.farm-preview > div { min-width: 0; }
+.farm-preview input { width: 100%; min-width: 0; }
+.farm-preview input[type=range] { accent-color: var(--lemon); margin: 0; min-height: 28px; }
+.farm-preview .field input { min-height: 50px; font-weight: 800; font-size: 1.25rem; }
+.farm-preview .panel .h2 { color: var(--lemon); }
+.farm-balances { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; margin-block: 16px; }
+.farm-balances dt { color: var(--mist); font-size: .92rem; }
+.farm-balances dd { font-weight: 800; font-size: 1.12rem; }
+@media (min-width: 840px) {
+  .farm-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: clamp(24px, 4vw, 64px); }
+}
+
+.farm-participant { margin-bottom: 28px; }
+.farm-participant > .btn { align-self: flex-start; }
+.farm-controls { border: 0; min-inline-size: 0; margin: 0; }
+.farm-controls .field input { min-height: 48px; min-width: 0; }
+.farm-controls:disabled { opacity: .8; }

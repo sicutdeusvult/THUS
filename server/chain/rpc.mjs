@@ -43,7 +43,7 @@ export function rpcUrls(env = process.env) {
 }
 
 /** A web3.js Connection over the endpoints, with failover. `fetchImpl` is the network (tests hand in their own). */
-export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch } = {}) {
+export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch, sendOnce = false } = {}) {
   if (!urls?.length) throw new Error('SOLANA_RPC_URL is not set');
   const eps = urls.map(url => ({ url, host: hostOf(url), coolUntil: 0, fails: 0, calls: 0, errors: 0, limited: 0 }));
   /* how long an endpoint rests grows with each failure in a row, up to `most` */
@@ -54,7 +54,10 @@ export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch } = {}) {
     let method = ''; try { method = JSON.parse(String(init?.body || '')).method || ''; } catch { /* batch or unknown request */ }
     const historyRead = ['getTransaction', 'getSignaturesForAddress', 'getProgramAccounts', 'getTokenLargestAccounts'].includes(method);
     const triedForMethod = new Set(); let methodResponse;
-    let last; const tries = Math.max(3, eps.length * 2);
+    // A Farm submission has its own signed receipt reconciliation. Keep normal
+    // failover for reads and for clients that did not opt into single delivery.
+    const once = sendOnce && method === 'sendTransaction';
+    let last; const tries = once ? 1 : Math.max(3, eps.length * 2);
     for (let attempt = 0; attempt < tries; attempt++) {
       const choices = historyRead ? eps.filter(e => !triedForMethod.has(e)) : eps;
       if (!choices.length) break;
@@ -63,7 +66,7 @@ export function makeRpc({ urls, timeoutMs = 10_000, fetchImpl = fetch } = {}) {
       if (rest > 0) { if (rest > WAIT_AT_MOST) { last ||= new Error(`the RPC node ${e.host} is not answering`); break; } await sleep(rest); }
       const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
-        const res = await fetchImpl(e.url, { ...init, signal: ac.signal }); e.calls++;
+        const res = await fetchImpl(e.url, { ...init, ...(once ? { redirect:'error' } : {}), signal: ac.signal }); e.calls++;
         if ([429, 500, 502, 503, 504].includes(res.status)) { e.limited++; cool(e, 15_000); last = new Error(`the RPC node ${e.host} answered ${res.status}`); continue; }
         if (historyRead && res.status === 403) { e.errors++; if (eps.length === 1) return res; triedForMethod.add(e); methodResponse = res; continue; }
         if (res.status === 401 || res.status === 403) { e.errors++; cool(e, 60_000); last = new Error(`the RPC node ${e.host} refused the key (${res.status})`); continue; }

@@ -100,4 +100,8 @@ test('Farm status is unavailable in preview and exposes no POST route', async ()
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(response.body, { depositsEnabled: false, error: 'Farm status unavailable' });
   assert.equal((await post('/api/farm/status', {})).status, 404);
+  for (const action of ['position','prepare','submit','receipt','bootstrap']) {
+    assert.equal((await post('/api/farm/' + action, {})).status, 404);
+    assert.equal((await get('/api/farm/' + action)).status, 404);
+  }
 });
