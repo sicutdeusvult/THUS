@@ -6,14 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, world, sign, big } from './helpers/chain.mjs';
 import { readTransaction } from '../server/chain/tx.mjs';
-import { DBC } from './helpers/bank.mjs';
+import { DBC, DAMM_V2 } from './helpers/bank.mjs';
 
 const opts = { skip, timeout: 240_000 };
 const refused = async (run, status, words) => { let err = null; try { await run(); } catch (e) { err = e; } assert.ok(err, 'it should have been refused'); assert.equal(err.statusCode, status, err.message); if (words) assert.match(err.message, words); return err; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v)); return b; };
 /** Whether the pool program's instruction in a built trade carries `least` as one of its numbers: the least the pool itself will hold the trade to. */
-const carries = (prepared, least) => readTransaction(Buffer.from(prepared.transaction, 'base64')).instructions.filter(ix => ix.p === DBC).some(ix => Buffer.from(ix.d, 'base64').includes(u64(least)));
+const carries = (prepared, least, program = DBC) => readTransaction(Buffer.from(prepared.transaction, 'base64')).instructions.filter(ix => ix.p === program).some(ix => Buffer.from(ix.d, 'base64').includes(u64(least)));
 
 test('a trade is held to the least its quote named: built to give no less, and not built once the pool has moved past it', opts, async () => {
   const w = await world(); const { coin } = await w.launch(); const buyer = w.wallet(60), other = w.wallet(200); w.B.nextSlot(1); const owner = buyer.publicKey.toBase58();
@@ -44,6 +44,26 @@ test('a trade is held to the least its quote named: built to give no less, and n
   /* what is no amount is refused in words */
   for (const bad of ['-1', '1.5', 'lots', '18446744073709551616', '9'.repeat(21), {}]) await refused(() => w.chain.prepareTrade({ ...buy, owner, minOut: bad }), 400, /the least to receive must be a whole number of raw units/);
   for (const none of [undefined, null, '']) assert.ok((await w.chain.prepareTrade({ ...buy, owner, minOut: none })).txId);
+});
+
+test('after graduation a trade is held to its quote the same way, in the pool the coin graduated into', opts, async () => {
+  const w = await world(); const { coin } = await w.launch(); w.B.nextSlot(1); await w.graduate(coin); w.B.nextSlot(2); const buyer = w.wallet(50), other = w.wallet(300); const owner = buyer.publicKey.toBase58();
+  const buy = { coin: coin.id, side: 'buy', amount: '1000000000', slippageBps: 300 }; const shown = await w.chain.quote(buy); assert.equal(shown.phase, 'graduated');
+  /* the slippage a trader chooses is the slippage the trade gets, to the unit, on both sides of the pool and on the curve alike */
+  const { coin: young } = await w.launch({ ticker: 'YOUNG' }); w.B.nextSlot(1);
+  for (const [c, side, amount] of [[coin, 'buy', '1000000000'], [coin, 'sell', '50000000000'], [young, 'buy', '1000000000']]) for (const bps of [1, 50, 100, 300, 500, 5000]) {
+    const q = await w.chain.quote({ coin: c.id, side, amount, slippageBps: bps }); assert.equal(q.minOut, (BigInt(q.out) * BigInt(10000 - bps) / 10000n).toString(), `${q.phase}, ${side}: ${bps} basis points are ${bps} basis points`);
+  }
+  const same = await w.chain.prepareTrade({ ...buy, owner, minOut: shown.minOut }); assert.equal(same.quote.minOut, shown.minOut); assert.ok(carries(same, shown.minOut, DAMM_V2), 'the pool itself is told the least');
+  /* a small buy by someone else first: the trade is held to what the page showed, not to the new quote's lower least */
+  await w.trade(coin, other, 'buy', 1_000_000_000n); const now = await w.chain.quote(buy); assert.ok(BigInt(now.minOut) < BigInt(shown.minOut) && BigInt(now.out) >= BigInt(shown.minOut), `${shown.out} → ${now.out}`);
+  const held = await w.chain.prepareTrade({ ...buy, owner, minOut: shown.minOut }); assert.equal(held.quote.minOut, shown.minOut); assert.ok(carries(held, shown.minOut, DAMM_V2)); assert.equal(carries(held, now.minOut, DAMM_V2), false);
+  /* a large one: past what the page showed, nothing is built */
+  await w.trade(coin, other, 'buy', 150_000_000_000n, 5000); const moved = await refused(() => w.chain.prepareTrade({ ...buy, owner, minOut: shown.minOut }), 409, /the price moved since the quote/); assert.equal(moved.quote.phase, 'graduated');
+  /* and the held trade from before it lands only at its least or better: the pool refuses it now */
+  await refused(() => w.chain.submit(held.txId, sign(held.transaction, buyer)), 409);
+  const fresh = await w.chain.quote(buy); const ok = await w.chain.prepareTrade({ ...buy, owner, minOut: fresh.minOut }); const res = await w.chain.submit(ok.txId, sign(ok.transaction, buyer)); assert.ok(res.signature);
+  assert.ok(BigInt((await w.chain.walletView(coin.id, owner)).tokens) >= BigInt(fresh.minOut), 'the wallet holds at least what the quote named');
 });
 
 test('many quotes of one coin in one moment are one question to the chain, and a reading from before a trade is not kept after it', opts, async () => {

@@ -128,7 +128,8 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
     if (r.phase === 'graduated') {
       /* a pool opens at the second it was made, by the cluster's clock: a quote asked in that very moment, with a clock read a moment earlier, finds it not open yet */
       const st = r.damm.st; const opened = Number(st.activationPoint?.toString?.() ?? 0); const bySlot = Number(st.activationType) === 0; /* the clock here is never taken to be before the pool's own first moment */
-      let q; try { q = cp.getQuote({ inAmount: amountIn, inputTokenMint: sell ? new PublicKey(coin.chain.mint) : NATIVE_MINT, slippage: slippageBps / 100, poolState: st, currentTime: bySlot ? r.t.time : Math.max(r.t.time, opened), currentSlot: bySlot ? Math.max(r.t.slot, opened) : r.t.slot, tokenADecimal: 6, tokenBDecimal: 9 }); }
+      /* this SDK takes the slippage in basis points, like the curve's */
+      let q; try { q = cp.getQuote({ inAmount: amountIn, inputTokenMint: sell ? new PublicKey(coin.chain.mint) : NATIVE_MINT, slippage: slippageBps, poolState: st, currentTime: bySlot ? r.t.time : Math.max(r.t.time, opened), currentSlot: bySlot ? Math.max(r.t.slot, opened) : r.t.slot, tokenADecimal: 6, tokenBDecimal: 9 }); }
       catch (e) { const text = String(e?.message || e); throw fail(/disabled/i.test(text) ? 'the graduated pool is just opening: try again in a moment' : /liquidity|amount/i.test(text) ? 'the pool does not hold that much' : `no quote: ${text.slice(0, 140)}`, 409); }
       const fee = big(q.totalFee); if (big(q.swapOutAmount) <= 0n) throw fail('that amount is too small to trade');
       return { r, q: { phase: 'graduated', side, amountIn: amount.toString(), used: big(q.consumedInAmount ?? amountIn).toString(), refund: '0', out: big(q.swapOutAmount).toString(), minOut: big(q.minSwapOutAmount).toString(),
