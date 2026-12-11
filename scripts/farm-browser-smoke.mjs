@@ -102,7 +102,9 @@ try {
       principalRaw:'0',freeRaw:'0',paidRaw:'109500000000',reservedRaw:'0',recoveredRaw:'59890500000000',
     }},
   };
-  // Only the Markets side of a navigation test gets the application shell.
+  // Only requests dispatched from the Markets route during navigation get shell fixtures.
+  // CDP delivery and keyboard/touch navigation are asynchronous; a Node-side flag alone
+  // cannot distinguish an old Markets poll from a request dispatched on Farm.
   const markets=new Map([
     ['/api/config',{mode:'mainnet',chain:{ready:true},menu:{block0Bps:100},
       kernel:{backend:'mirror'},proofs:{checked:null},links:{},samples:false}],
@@ -138,7 +140,8 @@ try {
         responseHeaders:[{name:'Content-Type',value:fixture[0]},{name:'Cache-Control',value:'no-store'}],
         body:Buffer.from(fixture[1]).toString('base64')});
     }
-    if(allowMarkets && request.method==='GET' && url.origin===origin && markets.has(url.pathname)){
+    const dispatchRoute=Object.entries(request.headers).find(([name])=>name.toLowerCase()==='x-thus-test-dispatch-route')?.[1];
+    if(allowMarkets && dispatchRoute==='/' && request.method==='GET' && url.origin===origin && markets.has(url.pathname)){
       return call('Fetch.fulfillRequest',{requestId,responseCode:200,
         responseHeaders:[{name:'Content-Type',value:'application/json'}],
         body:Buffer.from(JSON.stringify(markets.get(url.pathname))).toString('base64')});
@@ -164,7 +167,23 @@ try {
   await call('Network.enable');
   await call('Network.setCacheDisabled',{cacheDisabled:true});
   await call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:"window.walletCalls=0; window.solana={connect(){window.walletCalls++;throw Error('Unexpected wallet connection')}};"});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+    window.walletCalls=0;
+    window.solana={connect(){window.walletCalls++;throw Error('Unexpected wallet connection')}};
+    // Label same-origin GETs at dispatch, not when the paused request reaches Node.
+    // Test browser only; never forwarded to an actual API.
+    const realFetch=window.fetch.bind(window);
+    window.fetch=(input,init)=>{
+      const req=new Request(input,init);
+      const url=new URL(req.url);
+      if(req.method==='GET' && url.origin===location.origin && (url.pathname==='/api' || url.pathname.startsWith('/api/'))){
+        const headers=new Headers(req.headers);
+        headers.set('X-THUS-Test-Dispatch-Route',location.pathname);
+        return realFetch(new Request(req,{headers}));
+      }
+      return realFetch(req);
+    };
+  `});
   // Bypass React's own value tracker, then dispatch the same event as user input.
   const edit=(id,value)=>evaluate('('+function(id,value){
     const input=document.getElementById(id);
@@ -291,15 +310,20 @@ try {
     await call('Page.navigate',{url:origin+'/'});
     await waitMarkets();
     const before=statusReads;
-    allowMarkets=false;
+    // Markets may still poll before the click is delivered. Its GET fixtures are
+    // allowed only with the dispatch-time Markets route; Farm cannot use them.
     await follow(nav+' a[href="/farm"]','Farm',mobile);
     await until(async()=>statusReads>before && await evaluate("location.pathname==='/farm' && /Awaiting initialization/i.test(document.body.innerText)"),stage,12000);
     assert.match(await evaluate('document.body.innerText'),/Deposits unavailable/i);
     assert.equal(await evaluate("document.querySelector('form,.btn-wallet') === null && window.walletCalls===0"),true);
     const current=nav+' a[href="/farm"][aria-current="page"]';
     assert.equal(await evaluate('!!document.querySelector('+JSON.stringify(current)+')?.getClientRects().length'),true);
+    // Remain on Farm longer than both Markets poll intervals (4s and 10s).
+    // Any stale/new API poll dispatched on Farm must remain blocked.
+    await sleep(10200);
+    assert.deepEqual(blocked,[],'Unexpected network requests while on Farm: '+JSON.stringify(blocked));
+    assert.deepEqual(exceptions,[]);
     stage='Farm back to Markets at '+width+'px';
-    allowMarkets=true;
     await follow(backLink,'Back to markets',mobile);
     await waitMarkets();
     assert.equal(await evaluate('window.walletCalls'),0);
