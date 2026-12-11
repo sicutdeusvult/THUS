@@ -49,7 +49,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { json, send, fail, readJson, readBytes, clientOf, rateLimiter, serveSite } from './server/http.mjs';
+import { json, send, fail, readJson, readBytes, clientResolver, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
@@ -107,6 +107,8 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   }) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
+  const clientOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
+  const admit = apiCapacity();
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
   const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), nightly: limit(12, 3_600_000) };
   const within = (name, req, words) => { if (!limits[name](clientOf(req))) throw fail(`too many ${words}, wait a minute`, 429); };
@@ -273,7 +275,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const server = http.createServer(async (req, res) => {
     let url; try { url = new URL(req.url || '/', 'http://localhost'); } catch { return send(res, 400, 'Bad request\n', { 'Content-Type': 'text/plain; charset=utf-8' }); }
     try {
-      if (url.pathname.startsWith('/api/')) return await routes(req, res, url);
+      if (url.pathname.startsWith('/api/')) return await admit(req.method, url.pathname, () => routes(req, res, url));
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed\n', { 'Content-Type': 'text/plain; charset=utf-8' });
       const pic = chain && url.pathname.match(/^\/media\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/);
       if (pic) { const image = chain.media.readImage(pic[1]); if (!image) return send(res, 404, 'Not found\n', { 'Content-Type': 'text/plain; charset=utf-8' }); return send(res, 200, req.method === 'HEAD' ? '' : image.bytes, { 'Content-Type': image.mime, 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
