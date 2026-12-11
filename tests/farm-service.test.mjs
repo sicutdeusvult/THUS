@@ -150,6 +150,25 @@ test('Farm preparation quota includes in-flight amounts and leaves other owners 
   assert.equal(rpc.broadcasts.length,1);
 });
 
+test('Farm preparation shares owner capacity across HTTP clients without splitting or reassigning tickets', async () => {
+  const { service, input, rpc } = fixture();
+  const ask = (i, client) => service.prepare({...input, amountRaw:String(BigInt(input.amountRaw)+BigInt(i))},client);
+  const first = await Promise.allSettled(Array.from({length:8},(_,i) => ask(i,'client-A')));
+  assert.equal(first.filter(r => r.status === 'fulfilled').length,4);
+  assert.equal(rpc.reads.length,4);
+  const shared = first[0].value;
+  assert.ok(shared.id);
+  assert.deepEqual(await ask(0,'client-B'),shared);
+  await assert.rejects(ask(4,'client-A'));
+  const other = await Promise.all([4,5,6,7].map(i => ask(i,'client-B')));
+  assert.equal(new Set(other.map(t => t.id)).size,4);
+  await assert.rejects(ask(8,'client-C'));
+  assert.deepEqual(await ask(0,'client-C'),shared);
+  rpc.time += 60000;
+  assert.ok((await ask(8,'client-A')).id);
+  assert.equal(rpc.broadcasts.length,0);
+});
+
 test('Farm service prevents a fresh ticket from replaying a consumed message even after transport loss and ticket expiry', async () => {
   const { service, input, rpc, sign } = fixture();
   const ticket = await service.prepare(input);

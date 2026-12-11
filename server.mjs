@@ -142,7 +142,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       const body = await readJson(req, 4096);
       try {
         const result = task === 'position' ? await participant.position(body.owner, body.minSlot)
-          : task === 'prepare' ? await participant.prepare(body)
+          : task === 'prepare' ? await participant.prepare(body,clientOf(req))
           : task === 'submit' ? await participant.submit(body)
           : await participant.receipt(body.signature, body.lastValidBlockHeight);
         return json(res, 200, result);

@@ -64,34 +64,39 @@ async function simulate(conn,bytes,minContextSlot,sigVerify) {
 }
 
 export function createFarmService({ conn, observe = observePosition, now = Date.now }) {
-  const limit = 512, perOwner = 8;
+  const limit = 512, perOwner = 8, perClientOwner = 4;
   const pending = new Map(), preparing = new Map(), consumed = new Map();
   let finalizedHeight = 0;
   const position = (owner, minSlot = FARM_BUILD.slot) => observe(conn, owner, minSlot);
   const removeExpired = () => {
     for (const [id,item] of pending) if (now() >= item.expiresAt) pending.delete(id);
   };
-  async function prepare(input) {
+  async function prepare(input, client = null) {
     const request = intent(input);
     const key = [request.owner, request.action, request.nonce, request.amount].join(':');
-    if (preparing.has(key)) return preparing.get(key);
+    if (preparing.has(key)) return preparing.get(key).work;
     removeExpired();
-    // Count outstanding preparations too. Public requests cannot reserve all
-    // tickets for one actor by varying the amount, or replace a live ticket.
-    const reserved = new Set(preparing.keys());
+    // The HTTP route supplies the rate-limit client separately from the body.
+    // This is a fairness limit, never evidence of ownership. Include all actions
+    // so invalid nonce variants cannot occupy every slot during RPC reads.
+    const requester = client === null ? null : createHash('sha256').update(client).digest('hex');
+    const reserved = new Map(preparing);
     let existing;
     for (const item of pending.values()) {
-      reserved.add(item.key);
+      reserved.set(item.key,item);
       if (item.key === key) existing = item;
     }
-    if (!existing) guard(reserved.size < limit &&
-      [...reserved].filter(k => k.startsWith(request.owner + ':')).length < perOwner);
-    const work = issue(request,key,existing);
-    preparing.set(key,work);
+    if (!existing) {
+      const owned = [...reserved].filter(([k]) => k.startsWith(request.owner + ':'));
+      guard(reserved.size < limit && owned.length < perOwner);
+      if (requester !== null) guard(owned.filter(([,v]) => v.requester === requester).length < perClientOwner);
+    }
+    const work = issue(request,key,existing,requester);
+    preparing.set(key,{work,requester:existing ? existing.requester : requester});
     try { return await work; }
     finally { preparing.delete(key); }
   }
-  async function issue(request,key,existing) {
+  async function issue(request,key,existing,requester) {
     const state = await position(request.owner);
     admissible(request,state);
     if (existing) {
@@ -112,7 +117,7 @@ export function createFarmService({ conn, observe = observePosition, now = Date.
     const simulated = await simulate(conn,bytes,context.slot,false);
     const id = randomBytes(24).toString('hex'), expiresAt = now() + 60000;
     guard(pending.size < limit && !pending.has(id) && !consumed.has(digest));
-    const item = {id,key,digest,request,bytes,expiresAt,slot:context.slot,simulated,lastHeight:value.lastValidBlockHeight};
+    const item = {id,key,digest,request,requester,bytes,expiresAt,slot:context.slot,simulated,lastHeight:value.lastValidBlockHeight};
     pending.set(id,item);
     return ticket(item);
   }

@@ -100,12 +100,18 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [locked, owner, refresh])
 
+  // A delayed response from an earlier visit must never clear a newer request.
+  function clearPending(expected: string) {
+    if (active.current && previous(owner)?.signature === expected) {
+      try { sessionStorage.removeItem(pendingKey(owner)) } catch { /* optional persistence */ }
+    }
+  }
   function finish(result: Receipt, expected: string) {
     valid(result.signature === expected)
     if (result.status === 'pending') return
     valid((result.status === 'finalized' || result.status === 'failed' || result.status === 'expired') && seconds(result.slot) && result.slot > 0)
-    try { sessionStorage.removeItem(pendingKey(owner)) } catch { /* optional persistence */ }
     if (!active.current) return
+    clearPending(expected)
     floor.current = Math.max(floor.current, result.slot)
     setReceipt(result)
     setView(null)
@@ -149,8 +155,8 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
         finish(await post<Receipt>('submit', { id:ticket.id, signed }),signature)
       } catch (e) {
         if (e instanceof Rejected) {
-          try { sessionStorage.removeItem(pendingKey(owner)) } catch { /* optional persistence */ }
-          setReceipt(null)
+          clearPending(signature)
+          if (active.current) setReceipt(null)
           throw e
         }
         // A lost response cannot prove rejection. Keep controls locked for receipt lookup.
