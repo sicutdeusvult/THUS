@@ -287,6 +287,10 @@ The chain, against Meteora's own builds of the Dynamic Bonding Curve and DAMM v2
 
 The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Meteora's own toolkit tests with, at a pinned commit, and checks their hashes. They are test builds, not copies of the accounts deployed on mainnet, and nothing here claims the two are the same build. A running server finds that out (the watch), and `npm run nightly -- --rpc` runs the same tests against the builds mainnet holds. That last path reads mainnet, and from where this was built it could only be tried against a local chain standing in for it.
 
+## Security
+
+Found a flaw? Report it privately: [SECURITY.md](SECURITY.md) says how, what is in scope and how to test without touching anyone's money. What in this repository is not THUS's own is named in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Notes
 
 - The only third parties a server on chain talks to are your RPC endpoint, the source of the price of SOL (Jupiter's price API, asked about once a minute while somebody is looking, and not at all with `THUS_USD=0`) and, if you set a key, Pinata. The request for the price carries nothing about a visitor. The fonts are bundled, and a visitor's browser talks to this server only.
