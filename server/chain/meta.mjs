@@ -162,20 +162,20 @@ export function openMedia({ dir, publicUrl, pinataJwt = '', pinataUrl = 'https:/
     if (at >= 0 || mine) noted();
   };
   const named = () => new Set([...keptUris() || []].filter(Boolean).map(String));
-  /** Take away the pins of launches that never happened: each is tried again later when Pinata does not answer, and left there after ten tries. */
-  async function flush() {
-    for (const u of [...unpins]) {
-      if (u.next > clock()) continue;
-      await inLine(u.key, async () => {
-        if (!unpins.includes(u)) return; /* asked for again meanwhile: it stays */
-        if (u.cid && named().has(`ipfs://${u.cid}`)) { unpins.splice(unpins.indexOf(u), 1); noted(); return; } /* a listed coin's record or metadata file names it: it stays, whoever pinned it */
-        const gone = pinataJwt ? await unpin(u.pin) : false; if (!unpins.includes(u)) return;
-        if (gone || ++u.tries >= 10) { unpins.splice(unpins.indexOf(u), 1); if (!gone) log(`[thus] a file of a launch that never happened could not be taken off IPFS and is left there (pin ${u.pin})`); }
-        else u.next = clock() + Math.min(6 * 3600_000, 30_000 * 2 ** u.tries);
-        noted();
-      });
-    }
+  /** Take away the pins of launches that never happened: each is tried again later when Pinata does not answer, and left there after
+   *  ten tries. One pass at a time: whoever asks while one is under way waits for that one, which goes on until nothing is due. */
+  async function takeOff(u) {
+    await inLine(u.key, async () => {
+      if (!unpins.includes(u) || u.next > clock()) return; /* asked for again meanwhile: it stays */
+      if (u.cid && named().has(`ipfs://${u.cid}`)) { unpins.splice(unpins.indexOf(u), 1); noted(); return; } /* a listed coin's record or metadata file names it: it stays, whoever pinned it */
+      const gone = pinataJwt ? await unpin(u.pin) : false; if (!unpins.includes(u)) return;
+      if (gone || ++u.tries >= 10) { unpins.splice(unpins.indexOf(u), 1); if (!gone) log(`[thus] a file of a launch that never happened could not be taken off IPFS and is left there (pin ${u.pin})`); }
+      else u.next = clock() + Math.min(6 * 3600_000, 30_000 * 2 ** u.tries);
+      noted();
+    });
   }
+  let flushing = null;
+  const flush = () => (flushing ||= (async () => { for (let due = unpins.filter(u => u.next <= clock()); due.length; due = unpins.filter(u => u.next <= clock())) for (const u of due) await takeOff(u); })().finally(() => { flushing = null; }));
   const pinnedAt = id => { const note = noteFile(id); const uri = pinataJwt && fs.existsSync(note) ? fs.readFileSync(note, 'utf8').trim() : ''; return /^ipfs:\/\/[A-Za-z0-9]{40,100}$/.test(uri) ? uri : ''; };
 
   return {

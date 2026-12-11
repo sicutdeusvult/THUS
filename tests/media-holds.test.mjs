@@ -130,6 +130,18 @@ test('a pin that could not be taken off is tried again later, and is kept after 
   assert.equal(logs.filter(m => /could not be taken off IPFS and is left there/.test(m)).length, 3);
 });
 
+test('taking pins off IPFS is one pass at a time, and giving a launch up does not wait for it', async () => {
+  const P = pinata(); const slow = async (url, init) => { if (init?.method === 'DELETE') await new Promise(r => setTimeout(r, 40)); return P.fetchImpl(url, init); };
+  const dir = emptyDir(); const media = openMedia({ dir, publicUrl: 'https://thus.example', pinataJwt: 'JWT', fetchImpl: slow });
+  const picture = await media.saveImage(jpg(21)); const a = media.begin({ image: picture.id }); await build(media, picture, a, 1); const other = await media.saveImage(jpg(22)); const b = media.begin({ image: other.id }); await build(media, other, b, 2);
+  /* given up: gone from the disk before Pinata has been asked anything */
+  const first = media.release(a); assert.deepEqual([files(dir, 'meta').length, files(dir, 'certs').length, media.usage().holds, P.count('DELETE')], [1, 2, 1, 0], 'the other launch\'s metadata file, and its certificate with the note of its pin');
+  const second = media.release(b); assert.deepEqual([files(dir, 'meta'), files(dir, 'certs'), media.usage().holds, P.kept.size], [[], [], 0, 6]);
+  /* whoever asks meanwhile waits for the pass that is under way, and that pass goes on until nothing is left to take off */
+  await Promise.all([first, second, media.flush(), media.flush()]); assert.equal(P.count('DELETE'), 6, 'each file asked for once'); assert.equal(P.kept.size, 0);
+  await media.flush(); assert.equal(P.count('DELETE'), 6);
+});
+
 test('two launches built at the same moment with one new picture and certificate pin each of them once', async () => {
   const P = pinata(); const media = openMedia({ dir: emptyDir(), publicUrl: 'https://thus.example', pinataJwt: 'JWT', fetchImpl: P.fetchImpl });
   const picture = await media.saveImage(jpg(13)); const a = media.begin({ image: picture.id }), b = media.begin({ image: picture.id });

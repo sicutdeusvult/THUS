@@ -184,10 +184,10 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
      itself is not written down. */
   const WAITING_EACH = 3, WAITING_ALL = 256; const building = new Set(); const begun = new Set(); const salt = randomBytes(16);
   const visitor = from => (from ? createHash('sha256').update(salt).update(String(from)).digest('hex').slice(0, 16) : '');
+  const drop = p => { pending.delete(p.id); media.release(p.data?.hold).catch(() => undefined); };
   /** Make room for one more launch of this visitor. Their oldest launch that was built and never signed gives way to it: nothing of
    *  that one can be on chain, since the keys of its new accounts never signed. A launch that was sent is not given up like that
    *  (the chain says what became of it: `settle`), so a visitor with three of those waits. */
-  const drop = p => { pending.delete(p.id); media.release(p.data?.hold).catch(() => undefined); };
   function makeWay(by) {
     if (by) {
       let mine = media.holds().filter(h => h.by === by); let gave = false;
@@ -212,7 +212,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     if (cfg.leanCheck && leanCheck) { lean = await leanCheck(result.certificate, { env }); if (!lean.checked) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422); }
     const plan = result.plan; const { params, moved } = configParams(plan);
     const imageId = String(body?.image || '').trim(); if (!media.hasImage(imageId)) throw fail('a coin on chain needs a picture: upload one first');
-    const description = clean(body?.description, 500); const links = { website: body?.links?.website, x: body?.links?.x, telegram: body?.links?.telegram }; linksOf(links);
+    const description = clean(body?.description, 500); const links = { website: body?.links?.website, x: body?.links?.x, telegram: body?.links?.telegram }; linksOf(links); /* a link that is none is refused here, before anything is kept */
     /* Nobody has signed anything yet, so nothing is kept for good yet: what is written or pinned from here on waits with this hold
        (meta.mjs), and is taken away again unless the launch lands. The picture gives way to no other upload meanwhile. */
     const by = visitor(from); makeWay(by);
@@ -429,11 +429,14 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
    *  blockhash it carried is long too old by then. A reading taken at or after that very point then settles it: with the mint on
    *  chain the launch landed and everything stays, without it the launch never happened. Nothing is given up on an older answer. */
   async function settle() {
+    /* what was kept is removed from the disk here and now; taking its pins off IPFS goes on by itself and keeps nothing waiting */
+    const gone = id => { media.release(id).catch(() => undefined); };
+    const there = new Set(media.holds().map(h => h.id)); for (const id of begun) if (!there.has(id)) begun.delete(id);
     const waiting = new Set([...pending.values()].map(p => p.data?.hold).filter(Boolean)); let tip = null;
     for (const h of media.holds()) {
       if (building.has(h.id) || waiting.has(h.id) || (!begun.has(h.id) && Date.now() - h.at < NOT_OURS)) continue;
       try {
-        if (!h.sent) { await media.release(h.id); continue; }
+        if (!h.sent) { gone(h.id); continue; }
         if (!status.ready) continue;
         let mint; try { mint = new PublicKey(h.mint); } catch { media.keep(h.id); log('[thus] a launch that was sent names no mint that could be asked after: what it was built with is kept'); continue; }
         tip ||= await conn.getEpochInfo('confirmed'); if (!Number.isFinite(tip?.blockHeight) || !Number.isFinite(tip?.absoluteSlot)) throw new Error('the RPC node does not say how far the chain is');
@@ -441,10 +444,10 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
         if (tip.blockHeight < h.seen + QUARANTINE) continue;
         const read = await conn.getAccountInfoAndContext(mint, { commitment: 'confirmed', minContextSlot: tip.absoluteSlot });
         if (!(read?.context?.slot >= tip.absoluteSlot)) continue;
-        if (read.value) { media.keep(h.id); log(`[thus] ${h.mint} is on chain: what its launch was built with is kept`); } else await media.release(h.id);
+        if (read.value) { media.keep(h.id); log(`[thus] ${h.mint} is on chain: what its launch was built with is kept`); } else gone(h.id);
       } catch (e) { const text = String(e?.message || e); if (!/minimum context slot/i.test(text)) log(`[thus] what a launch kept could not be settled yet: ${text.slice(0, 120)}`); /* a node that is a moment behind: asked again at the next pass */ }
     }
-    await media.flush().catch(() => undefined);
+    media.flush().catch(() => undefined);
   }
 
   /* ------------------------------------------------------------ the list, read back from the chain (relist.mjs) */

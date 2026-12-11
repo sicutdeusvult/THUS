@@ -105,9 +105,10 @@ test('one visitor has three launches under way at the most: the oldest that nobo
 test('with a Pinata key, the pins of a launch nobody signed are taken off IPFS and those of a coin never are', opts, async () => {
   const P = pinata(); const w = await world({ env: { PINATA_JWT: 'JWT' }, engine: { fetchImpl: P.fetchImpl } }); const media = w.chain.media;
   const prep = await w.prepare(); assert.equal(P.kept.size, 3, 'the picture, the certificate and the metadata file'); await forgotten(w, prep); await w.chain.settle();
+  assert.deepEqual([media.usage().holds, ...kept(w)], [0, 0, 0], 'gone from the disk at once'); await media.flush(); /* and from IPFS as soon as Pinata has answered: nothing here waits for that */
   assert.equal(P.kept.size, 0); assert.equal(P.count('DELETE'), 3); assert.deepEqual([media.usage().holds, ...kept(w)], [0, 0, 0]);
   const { coin } = await w.launch(); assert.match(coin.chain.uri, /^ipfs:\/\/bafkrei/); assert.equal(P.kept.size, 3); const deletions = P.count('DELETE');
-  const prep2 = await w.prepare({ ticker: 'TWICE' }); assert.equal(P.kept.size, 5, 'the same picture is pinned once: only the new certificate and metadata file were added'); await forgotten(w, prep2); await w.chain.settle();
+  const prep2 = await w.prepare({ ticker: 'TWICE' }); assert.equal(P.kept.size, 5, 'the same picture is pinned once: only the new certificate and metadata file were added'); await forgotten(w, prep2); await w.chain.settle(); await media.flush();
   assert.equal(P.kept.size, 3); assert.equal(P.count('DELETE'), deletions + 2); assert.ok([...P.kept.values()].some(f => `ipfs://${f.cid}` === coin.chain.uri), 'the coin\'s metadata file is where the chain says it is');
   assert.ok([...P.kept.values()].some(f => `ipfs://${f.cid}` === coin.chain.imageUri)); assert.equal(media.sweep({ olderThanMs: -1 }).removed, 0);
 });
