@@ -41,6 +41,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The kernel and model programs and the manifest that are checked in can be older than the Lean files. A deploy rebuilds them
+      # with the pinned THUS Lean release before anything else (the prebuild step of `npm run build`), and so does a night: it then
+      # holds Meteora's programs to the model the Lean files give today, and the fixed tests that read the manifest find this build's.
+      - name: The Lean side, as a deploy builds it
+        env:
+          THUS_VERIFY_ATTESTATION: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: npm run prepare:lean
       - name: The local chain, with the builds this release pins
         run: npm run chain:fixture
       - name: A night of tests

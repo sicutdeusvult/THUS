@@ -48,7 +48,7 @@ The record says which builds, how many fixed tests passed, how many random trade
 
 ### Setting it up on GitHub
 
-The package carries the job: `.github/workflows/nightly.yml`. It runs once a night and can be started by hand. Give it three things, in the repository's settings under Secrets and variables, Actions:
+The package carries the job: `.github/workflows/nightly.yml`. It runs once a night and can be started by hand. It first builds the kernel and model programs from the Lean files with the pinned THUS Lean release, as a deploy does, so a night is held against what the Lean files say today and not against an older build of them. Give it three things, in the repository's settings under Secrets and variables, Actions:
 
 | Kind | Name | What it is |
 |---|---|---|
