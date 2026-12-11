@@ -32,5 +32,5 @@ test('new addresses from one IPv6 network share one limit, and another network h
 
 test('an address from inside is nobody in particular', () => {
   for (const inside of ['10.30.27.113', '172.16.0.1', '172.31.255.254', '192.168.1.5', '100.64.3.3', '100.127.255.254', '127.0.0.1', '169.254.10.10', '0.0.0.0', '::1', '::', 'fc00::1', 'fdff::1', 'fe80::1', 'unknown', '', undefined]) assert.equal(isInside(inside), true, String(inside));
-  for (const visitor of ['203.0.113.9', '79.52.83.189', '8.8.8.8', '172.15.255.255', '172.32.0.1', '100.63.255.255', '100.128.0.1', '11.0.0.1', '2001:db8::1', '2400:cb00::1', 'fec0::1']) assert.equal(isInside(visitor), false, visitor);
+  for (const visitor of ['203.0.113.9', '198.51.100.23', '8.8.8.8', '172.15.255.255', '172.32.0.1', '100.63.255.255', '100.128.0.1', '11.0.0.1', '2001:db8::1', '2400:cb00::1', 'fec0::1']) assert.equal(isInside(visitor), false, visitor);
 });
