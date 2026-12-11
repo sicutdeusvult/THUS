@@ -5,6 +5,7 @@
 //
 //   GET  /api/farm/status                  finalized Farm V2 observation only, no wallet or deposit operations
 //   GET  /api/health                       is it up
+//   GET  /api/client                       only with THUS_CLIENT_ECHO=1: the caller's own address as the rate limits read it, to check THUS_TRUSTED_PROXY_IPS
 //   GET  /api/config                       the mode, the menus as the Lean files state them, which kernel answers, the links
 //   POST /api/check                        a launch, checked: stated well or not, its plan, what a trade pays, its certificate
 //   GET  /api/coins                        the launches: on chain the largest market cap first (?q= searches name, ticker and address, ?sort=cap|new|volume|trades|holders, ?phase=curve|graduated)
@@ -130,6 +131,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     const p = url.pathname; const method = req.method || 'GET';
     const post = (work,limit) => receive(clientOf(req),req,p,work,limit);
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
+    if (p === '/api/client' && method === 'GET' && env.THUS_CLIENT_ECHO === '1') { within('read', req, 'requests'); return json(res, 200, clientOf.describe(req)); }
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
     if (p === '/api/farm/status' && method === 'GET') {

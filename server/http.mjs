@@ -1,7 +1,7 @@
 // Small things every route needs: a JSON answer, a body with a size limit, a rate limit, and the files of the built site.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
@@ -98,18 +98,38 @@ function address(value) {
   return [a>>8,a&255,b>>8,b&255].join('.');
 }
 
-// Only list exact proxy peers that append the address of their actual caller.
-// With no trusted peers, the socket determines the bucket unconditionally.
+// A canonical address as one number, to tell a whole network from one with host bits set.
+function numeric(ip) {
+  if (isIP(ip) === 4) return ip.split('.').reduce((n,part) => (n << 8n) | BigInt(part),0n);
+  const [head,tail] = ip.split('::');
+  const groups = part => part ? part.split(':') : [];
+  const left = groups(head), right = groups(tail);
+  const all = tail === undefined ? left : [...left,...Array(8-left.length-right.length).fill('0'),...right];
+  return all.reduce((n,group) => (n << 16n) | BigInt('0x'+group),0n);
+}
+
+// Only list proxies that append the address of their actual caller: exact peers,
+// or whole networks in CIDR form where a host puts a fleet of them in front.
+// A visitor whose own address lies inside a listed network is read as a proxy.
+// With nothing listed, the socket determines the bucket unconditionally.
 export function clientResolver(config = '') {
-  const trusted = new Set();
+  const trusted = new BlockList();
+  const invalid = () => new Error('THUS_TRUSTED_PROXY_IPS requires literal IP addresses or whole CIDR networks no wider than /8');
   for (const token of config.split(',').map(s => s.trim()).filter(Boolean)) {
-    const ip = address(token);
-    if (!ip) throw new Error('THUS_TRUSTED_PROXY_IPS requires literal IP addresses');
-    trusted.add(ip);
+    const [base,prefix,...rest] = token.split('/');
+    const ip = address(base);
+    if (!ip || rest.length) throw invalid();
+    const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4';
+    if (prefix === undefined) { trusted.addAddress(ip,family); continue; }
+    const width = family === 'ipv6' ? 128 : 32;
+    const bits = /^(?:[89]|[1-9][0-9]{1,2})$/.test(prefix) ? Number(prefix) : NaN;
+    if (!(bits <= width) || numeric(ip) & ((1n << BigInt(width-bits)) - 1n)) throw invalid();
+    trusted.addSubnet(ip,bits,family);
   }
-  return req => {
+  const listed = ip => trusted.check(ip,isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+  const client = req => {
     const peer = address(req.socket?.remoteAddress) || 'unknown';
-    if (!trusted.has(peer)) return peer;
+    if (peer === 'unknown' || !listed(peer)) return peer;
     const forwarded = req.headers?.['x-forwarded-for'];
     if (typeof forwarded !== 'string' || forwarded.length > 1024) return peer;
     const hops = forwarded.split(',');
@@ -117,10 +137,20 @@ export function clientResolver(config = '') {
     for (let i = hops.length-1; i >= 0; --i) {
       const ip = address(hops[i].trim());
       if (!ip) return peer;
-      if (!trusted.has(ip)) return ip;
+      if (!listed(ip)) return ip;
     }
     return peer;
   };
+  // For an operator checking the setting. Parsed addresses of this request's own path, never raw header text.
+  client.describe = req => {
+    const peer = address(req.socket?.remoteAddress) || 'unknown', resolved = client(req);
+    const header = req.headers?.['x-forwarded-for'];
+    const hops = typeof header === 'string' ? header.split(',') : [];
+    const unread = typeof header === 'string' && (header.length > 1024 || hops.length > 16);
+    return { address:resolved, source:resolved === peer ? 'socket' : 'forwarded', peer,
+      forwarded:unread ? null : hops.map(hop => address(hop.trim())) };
+  };
+  return client;
 }
 export const clientOf = clientResolver();
 
