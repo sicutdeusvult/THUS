@@ -84,21 +84,23 @@ try {
   };
   // Serve status fixtures through DevTools. No API request reaches Vite's proxy.
   const fixture={
-    schema:1,scope:'mainnet-finalized',depositsEnabled:false,programMatch:true,
+    schema:1,scope:'mainnet-finalized',walletEnabled:false,depositsEnabled:false,programMatch:true,
     slot:479983690,observedAt:'2026-12-11T00:02:00.000Z',phase:'uninitialized',startUnix:null,
     clockUnix:1760000000,totals:null,
   };
   // A deposit of 300,000.000001 on day zero, with the first day's 300 THUS claimed.
   const clockUnix=1796947200;
-  const active={...fixture,phase:'initialized',clockUnix,startUnix:clockUnix-86400,totals:{
+  const active={...fixture,phase:'initialized',walletEnabled:true,depositsEnabled:true,clockUnix,startUnix:clockUnix-86400,totals:{
     principalRaw:'300000000001',freeRaw:'59890500000000',paidRaw:'300000000',
     reservedRaw:'109200000000',recoveredRaw:'0',
   }};
-  const expired={...active,startUnix:clockUnix-31536000};
+  const expired={...active,depositsEnabled:false,startUnix:clockUnix-31536000};
   const fixtures={
     valid:fixture,invalid:{...fixture,depositsEnabled:true},missing:{},active,expired,
+    premature:{...fixture,walletEnabled:true},
+    inconsistent:{...active,walletEnabled:false}, late:{...expired,depositsEnabled:true},
     mismatch:{...active,totals:{...active.totals,freeRaw:'59890500000001'}},
-    closed:{...expired,phase:'closed',totals:{
+    closed:{...expired,phase:'closed',walletEnabled:false,totals:{
       principalRaw:'0',freeRaw:'0',paidRaw:'109500000000',reservedRaw:'0',recoveredRaw:'59890500000000',
     }},
   };
@@ -138,6 +140,11 @@ try {
         responseHeaders:[{name:'Content-Type',value:fixture[0]},{name:'Cache-Control',value:'no-store'}],
         body:Buffer.from(fixture[1]).toString('base64')});
     }
+    if((scenario==='active'||scenario==='expired') && request.method==='GET' && url.href===origin+'/api/config'){
+      return call('Fetch.fulfillRequest',{requestId,responseCode:200,
+        responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],
+        body:Buffer.from(JSON.stringify({mode:'mainnet',chain:{ready:true}})).toString('base64')});
+    }
     if(allowMarkets && request.method==='GET' && url.origin===origin && markets.has(url.pathname)){
       return call('Fetch.fulfillRequest',{requestId,responseCode:200,
         responseHeaders:[{name:'Content-Type',value:'application/json'}],
@@ -174,9 +181,12 @@ try {
   const estimate=()=>evaluate("document.getElementById('farm-preview-result')?.innerText || ''");
   const previewVisible=()=>evaluate("!!document.getElementById('farm-preview')?.getClientRects().length");
   const noDashboard=()=>evaluate("document.querySelector('#farm-ledger,#farm-preview')===null");
+  const noWallet=()=>evaluate("document.querySelector('#farm-connect,.farm-participant,[role=dialog]')===null");
+  const refresh=()=>evaluate("document.querySelector('[aria-labelledby=farm-status] button').click()");
   for(const [route,mode,width] of [
     ['/farm','valid',1440], ['/farm/','valid',320], ['/farm','active',320],
     ['/farm/','expired',390], ['/farm','closed',1440],
+    ['/farm','premature',390], ['/farm','inconsistent',768], ['/farm','late',1440],
     ['/farm','missing',390], ['/farm/','invalid',768],
   ]){
     scenario=mode;
@@ -184,17 +194,30 @@ try {
     const before=statusReads;
     await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});
     await call('Page.navigate',{url:origin+route});
-    const status="document.querySelector('[role=status]')?.innerText || ''";
+    const status="document.querySelector('[aria-labelledby=farm-status] [role=status]')?.innerText || ''";
     const expected={valid:/Awaiting initialization/i,active:/Farm initialized/i,
       expired:/Reward period ended/i,closed:/Farm closed/i}[mode] || /Status unavailable/i;
     await until(async()=>statusReads>before && expected.test(await evaluate(status)),stage,12000);
+    const eligible=mode==='active'||mode==='expired';
+    if(eligible) await until(()=>evaluate("!!document.getElementById('farm-connect')?.getClientRects().length"),'participant controls '+mode,12000);
     await evaluate('document.fonts.ready.then(()=>true)');
 
     const result=await evaluate("({path:location.pathname,title:document.querySelector('h1').innerText,text:document.body.innerText,forms:document.forms.length,wallet:window.walletCalls,width:innerWidth,scroll:document.documentElement.scrollWidth})");
     assert.equal(result.path,route);
     assert.match(result.title,/Farm/i);
-    assert.match(result.text,/Deposits unavailable/i);
-    assert.doesNotMatch(result.text,/connect (?:a |your )?wallet/i);
+    assert.match(result.text,mode==='active'?/Manage your position/i:/Deposits unavailable/i);
+    if(eligible) {
+      assert.match(result.text,/connect wallet/i);
+      assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"),false);
+      await evaluate("document.getElementById('farm-connect').click()");
+      await until(()=>evaluate("document.querySelector('[role=dialog]')?.innerText.includes('No wallet answered')"),'wallet sheet');
+      assert.equal(await evaluate('document.forms.length'),0);
+      await evaluate("document.querySelector('[role=dialog] .btn-text').click()");
+      await until(()=>evaluate("!document.querySelector('[role=dialog]')"),'close wallet sheet');
+    } else {
+      assert.doesNotMatch(result.text,/connect (?:a |your )?wallet/i);
+      assert.equal(await noWallet(),true);
+    }
     assert.equal(result.forms,0);
     assert.equal(await previewVisible(),mode==='valid'||mode==='active');
     if(mode==='valid'){
@@ -222,9 +245,10 @@ try {
       if(mode==='active'){
         scenario='mismatch';
         const reads=statusReads;
-        await evaluate("document.querySelector('button').click()");
+        await refresh();
         await until(async()=>statusReads>reads && /Status unavailable/i.test(await evaluate(status)),'one raw unit mismatch',12000);
         assert.equal(await noDashboard(),true,'Invalid refresh must clear the previous ledger and preview');
+        assert.equal(await noWallet(),true,'Invalid refresh must unmount participant controls');
         assert.ok(!(await evaluate('document.body.innerText')).includes(String(fixture.slot)));
       }
     } else {
@@ -234,7 +258,7 @@ try {
     if(mode==='missing'){
       scenario='valid';
       const reads=statusReads;
-      await evaluate("document.querySelector('button').click()");
+      await refresh();
       await until(async()=>statusReads>reads && /Awaiting initialization/i.test(await evaluate(status)),'refresh after missing status',12000);
       assert.match(await evaluate("document.getElementById('farm-availability').innerText"),/Deposits unavailable/i);
     }
@@ -247,6 +271,7 @@ try {
   }
   console.log('Farm passed in local Chromium on both routes across four viewports with valid, unavailable and invalid status fixtures.');
   console.log('Farm ledger and local reward preview passed across activation, expiry, recovery and one-unit mismatch.');
+  console.log('Farm release routing passed for inactive, initialized, expired, closed and inconsistent states without wallet calls.');
   // Check the computed accessible name, keyboard focus and actual hit target.
   // Use Enter on desktop and a tap in the mobile layout.
   async function follow(selector,name,mobile){

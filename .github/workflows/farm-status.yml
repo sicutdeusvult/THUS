@@ -1,10 +1,11 @@
 name: THUS Farm V2 read-only deployed byte and campaign check
 on:
   push:
-    branches: [feature/farm-status, feature/farm-wallet-rehearsal]
+    branches: [feature/farm-status, feature/farm-wallet-rehearsal, feature/farm-wallet-release]
     paths:
       - 'server/chain/farm-status.mjs'
       - 'scripts/farm-observe.mjs'
+      - 'scripts/farm-browser-smoke.mjs'
       - 'scripts/farm-activation-*.mjs'
       - 'tests/farm-activation-*.test.mjs'
       - 'server/chain/farm-service.mjs'
