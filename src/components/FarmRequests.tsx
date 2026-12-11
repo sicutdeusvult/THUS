@@ -19,6 +19,7 @@ export type FarmPosition = {
 type Props = {
   owner: string
   balance: bigint
+  hasAta?: boolean
   totals: Totals
   now: number
   created: boolean
@@ -33,7 +34,7 @@ function waitTime(seconds: number) {
     Math.floor(seconds / 60) % 60 + 'm', seconds % 60 + 's'].join(' ')
 }
 
-export function FarmRequests({ owner, now, balance, totals, created, nextNonce, position, onReview, locked = false }: Props) {
+export function FarmRequests({ owner, now, balance, totals, created, nextNonce, position, onReview, locked = false, hasAta = true }: Props) {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -44,7 +45,7 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
   const wait = position?.requested == null ? null : Math.max(0, position.requested + DELAY - now)
 
   async function review(action: FarmRequest['action']) {
-    if (locked || pending.current || !owner) return
+    if (locked || !hasAta || pending.current || !owner) return
     if (action === 'create' && (created || position)) return
     if (action === 'deposit' && (!created || position || problem)) return
     if (action === 'claim' && claimable <= 0n) return
@@ -65,9 +66,9 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
     }
   }
 
-  return <fieldset disabled={locked} className="paper stack farm-controls" aria-labelledby="position-title">
+  return <fieldset disabled={locked || !hasAta} className="paper stack farm-controls" aria-labelledby="position-title">
     <h2 id="position-title" className="h3">My position</h2>
-    <p>Wallet balance <strong>{thus(balance)}</strong></p>
+    {hasAta && <p>Wallet balance <strong>{thus(balance)}</strong></p>}
     {position ? <>
       <p>Deposited <strong>{thus(position.principal)}</strong></p>
       <p>Unclaimed rewards <strong>{thus(claimable)}</strong></p>
@@ -78,7 +79,8 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
         <button type="button" id="request" className="btn btn-ghost" disabled={busy}
           onClick={() => review('request')}>Request withdrawal</button>
       </> : <>
-        <p id="countdown">{wait > 0 ? 'Withdrawal available in ' + waitTime(wait) : 'Withdrawal available'}</p>
+        <p id="countdown">{wait > 0 ? 'Withdrawal available in ' + waitTime(wait) :
+          hasAta ? 'Withdrawal available' : 'The withdrawal waiting period has ended.'}</p>
         <button type="button" id="exit" className="btn btn-ink" disabled={busy || wait > 0}
           onClick={() => review('exit')}>Withdraw principal and rewards</button>
       </>}

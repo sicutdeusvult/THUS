@@ -1,6 +1,6 @@
 // Farm V2 participant actions only. No bootstrap, recovery, custom instructions,
 // associated account repair, private keys or server-side co-signers.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import bs58 from 'bs58';
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
 import { TOKEN_LEGACY } from './guard.mjs';
@@ -64,28 +64,60 @@ async function simulate(conn,bytes,minContextSlot,sigVerify) {
 }
 
 export function createFarmService({ conn, observe = observePosition, now = Date.now }) {
-  const pending = new Map();
+  const limit = 512, perOwner = 8;
+  const pending = new Map(), preparing = new Map(), consumed = new Map();
+  let finalizedHeight = 0;
   const position = (owner, minSlot = FARM_BUILD.slot) => observe(conn, owner, minSlot);
   const removeExpired = () => {
     for (const [id,item] of pending) if (now() >= item.expiresAt) pending.delete(id);
   };
   async function prepare(input) {
-    removeExpired();
-    guard(pending.size < 512);
     const request = intent(input);
+    const key = [request.owner, request.action, request.nonce, request.amount].join(':');
+    if (preparing.has(key)) return preparing.get(key);
+    removeExpired();
+    // Count outstanding preparations too. Public requests cannot reserve all
+    // tickets for one actor by varying the amount, or replace a live ticket.
+    const reserved = new Set(preparing.keys());
+    let existing;
+    for (const item of pending.values()) {
+      reserved.add(item.key);
+      if (item.key === key) existing = item;
+    }
+    if (!existing) guard(reserved.size < limit &&
+      [...reserved].filter(k => k.startsWith(request.owner + ':')).length < perOwner);
+    const work = issue(request,key,existing);
+    preparing.set(key,work);
+    try { return await work; }
+    finally { preparing.delete(key); }
+  }
+  async function issue(request,key,existing) {
     const state = await position(request.owner);
     admissible(request,state);
+    if (existing) {
+      // Recheck the original bytes without extending their signing window.
+      const simulated = await simulate(conn,existing.bytes,Math.max(state.slot,existing.simulated),false);
+      guard(pending.get(existing.id) === existing && now() < existing.expiresAt);
+      existing.simulated = simulated;
+      return ticket(existing);
+    }
     const { context, value } = await conn.getLatestBlockhashAndContext({commitment:'finalized',minContextSlot:state.slot});
     guard(Number.isSafeInteger(context.slot) && context.slot >= state.slot &&
       Number.isSafeInteger(value.lastValidBlockHeight) && value.lastValidBlockHeight > 0 &&
       new PublicKey(value.blockhash).toBase58() === value.blockhash && value.blockhash !== SystemProgram.programId.toBase58());
     const tx = build(request,value.blockhash);
     const bytes = tx.serialize({requireAllSignatures:false});
+    const digest = createHash('sha256').update(bytes.subarray(65)).digest('hex');
+    guard(!consumed.has(digest) && value.lastValidBlockHeight >= finalizedHeight);
     const simulated = await simulate(conn,bytes,context.slot,false);
     const id = randomBytes(24).toString('hex'), expiresAt = now() + 60000;
-    guard(pending.size < 512);
-    pending.set(id,{request,bytes,expiresAt,slot:context.slot,simulated,lastHeight:value.lastValidBlockHeight});
-    return { id, transaction:bytes.toString('base64'), expiresAt, simulated, lastValidBlockHeight:value.lastValidBlockHeight };
+    guard(pending.size < limit && !pending.has(id) && !consumed.has(digest));
+    const item = {id,key,digest,request,bytes,expiresAt,slot:context.slot,simulated,lastHeight:value.lastValidBlockHeight};
+    pending.set(id,item);
+    return ticket(item);
+  }
+  function ticket({id,bytes,expiresAt,simulated,lastHeight}) {
+    return {id,transaction:bytes.toString('base64'),expiresAt,simulated,lastValidBlockHeight:lastHeight};
   }
   async function receipt(signature,lastHeight) {
     guard(typeof signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature) &&
@@ -120,7 +152,19 @@ export function createFarmService({ conn, observe = observePosition, now = Date.
     const tx = Transaction.from(bytes);
     guard(tx.signatures.length === 1 && tx.verifySignatures() && tx.serialize().equals(bytes));
     const signature = bs58.encode(bytes.subarray(1,65));
-    pending.delete(id); // Single use, before any asynchronous operation.
+    // This process remembers consumed messages across ticket IDs and lost
+    // responses. Never evict a live digest to make room for a new signature.
+    if (consumed.size >= limit) {
+      const height = await conn.getBlockHeight('finalized');
+      guard(Number.isSafeInteger(height) && height >= 0);
+      finalizedHeight = Math.max(finalizedHeight,height);
+      for (const [digest,last] of consumed) if (last < finalizedHeight) consumed.delete(digest);
+    }
+    // Atomically recheck and consume after any cleanup await, before signed simulation.
+    guard(pending.get(id) === item && now() < item.expiresAt && item.lastHeight >= finalizedHeight &&
+      consumed.size < limit && !consumed.has(item.digest));
+    pending.delete(id);
+    consumed.set(item.digest,item.lastHeight);
     const state = await position(item.request.owner,item.slot);
     guard(state.slot >= item.slot);
     admissible(item.request,state);

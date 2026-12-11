@@ -131,7 +131,14 @@ export async function portalFixtures() {
       default: return null;
     }
   }
-  return {reply,calls,signature};
+  function closeTokenAccount() {
+    state.hasAta = false;
+    state.balanceRaw = '0';
+    state.position.requested = state.now;
+    state.now += 86400;
+    state.slot++;
+  }
+  return {reply,calls,signature,closeTokenAccount};
 }
 
 export async function testPortal({portal,evaluate,edit,until}) {
@@ -172,5 +179,20 @@ export async function testPortal({portal,evaluate,edit,until}) {
   assert.equal(portal.calls.status,2);
   assert.equal(portal.calls.positions[0],slot);
   assert.equal(portal.calls.positions.at(-1),slot+1);
+  portal.closeTokenAccount();
+  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Refresh position').click()");
+  await until(async()=> (await body()).includes('Restore your associated THUS token account'), 'missing THUS account');
+  const summary = await body();
+  assert.match(summary,/300,000\.000001 THUS/);
+  assert.match(summary,/Unclaimed rewards\s+300 THUS/);
+  assert.match(summary,/Withdrawal available in 6d 0h 0m 0s/);
+  assert.doesNotMatch(summary,/Wallet balance/);
+  for (const id of ['claim','exit']) {
+    assert.equal(await evaluate("document.getElementById('"+id+"').matches(':disabled')"),true);
+    await evaluate("document.getElementById('"+id+"').click()");
+  }
+  assert.equal(portal.calls.prepare,1);
+  assert.equal(portal.calls.broadcast,1);
+  console.log('Farm recovery view passed with principal, rewards and deadline visible and actions disabled.');
   console.log('Farm portal passed with one isolated signature, exact pre/post simulation bytes, one mock broadcast and finalized position refresh.');
 }

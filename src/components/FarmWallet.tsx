@@ -173,9 +173,10 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
         <p>Finalized position at slot {view.slot}</p>
         <button type="button" className="btn btn-ghost" disabled={locked} onClick={() => setRefresh(n => n+1)}>Refresh position</button>
       </div>
-      {!view.hasAta ? <p>Restore your associated THUS token account before using this position.</p> :
-        !view.position && view.now >= TERM ? <p>The reward period has ended. No open position.</p> :
-        <FarmRequests {...view} owner={owner} onReview={review} locked={locked} />}
+      {!view.hasAta && <p role="status">Restore your associated THUS token account in your wallet, then refresh this position.
+        Farm actions are paused until the account is available.</p>}
+      {!view.position && view.now >= TERM ? <p>The reward period has ended. No open position.</p> :
+        (view.hasAta || view.position) && <FarmRequests {...view} owner={owner} onReview={review} locked={locked} />}
     </>}
     {error && !locked && <div role="alert">Couldn’t verify this position. <button type="button" className="btn btn-ghost"
       onClick={() => setRefresh(n => n+1)}>Try again</button></div>}

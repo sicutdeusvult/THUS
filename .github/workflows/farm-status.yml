@@ -1,10 +1,16 @@
 name: THUS Farm V2 read-only deployed byte and campaign check
 on:
   push:
-    branches: [feature/farm-status]
+    branches: [feature/farm-status, feature/farm-wallet-rehearsal]
     paths:
       - 'server/chain/farm-status.mjs'
       - 'scripts/farm-observe.mjs'
+      - 'scripts/farm-activation-*.mjs'
+      - 'tests/farm-activation-*.test.mjs'
+      - 'server/chain/farm-service.mjs'
+      - 'server/chain/farm-position.mjs'
+      - 'src/lib/farm-intent.mjs'
+      - 'src/lib/farm-position.mjs'
       - 'tests/farm-status.test.mjs'
       - '.github/workflows/farm-status.yml'
   workflow_dispatch:
@@ -42,4 +48,43 @@ jobs:
           path: |
             farm-observation.json
             farm-observed.so
+          if-no-files-found: error
+  rehearse:
+    needs: observe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: thus-farm-finalized-snapshot
+      - name: Install locked dependencies and pinned local bank fixtures
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci --ignore-scripts
+          mkdir "$RUNNER_TEMP/farm-home"
+          env -i HOME="$RUNNER_TEMP/farm-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" \
+            npm_config_ignore_scripts=true node scripts/chain-fixture.mjs
+      - name: Rehearse bootstrap and participant lifecycle offline with observed program
+        run: |
+          set -euo pipefail
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/farm-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" \
+            node scripts/farm-activation-rehearsal.mjs
+      - name: Check read-only sponsor preflight with isolated inputs
+        run: |
+          set -euo pipefail
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/farm-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" \
+            node --test tests/farm-activation-*.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-isolated-lifecycle
+          path: farm-rehearsal.json
           if-no-files-found: error

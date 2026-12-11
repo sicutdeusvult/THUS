@@ -23,13 +23,13 @@ function fixture() {
     totals: { principalRaw: '0', freeRaw: '60000000000000', reservedRaw: '0', paidRaw: '0', recoveredRaw: '0' },
   };
   const rpc = {
-    time: Date.now(), height: 1000, simulationError: null, simulationSlot: slot,
+    time: Date.now(), height: 1000, blockhash, simulationError: null, simulationSlot: slot,
     outcome: { slot: slot + 1, confirmationStatus: 'finalized', err: null },
     reads: [], simulations: [], broadcasts: [], queries: [],
   };
   const conn = {
     async getLatestBlockhashAndContext() {
-      return { context: { slot }, value: { blockhash, lastValidBlockHeight: 1150 } };
+      return { context: { slot }, value: { blockhash:rpc.blockhash, lastValidBlockHeight: 1150 } };
     },
     async getBlockHeight() { return rpc.height; },
     async simulateTransaction(tx, options) {
@@ -106,6 +106,70 @@ test('Farm service simulates the exact one-signer transaction and broadcasts the
   assert.equal(rpc.broadcasts[0].options.minContextSlot, slot);
   await assert.rejects(service.submit(body));
   assert.equal(rpc.broadcasts.length, 1);
+});
+
+test('Farm service coalesces concurrent prepares and rechecks live tickets without replacing or extending them', async () => {
+  const { service, input, state, rpc, sign } = fixture();
+  const tickets = await Promise.all(Array.from({length:513}, () => service.prepare({...input})));
+  const first = tickets[0];
+  assert.equal(new Set(tickets.map(t => t.id)).size,1);
+  assert.equal(rpc.reads.length,1);
+  assert.equal(rpc.simulations.length,1);
+  rpc.time += 1000;
+  rpc.blockhash = bs58.encode(Buffer.alloc(32, 124));
+  assert.deepEqual(await service.prepare(input),first);
+  assert.equal(rpc.reads.length,2);
+  assert.equal(rpc.simulations.length,2);
+  assert.deepEqual(rpc.simulations[1].bytes,rpc.simulations[0].bytes);
+  state.nextNonce = '20';
+  await assert.rejects(service.prepare(input));
+  state.nextNonce = input.nonce;
+  rpc.simulationError = 'BlockhashNotFound';
+  await assert.rejects(service.prepare(input));
+  rpc.simulationError = null;
+  await assert.rejects(service.submit({id:first.id,signed:first.transaction}));
+  assert.equal((await service.submit(sign(first))).status,'finalized');
+  assert.equal(rpc.broadcasts.length,1);
+});
+
+test('Farm preparation quota includes in-flight amounts and leaves other owners and existing tickets usable', async () => {
+  const { service, input, state, rpc, sign } = fixture();
+  const results = await Promise.allSettled(Array.from({length:32},(_,i) =>
+    service.prepare({...input,amountRaw:String(BigInt(input.amountRaw)+BigInt(i))})));
+  const accepted = results.filter(r => r.status === 'fulfilled');
+  assert.equal(accepted.length,8);
+  assert.equal(rpc.reads.length,8);
+  state.owner = Keypair.generate().publicKey.toBase58();
+  assert.ok((await service.prepare({...input,owner:state.owner})).id);
+  state.owner = input.owner;
+  assert.equal((await service.submit(sign(accepted[0].value))).status,'finalized');
+  rpc.time += 60000;
+  const later = await service.prepare({...input,amountRaw:'300000000099'});
+  assert.ok(later.id);
+  await assert.rejects(service.submit(sign(accepted[1].value)));
+  assert.equal(rpc.broadcasts.length,1);
+});
+
+test('Farm service prevents a fresh ticket from replaying a consumed message even after transport loss and ticket expiry', async () => {
+  const { service, input, rpc, sign } = fixture();
+  const ticket = await service.prepare(input);
+  const original = sign(ticket);
+  rpc.lostResponse = true;
+  const refreshing = service.prepare(input);
+  const sending = service.submit(original);
+  await assert.rejects(refreshing);
+  assert.equal((await sending).status,'pending');
+  await assert.rejects(service.prepare(input));
+  rpc.time += 61000;
+  await assert.rejects(service.prepare(input));
+  rpc.blockhash = bs58.encode(Buffer.alloc(32, 124));
+  const fresh = await service.prepare(input);
+  assert.notEqual(fresh.id,ticket.id);
+  await assert.rejects(service.submit({...original,id:fresh.id}));
+  assert.equal(rpc.broadcasts.length,1);
+  assert.equal(rpc.simulations.filter(s => s.options.sigVerify).length,1);
+  rpc.lostResponse = false;
+  assert.equal((await service.submit(sign(fresh))).status,'finalized');
 });
 
 test('Farm service rejects malformed amounts and nonces, unsupported actions, missing accounts and spent capacity', async () => {
