@@ -154,6 +154,14 @@ export function clientResolver(config = '') {
 }
 export const clientOf = clientResolver();
 
+// An address no visitor comes from: this machine, a private network, a carrier's shared range, or none at all. When the client of
+// a request resolves to one of these, a proxy in front of the server has not been listed (THUS_TRUSTED_PROXY_IPS) and everybody
+// behind it looks like one visitor: what is counted for each visitor's own good must then not be counted at all.
+const INSIDE = new BlockList();
+for (const [net,bits] of [['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['0.0.0.0',8]]) INSIDE.addSubnet(net,bits,'ipv4');
+for (const [net,bits] of [['::1',128],['::',128],['fc00::',7],['fe80::',10]]) INSIDE.addSubnet(net,bits,'ipv6');
+export const isInside = ip => isIP(ip) === 0 || INSIDE.check(ip,isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+
 // What a visitor is counted under. Whoever holds one IPv6 address holds its whole /64, so the limits count such a visitor by that
 // network: a new address from the same network is the same visitor. An IPv4 address, or what is no address, is counted as it is.
 export function network(ip) {

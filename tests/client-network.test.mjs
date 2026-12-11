@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server.mjs';
-import { clientResolver, network } from '../server/http.mjs';
+import { clientResolver, network, isInside } from '../server/http.mjs';
 
 test('an IPv6 address is counted by its /64, and anything else as it is', () => {
   assert.equal(network('203.0.113.7'), '203.0.113.7'); assert.equal(network('unknown'), 'unknown');
@@ -28,4 +28,9 @@ test('new addresses from one IPv6 network share one limit, and another network h
     assert.equal(await launch('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), 429, 'a ninth address of the same /64 is the same visitor');
     assert.notEqual(await launch('2001:db8:1:3::1'), 429, 'the next network is another'); assert.notEqual(await launch('203.0.113.7'), 429);
   } finally { await new Promise(done => app.server.close(done)); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an address from inside is nobody in particular', () => {
+  for (const inside of ['10.30.27.113', '172.16.0.1', '172.31.255.254', '192.168.1.5', '100.64.3.3', '100.127.255.254', '127.0.0.1', '169.254.10.10', '0.0.0.0', '::1', '::', 'fc00::1', 'fdff::1', 'fe80::1', 'unknown', '', undefined]) assert.equal(isInside(inside), true, String(inside));
+  for (const visitor of ['203.0.113.9', '79.52.83.189', '8.8.8.8', '172.15.255.255', '172.32.0.1', '100.63.255.255', '100.128.0.1', '11.0.0.1', '2001:db8::1', '2400:cb00::1', 'fec0::1']) assert.equal(isInside(visitor), false, visitor);
 });

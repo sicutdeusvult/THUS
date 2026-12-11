@@ -4,9 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
-import { skip, world, sign, menu } from './helpers/chain.mjs';
+import { skip, world, sign, menu, PNG } from './helpers/chain.mjs';
+import { startBank } from './helpers/bank.mjs';
+import { createApp } from '../server.mjs';
 import { pinata } from './helpers/pinata.mjs';
 import { createChain } from '../server/chain/engine.mjs';
 import { check, cleanSpec } from '../server/kernel.mjs';
@@ -126,4 +129,26 @@ test('what a launch of another run of the server kept is left alone until that l
   const young = await second(); await young.look(); await young.settle(); assert.deepEqual([young.media.usage().holds, ...kept(w)], [1, 2, 2], 'not yet');
   const ledger = path.join(w.dir, 'provisional.json'); const j = JSON.parse(fs.readFileSync(ledger, 'utf8')); for (const h of Object.values(j.holds)) h.at -= 16 * 60_000; fs.writeFileSync(ledger, JSON.stringify(j));
   const later = await second(); await later.look(); await later.settle(); assert.deepEqual([later.media.usage().holds, ...kept(w)], [0, 1, 1]);
+});
+
+test('over HTTP a visitor is bounded as themselves, an IPv6 visitor by their network, and an address from inside stands for everybody and is not bounded as one', opts, async () => {
+  const B = startBank(); const fee = Keypair.generate(), creator = Keypair.generate(); B.fund(creator.publicKey, 20); B.fund(fee.publicKey, 1); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
+  const app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_TRUSTED_PROXY_IPS: '127.0.0.1' },
+    chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: () => {} } });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${app.server.address().port}`;
+  const post = (p, body, from, type = 'application/json') => fetch(base + p, { method: 'POST', headers: { 'content-type': type, ...(from ? { 'x-forwarded-for': from } : {}) }, body });
+  const launchBody = over => JSON.stringify({ name: 'Night Heron', ticker: 'HERON', tax: 100, shield: 0, guard: 0, shares: [{ weight: 1 }], creator: creator.publicKey.toBase58(), ...over });
+  const status = async prep => (await (await fetch(`${base}/api/launch/${prep.launchId}`)).json()).status;
+  try {
+    const image = (await (await post('/api/upload/image', PNG, '203.0.113.9', 'image/png')).json()).id;
+    const prep = async (n, from) => { const r = await post('/api/launch/prepare', launchBody({ ticker: `H${n}`, image }), from); assert.equal(r.status, 200, `launch ${n}`); return r.json(); };
+    /* one visitor behind the listed proxy: the fourth launch takes the place of the first */
+    const mine = []; for (let n = 1; n <= 4; n++) mine.push(await prep(n, '203.0.113.9')); assert.deepEqual(await Promise.all(mine.map(status)), ['unknown', 'waiting', 'waiting', 'waiting']);
+    /* new addresses from one IPv6 network are one visitor */
+    const six = []; for (let n = 5; n <= 8; n++) six.push(await prep(n, `2001:db8:1:2::${n}`)); assert.deepEqual(await Promise.all(six.map(status)), ['unknown', 'waiting', 'waiting', 'waiting']);
+    /* no listed proxy named the visitor: the address is the machine's own, which is everybody's. Nobody's launch gives way for it */
+    const all = []; for (let n = 9; n <= 13; n++) all.push(await prep(n)); assert.deepEqual(await Promise.all(all.map(status)), Array(5).fill('waiting'));
+    assert.deepEqual(await Promise.all([...mine, ...six].map(status)), ['unknown', 'waiting', 'waiting', 'waiting', 'unknown', 'waiting', 'waiting', 'waiting'], 'and the visitors\' own are untouched by it');
+    assert.equal(app.chain.media.usage().holds, 11); assert.equal(fs.readFileSync(path.join(dir, 'provisional.json'), 'utf8').includes('203.0.113.9'), false);
+  } finally { await new Promise(r => app.server.close(r)); app.chain.stop(); }
 });

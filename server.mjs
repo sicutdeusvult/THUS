@@ -50,7 +50,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { json, send, fail, bodyAdmission, clientResolver, network, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
+import { json, send, fail, bodyAdmission, clientResolver, network, isInside, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
@@ -110,6 +110,9 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   let rpcNoted = 0;
   const addressOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
   const clientOf = req => network(addressOf(req)); /* whom the limits count a request under */
+  /* Whose uploads and waiting launches are bounded as one visitor's. An address from inside (an unlisted proxy in front, or this
+     machine) is not one visitor but everybody: nothing is counted as theirs, and only the bounds for all hold. */
+  const visitorOf = req => { const address = addressOf(req); return isInside(address) ? '' : network(address); };
   const admit = apiCapacity();
   const receive = bodyAdmission(admit);
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -246,10 +249,10 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
 
     /* ------------------------------------------------------------ on chain */
-    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); return post(async bytes => { const saved = await c.media.saveImage(bytes, { holder: clientOf(req) }); return json(res, 201, { id: saved.id, url: saved.local }); },MAX_IMAGE); }
+    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); return post(async bytes => { const saved = await c.media.saveImage(bytes, { holder: visitorOf(req) }); return json(res, 201, { id: saved.id, url: saved.local }); },MAX_IMAGE); }
     if (p === '/api/launch/prepare' && method === 'POST') {
       const c = onChain(); within('launch', req, 'launches'); return post(async body => {
-        try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body, { from: clientOf(req) })); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
+        try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body, { from: visitorOf(req) })); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
       });
     }
     const lm = p.match(/^\/api\/launch\/([0-9a-f]{24})$/); if (lm && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().launchStatus(lm[1])); }
