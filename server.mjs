@@ -32,7 +32,7 @@
 //   GET  /api/coins/<id>/candles           its market cap in candles (?step= 60, 300, 900, 3600, 14400 or 86400 seconds)
 //   GET  /api/coins/<id>/holders           how many wallets hold it, and the largest twenty
 //   POST /api/trade/quote                  what a buy or a sell would give
-//   POST /api/trade/prepare                a trade, built for a wallet to sign
+//   POST /api/trade/prepare                a trade, built for a wallet to sign (`minOut` holds it to the least a quote named)
 //   POST /api/claim/prepare                the next claim of a creator or of the platform's fee wallet (`as` asks for one side of a wallet that is both)
 //   POST /api/graduate/prepare             the next step of a graduation, for any wallet
 //   POST /api/config/prepare               the pool config of one tax and one Shield, for whoever pays for it beforehand
@@ -254,7 +254,11 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
     const lm = p.match(/^\/api\/launch\/([0-9a-f]{24})$/); if (lm && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().launchStatus(lm[1])); }
     if (p === '/api/trade/quote' && method === 'POST') { const c = onChain(); within('quote', req, 'quotes'); return await post(async body => json(res, 200, await c.quote(body))); }
-    if (p === '/api/trade/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareTrade(body))); }
+    if (p === '/api/trade/prepare' && method === 'POST') {
+      const c = onChain(); within('prepare', req, 'requests'); return await post(async body => {
+        try { return json(res, 200, await c.prepareTrade(body)); } catch (e) { if (e.statusCode === 409 && e.quote) return json(res, 409, { error: e.message, quote: e.quote }); throw e; } /* the pool moved past what the page showed: said with the new quote */
+      });
+    }
     if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareClaim(body))); }
     if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareGraduate(body))); }
     if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return await post(async body => json(res, 200, await c.prepareConfig(body))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }

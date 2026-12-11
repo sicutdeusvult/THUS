@@ -20,7 +20,8 @@ const sentence = (s: string) => { const t = s.trim(); const up = t.charAt(0).toU
 const post = <T,>(path: string, data: unknown) => call<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
 
 export interface LaunchBody { name: string; ticker: string; tax: number; shield: number; guard: number; shares: { wallet: string; weight: number }[]; description?: string; creator?: string; image?: string; links?: { website?: string; x?: string; telegram?: string } }
-export interface TradeBody { coin: string; side: 'buy' | 'sell'; amount: string; slippageBps?: number; owner?: string }
+/** `minOut` is the least the quote on the page named: a trade prepared with it gives no less, or is not built at all. */
+export interface TradeBody { coin: string; side: 'buy' | 'sell'; amount: string; slippageBps?: number; owner?: string; minOut?: string }
 
 export const api = {
   config: () => call<Config>('/api/config'),

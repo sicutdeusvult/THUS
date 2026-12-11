@@ -187,6 +187,9 @@ export function rateLimiter({ max, windowMs, total = max * 8, maxKeys = 4096, cl
 
 // Bound in-flight work independently of client identity. Farm receipts and
 // submissions have dedicated capacity even during a burst of preparations.
+// Quotes are asked for with every keystroke and build nothing: they wait in
+// a pool of their own, so that a burst of them never takes a slot a trade,
+// a claim or a graduation is built in.
 export function apiCapacity() {
   const pool = max => {
     let active = 0;
@@ -197,7 +200,7 @@ export function apiCapacity() {
       finally { --active; }
     };
   };
-  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16);
+  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16), quote = pool(64);
   const farmRead = pool(24), farmPrepare = pool(16), farmSubmit = pool(16), farmReceipt = pool(16);
   return (method, path, work) => {
     if (path === '/api/health') return work();
@@ -206,6 +209,7 @@ export function apiCapacity() {
     if (path === '/api/farm/prepare') return farmPrepare(work);
     if (path.startsWith('/api/farm/')) return farmRead(work);
     if (path === '/api/coins' && (method === 'GET' || method === 'HEAD')) return coinList(work);
+    if (path === '/api/trade/quote') return quote(work);
     if (method === 'GET' || method === 'HEAD') return read(work);
     if (['/api/coins','/api/launch/prepare','/api/upload/image','/api/check'].includes(path)) return launch(work);
     if (path.endsWith('/submit')) return submit(work);

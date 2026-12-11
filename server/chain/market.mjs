@@ -27,6 +27,8 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
   const wallet = (v, what = 'the wallet') => { const s = String(v || '').trim(); if (!isWallet(s)) throw fail(`${what} is not a Solana address`); return s; };
   const amountOf = v => { const s = String(v ?? '').trim(); if (!/^\d{1,19}$/.test(s) || /^0+$/.test(s)) throw fail('the amount must be a whole number of raw units, more than zero'); return BigInt(s); };
   const slippageOf = v => { const n = v === undefined || v === '' || v === null ? 300 : Number(v); if (!Number.isInteger(n) || n < 1 || n > 5000) throw fail('slippage is 1 to 5000 basis points'); return n; };
+  /** The least a trade is to give, where the request names it (what the page showed under "at the least"): raw units, or null. */
+  const leastOf = v => { if (v === undefined || v === null || v === '') return null; const s = String(v).trim(); if (!/^\d{1,20}$/.test(s) || BigInt(s) > 18446744073709551615n) throw fail('the least to receive must be a whole number of raw units'); return BigInt(s); };
 
   /** The cluster's slot and clock, kept for a block's time. */
   async function now() {
@@ -39,19 +41,28 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
   /** The whole supply at a pool's price, in lamports: price = (√P / 2^64)², in lamports a raw unit. */
   const capOf = (sqrtPrice, supplyRaw) => (sqrtPrice * sqrtPrice * BigInt(supplyRaw)) >> 128n;
 
-  /** Read a coin's pool. `fresh` skips the few seconds a reading is kept. */
-  async function read(coin, { fresh = false } = {}) {
-    const hit = states.get(coin.chain.pool); if (!fresh && hit && Date.now() - hit.at < stateMs) return hit.v;
+  /** Read a coin's pool. `fresh` skips the few seconds a reading is kept. Whoever asks for a pool while a reading of it is on its
+   *  way waits for that one: a hundred quotes of one coin in one moment are one question to the chain, not a hundred. A fresh
+   *  reading is always its own, asked after the request came. */
+  const onTheWay = new Map(); const turns = new Map(); /* a pool's turn changes when it is known to have moved (forget): a reading from before is not kept */
+  function read(coin, { fresh = false } = {}) {
+    const pool = coin.chain.pool; const hit = states.get(pool); if (!fresh && hit && Date.now() - hit.at < stateMs) return Promise.resolve(hit.v);
+    if (fresh) return readNow(coin);
+    let going = onTheWay.get(pool); if (!going) { going = readNow(coin).finally(() => { if (onTheWay.get(pool) === going) onTheWay.delete(pool); }); onTheWay.set(pool, going); }
+    return going;
+  }
+  async function readNow(coin) {
+    const turn = turns.get(coin.chain.pool) || 0;
     const [vp, config, t] = await Promise.all([client.state.getPool(new PublicKey(coin.chain.pool)), configOf(coin.chain.config), now()]);
     if (!vp) throw fail('the pool cannot be read', 502);
     const ps = vp.poolState; const migrated = Number(ps.isMigrated) !== 0; const reserve = big(ps.quoteReserve), threshold = big(config.migrationQuoteThreshold);
     const complete = Number(ps.migrationProgress) >= 1 || reserve >= threshold; const phase = migrated ? 'graduated' : complete ? 'complete' : 'curve';
     let damm = null; if (migrated) { const address = dammOf(coin, config); const st = await cp.fetchPoolState(address); damm = { address, st }; }
-    const v = { vp, ps, config, t, phase, reserve, threshold, damm }; states.set(coin.chain.pool, { at: Date.now(), v });
+    const v = { vp, ps, config, t, phase, reserve, threshold, damm }; if ((turns.get(coin.chain.pool) || 0) === turn) states.set(coin.chain.pool, { at: Date.now(), v });
     if (migrated && !coin.chain.graduatedAt) graduated(coin.id, null).catch(e => log(`[thus] graduation of ${coin.ticker} is not recorded yet: ${String(e?.message || e).slice(0, 120)}`));
     return v;
   }
-  const forget = pool => { if (pool) states.delete(pool); };
+  const forget = pool => { if (!pool) return; states.delete(pool); onTheWay.delete(pool); turns.set(pool, (turns.get(pool) || 0) + 1); };
 
   /** The fee a coin's schedule holds right now, by Lean's own plan: the period the cluster's clock is in, and the numerator of that period. */
   function feeNow(coin, t) {
@@ -147,12 +158,20 @@ export function openMarket({ conn, client, cp, cfg, store, hand, fail, log, cloc
     const [lamports, info] = await Promise.all([conn.getBalance(pk, 'confirmed'), conn.getAccountInfo(ata, 'confirmed')]);
     const tokens = info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n; return { lamports: BigInt(lamports), tokens };
   }
-  /** Build a trade for a wallet to sign. */
+  /** Build a trade for a wallet to sign. The trade is built from a quote asked now, not from the one the page showed a moment ago.
+   *  A request that names what the page showed as the least (`minOut`) is held to it: the trade gives no less than that, and no
+   *  less than this quote's own least where the pool has since moved the trader's way. Once the pool has moved past it, nothing is
+   *  built (409, with the new quote), so nobody signs for less than they were shown. */
   async function prepareTrade(body) {
-    const coin = coinOf(body?.coin); const owner = wallet(body?.owner); const side = sideOf(body?.side); const amount = amountOf(body?.amount); const slippageBps = slippageOf(body?.slippageBps);
+    const coin = coinOf(body?.coin); const owner = wallet(body?.owner); const side = sideOf(body?.side); const amount = amountOf(body?.amount); const slippageBps = slippageOf(body?.slippageBps); const least = leastOf(body?.minOut);
     const have = await holdings(coin, owner); const ownerPk = new PublicKey(owner); const sell = side === 'sell';
     if (sell && have.tokens < amount) throw fail(`the wallet holds ${(Number(have.tokens) / 1e6).toLocaleString('en-US')} ${coin.ticker}, less than it wants to sell`, 402);
     const { r, q, hasReferral } = await quoteOf(coin, { side, amount, slippageBps }, { fresh: true });
+    if (least !== null) {
+      const shown = v => (sell ? `${(Number(v) / LAMPORTS).toFixed(6)} SOL` : `${(Number(v) / 1e6).toLocaleString('en-US')} ${coin.ticker}`);
+      if (BigInt(q.out) < least) throw fail(`the price moved since the quote: this trade would now give about ${shown(q.out)}, less than the ${shown(least)} the quote named as the least. Nothing was built: look at the new quote.`, 409, { quote: q });
+      if (least > BigInt(q.minOut)) q.minOut = least.toString();
+    }
     if (!sell && have.lamports < BigInt(q.used) + 5_000_000n) throw fail(`the wallet holds ${(Number(have.lamports) / LAMPORTS).toFixed(4)} SOL: not enough for this buy and the accounts and fees around it (about 0.005 SOL)`, 402);
     let tx;
     if (r.phase === 'graduated') {
