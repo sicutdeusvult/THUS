@@ -283,9 +283,13 @@ export function serve({ activation, port = 8799, token = randomBytes(24).toStrin
     } catch (error) {
       const refused = error instanceof Refused || /^Farm (activation check|position check|observation) failed: /.test(String(error?.message)) ||
         /^(Farm has already started|Mainnet RPC|Unexpected genesis|Invalid|Genesis changed)/.test(String(error?.message));
-      if (!refused && !error?.statusCode) log('unexpected failure: ' + String(error?.stack || error).slice(0, 600));
-      if (!res.headersSent) json(res, error?.statusCode || (refused ? 409 : 500),
-        { error: refused || error?.statusCode ? String(error.message) : 'Unexpected failure. See the terminal. Nothing was sent unless a signature is shown.' });
+      // An endpoint that does not answer is said in fixed words: its address usually carries a key.
+      const unreachable = !refused && !error?.statusCode && /fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN|\b(429|502|503|504)\b|Too Many Requests/i.test(String(error?.message) + String(error?.cause?.message ?? ''));
+      if (!refused && !error?.statusCode) log((unreachable ? 'the RPC endpoint did not answer: ' : 'unexpected failure: ') + String(error?.stack || error).slice(0, 600));
+      if (!res.headersSent) json(res, error?.statusCode || (refused ? 409 : unreachable ? 503 : 500),
+        { error: refused || error?.statusCode ? String(error.message)
+          : unreachable ? 'The RPC endpoint did not answer or is rate limiting. Wait a moment and try again. Nothing was sent unless a signature is shown.'
+          : 'Unexpected failure. See the terminal. Nothing was sent unless a signature is shown.' });
     }
   });
   server.headersTimeout = 10000;

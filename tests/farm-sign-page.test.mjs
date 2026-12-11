@@ -105,7 +105,9 @@ test('a refusal is said in words, and an unexpected failure says nothing of what
     started: new Error('Farm has already started. Do not initialize it again.'),
     position: new Error('Farm position check failed: owner'),
     drifted: new Error('Farm observation failed: raw ELF hash'),
-    crash: new Error('connect ECONNREFUSED https://rpc.example/?api-key=secret-value'),
+    offline: new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED https://rpc.example/?api-key=secret-value') }),
+    limited: new Error('429 Too Many Requests: {"error":"https://rpc.example/?api-key=secret-value"}'),
+    crash: new Error('Cannot read properties of undefined at https://rpc.example/?api-key=secret-value'),
   };
   await started({ prepare: async name => { throw failures[name]; } }, async ({ post, logs }) => {
     for (const [name, error] of Object.entries(failures)) {
@@ -114,7 +116,12 @@ test('a refusal is said in words, and an unexpected failure says nothing of what
         assert.equal(r.status, 500);
         assert.deepEqual(JSON.parse(r.text), { error: 'Unexpected failure. See the terminal. Nothing was sent unless a signature is shown.' });
         assert.ok(!r.text.includes('secret'));
-        assert.ok(logs.some(line => line.includes('ECONNREFUSED')));
+        assert.ok(logs.some(line => line.startsWith('unexpected failure: ') && line.includes('Cannot read properties')));
+      } else if (name === 'offline' || name === 'limited') {
+        assert.equal(r.status, 503, name);
+        assert.deepEqual(JSON.parse(r.text), { error: 'The RPC endpoint did not answer or is rate limiting. Wait a moment and try again. Nothing was sent unless a signature is shown.' });
+        assert.ok(!r.text.includes('secret') && !r.text.includes('rpc.example'));
+        assert.ok(logs.some(line => line.startsWith('the RPC endpoint did not answer: ')));
       } else {
         assert.equal(r.status, 409, name);
         assert.deepEqual(JSON.parse(r.text), { error: error.message });
