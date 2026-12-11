@@ -6,12 +6,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { Keypair, Message, PublicKey, Transaction, TransactionMessage } from '@solana/web3.js';
 import { startBank, SVM_DIR } from '../tests/helpers/bank.mjs';
 import { FARM_BUILD, farmAddresses, checkCampaignSnapshot } from '../server/chain/farm-status.mjs';
 import { positionKeys, decodePosition } from '../server/chain/farm-position.mjs';
 import { createFarmService } from '../server/chain/farm-service.mjs';
 import { TOKEN_LEGACY } from '../server/chain/guard.mjs';
+import { LOADER_UPGRADEABLE } from '../server/chain/builds.mjs';
+import { checkActivation } from './farm-activation-check.mjs';
 import { checkIntent } from '../src/lib/farm-intent.mjs';
 import { bootstrapInstruction, checkFunding } from './farm-activation-plan.mjs';
 
@@ -94,6 +96,46 @@ reject('underfunded bootstrap',user,bootstrapInstruction(owner));
 const quote = budget();
 assert.equal(quote.requiredRaw,String(reserve));
 const boot = bootstrapInstruction(funder);
+// Feed the CLI's reader a synthetic loader header plus the captured ELF.
+// LiteSVM supplies the actual local balances, Clock, blockhash and rent.
+// This fixture quotes a single-signature fee and later checks the real debit.
+const pointer = Buffer.alloc(36), data = Buffer.alloc(45+elf.length);
+pointer.writeUInt32LE(2);
+keys[1].toBuffer().copy(pointer,4);
+data.writeUInt32LE(3);
+data.writeBigUInt64LE(BigInt(FARM_BUILD.slot),4);
+data[12] = 1;
+new PublicKey(FARM_BUILD.authority).toBuffer().copy(data,13);
+elf.copy(data,45);
+const loader = (buf,executable) => ({owner:LOADER_UPGRADEABLE,lamports:1_000_000_000,
+  executable,data:[buf.toString('base64'),'base64'],rentEpoch:0,space:buf.length});
+let feeReads = 0;
+async function localRead(_url,options) {
+  const request = JSON.parse(options.body);
+  const {method,id,params} = request;
+  if (method === 'getFeeForMessage') {
+    const message = Message.from(Buffer.from(params[0],'base64'));
+    const {payerKey,instructions,recentBlockhash} = TransactionMessage.decompile(message);
+    assert.equal(recentBlockhash,bank.svm.latestBlockhash());
+    assert.ok(payerKey.equals(sponsor.publicKey));
+    assert.deepEqual(instructions,[boot]);
+    feeReads++;
+    return Response.json({jsonrpc:'2.0',id,result:{context:{slot:bank.slot()},value:5000}});
+  }
+  assert.ok(['getGenesisHash','getMultipleAccounts','getMinimumBalanceForRentExemption','getLatestBlockhash'].includes(method));
+  const reply = bank.rpc(request);
+  if (method === 'getMultipleAccounts') {
+    assert.deepEqual(params[0],[...keys,sponsor.publicKey,source].map(k=>k.toBase58()));
+    reply.result.value[0] = loader(pointer,true);
+    reply.result.value[1] = loader(data,false);
+  }
+  return Response.json(reply);
+}
+const preflight = await checkActivation(funder,localRead);
+for (const [name,value] of Object.entries(quote)) assert.equal(preflight[name],value,name);
+assert.equal(preflight.sponsorAta,source.toBase58());
+assert.equal(preflight.phase,'uninitialized');
+assert.equal(feeReads,1);
 bank.ahead(0);
 const receipt = record('bootstrap', await bank.send(new Transaction().add(boot),[sponsor]));
 assert.equal(receipt.inner.flatMap(group => group.instructions).filter(ix => ix.programId === TOKEN_LEGACY).length,3);
@@ -108,6 +150,9 @@ ledger.writeBigUInt64LE(BigInt(START),72);
 assert.deepEqual(account(farm).data,ledger);
 assert.equal(checkCampaignSnapshot(snapshot(),bank.slot()).startUnix,START);
 assert.throws(budget,/already initialized/);
+await assert.rejects(checkActivation(funder,localRead),/already started/);
+assert.equal(feeReads,1);
+console.log('Public-address preflight matched the local debit and refused a second activation before quoting fees.');
 reject('duplicate bootstrap',sponsor,boot);
 console.log('Isolated bootstrap funded exactly 60000000 THUS with a synthetic sponsor. Both rejection checks passed.');
 

@@ -23,6 +23,7 @@ const chromePath = process.env.CHROME_PATH;
 if (!chromePath) throw new Error('Set CHROME_PATH to an installed Chromium/Chrome executable.');
 const children = [];
 let ws, browserCall, stage = 'starting preview', testError;
+const exceptions = [];
 const exited = child => child.exitCode !== null || child.signalCode !== null;
 async function stopChild(child) {
   // The Linux runner launches Chrome with several descendant processes. A dedicated
@@ -58,7 +59,7 @@ try {
     ws.addEventListener('open',()=>{clearTimeout(timer);resolve();},{once:true});
     ws.addEventListener('error',e=>{clearTimeout(timer);reject(new Error('DevTools WebSocket connection failed: '+(e.message || 'unknown error')));},{once:true});
   });
-  let id=0; const pending=new Map(), exceptions=[], blocked=[];
+  let id=0; const pending=new Map(), blocked=[];
   ws.addEventListener('message', ev=>{
     const msg=JSON.parse(ev.data);
     if(msg.id!==undefined){

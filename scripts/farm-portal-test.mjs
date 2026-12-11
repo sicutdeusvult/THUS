@@ -109,7 +109,10 @@ export async function portalFixtures() {
     const body = JSON.parse(data);
     switch (url.pathname) {
       case '/api/farm/position': {
-        assert.deepEqual(body,{owner,minSlot:state.slot});
+        // The reader can require the slot of the last finalized receipt or
+        // position it saw. A later change is first learned from this response.
+        const minimum = Math.max(calls.status >= 2 ? slot+1 : slot, calls.positions.at(-1) ?? slot);
+        assert.deepEqual(body,{owner,minSlot:minimum});
         const result = await service.position(body.owner,body.minSlot);
         calls.positions.push(result.slot);
         return json(result);
@@ -182,6 +185,7 @@ export async function testPortal({portal,evaluate,edit,until}) {
   portal.closeTokenAccount();
   await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Refresh position').click()");
   await until(async()=> (await body()).includes('Restore your associated THUS token account'), 'missing THUS account');
+  assert.equal(portal.calls.positions.at(-1),slot+2);
   const summary = await body();
   assert.match(summary,/300,000\.000001 THUS/);
   assert.match(summary,/Unclaimed rewards\s+300 THUS/);
