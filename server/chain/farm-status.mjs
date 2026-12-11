@@ -53,8 +53,14 @@ function vault(a, authority) {
   return b.readBigUInt64LE(64);
 }
 
-// These are structural account checks, not a proof about every wallet or an invitation to deposit.
 export function checkCampaign(accounts, slot) {
+  const { phase, startUnix } = checkCampaignSnapshot(accounts, slot);
+  return { phase, startUnix };
+}
+
+// All totals use raw six-decimal units from the same checked ledger and Clock.
+// These structural account checks cannot establish every wallet's liabilities.
+export function checkCampaignSnapshot(accounts, slot) {
   const [, , mint, farm, authority, principal, rewards, clock] = accounts;
   requireMatch(matches(clock, 'Sysvar1111111111111111111111111111111111111', 40) &&
     clock.data.readBigUInt64LE(0) === BigInt(slot), 'Clock context');
@@ -66,7 +72,7 @@ export function checkCampaign(accounts, slot) {
   requireMatch(vacant(authority), 'vault authority account');
   if (vacant(farm)) {
     requireMatch(vacant(principal) && vacant(rewards), 'partial initialization');
-    return { phase: 'uninitialized', startUnix: null };
+    return { phase: 'uninitialized', startUnix: null, clockUnix: Number(unix), totals: null };
   }
   requireMatch(matches(farm, FARM_BUILD.program, 80), 'farm layout');
   const b = farm.data, closed = b.subarray(0, 8).equals(Buffer.from('THUSCLS3'));
@@ -80,7 +86,13 @@ export function checkCampaign(accounts, slot) {
   const p = vault(principal, owner), r = vault(rewards, owner);
   // Surplus transfers never establish credited rewards. On close, free records the amount recovered.
   requireMatch(p >= owed && r >= (closed ? 0n : free + reserved) && p + r <= BigInt(asset.supply), 'vault coverage');
-  return { phase: closed ? 'closed' : 'initialized', startUnix: Number(start) };
+  return {
+    phase: closed ? 'closed' : 'initialized', startUnix: Number(start), clockUnix: Number(unix),
+    totals: {
+      principalRaw: owed.toString(), freeRaw: closed ? '0' : free.toString(),
+      reservedRaw: reserved.toString(), paidRaw: paid.toString(), recoveredRaw: closed ? free.toString() : '0',
+    },
+  };
 }
 
 export async function observeFarm(conn, minSlot = FARM_BUILD.slot) {
@@ -91,7 +103,7 @@ export async function observeFarm(conn, minSlot = FARM_BUILD.slot) {
   requireMatch(Number.isSafeInteger(slot) && slot >= Math.max(minSlot, FARM_BUILD.slot) &&
     Array.isArray(accounts) && accounts.length === keys.length, 'finalized batch');
   const elf = checkFarmDeployment(accounts[0], accounts[1]);
-  const state = checkCampaign(accounts, slot);
+  const state = checkCampaignSnapshot(accounts, slot);
   requireMatch(await conn.getGenesisHash() === GENESIS.mainnet, 'genesis changed');
   const status = { schema: 1, scope: 'mainnet-finalized', depositsEnabled: false, programMatch: true,
     slot, observedAt: new Date().toISOString(), ...state };

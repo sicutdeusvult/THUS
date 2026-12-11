@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { walletFixtures, rehearse } from './farm-wallet-rehearsal.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, description, ms = 30000) {
@@ -81,7 +82,22 @@ try {
   // Serve status fixtures through DevTools. No API request reaches Vite's proxy.
   const fixture={
     schema:1,scope:'mainnet-finalized',depositsEnabled:false,programMatch:true,
-    slot:479983690,observedAt:new Date().toISOString(),phase:'uninitialized',startUnix:null,
+    slot:479983690,observedAt:'2026-12-11T00:02:00.000Z',phase:'uninitialized',startUnix:null,
+    clockUnix:1760000000,totals:null,
+  };
+  // A deposit of 300,000.000001 on day zero, with the first day's 300 THUS claimed.
+  const clockUnix=1796947200;
+  const active={...fixture,phase:'initialized',clockUnix,startUnix:clockUnix-86400,totals:{
+    principalRaw:'300000000001',freeRaw:'59890500000000',paidRaw:'300000000',
+    reservedRaw:'109200000000',recoveredRaw:'0',
+  }};
+  const expired={...active,startUnix:clockUnix-31536000};
+  const fixtures={
+    valid:fixture,invalid:{...fixture,depositsEnabled:true},missing:{},active,expired,
+    mismatch:{...active,totals:{...active.totals,freeRaw:'59890500000001'}},
+    closed:{...expired,phase:'closed',totals:{
+      principalRaw:'0',freeRaw:'0',paidRaw:'109500000000',reservedRaw:'0',recoveredRaw:'59890500000000',
+    }},
   };
   // Only the Markets side of a navigation test gets the application shell.
   const markets=new Map([
@@ -90,9 +106,19 @@ try {
     ['/api/coins',{coins:[],total:0}],
     ['/api/relist',{listed:[],running:false}],
   ]);
-  let scenario, statusReads=0, allowMarkets=false;
+  let scenario, statusReads=0, allowMarkets=false, rehearsal;
   async function intercept({requestId,request,resourceType}) {
     const url=new URL(request.url);
+    if(rehearsal){
+      const fixture=request.method==='GET' && url.origin===origin && !url.search && rehearsal.resources.get(url.pathname);
+      if(!fixture){
+        blocked.push(request.method+' '+url.href);
+        return call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
+      }
+      return call('Fetch.fulfillRequest',{requestId,responseCode:200,
+        responseHeaders:[{name:'Content-Type',value:fixture[0]},{name:'Cache-Control',value:'no-store'}],
+        body:Buffer.from(fixture[1]).toString('base64')});
+    }
     if(allowMarkets && request.method==='GET' && url.origin===origin && markets.has(url.pathname)){
       return call('Fetch.fulfillRequest',{requestId,responseCode:200,
         responseHeaders:[{name:'Content-Type',value:'application/json'}],
@@ -100,7 +126,7 @@ try {
     }
     if(request.method==='GET' && url.href===origin+'/api/farm/status'){
       statusReads++;
-      const data=scenario==='invalid' ? {...fixture,depositsEnabled:true} : fixture;
+      const data=fixtures[scenario];
       return call('Fetch.fulfillRequest',{
         requestId,responseCode:scenario==='missing'?503:200,
         responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],
@@ -120,8 +146,19 @@ try {
   await call('Network.setCacheDisabled',{cacheDisabled:true});
   await call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:"window.walletCalls=0; window.solana={connect(){window.walletCalls++;throw Error('Unexpected wallet connection')}};"});
+  // Bypass React's own value tracker, then dispatch the same event as user input.
+  const edit=(id,value)=>evaluate('('+function(id,value){
+    const input=document.getElementById(id);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }.toString()+')('+JSON.stringify(id)+','+JSON.stringify(value)+')');
+  const estimate=()=>evaluate("document.getElementById('farm-preview-result')?.innerText || ''");
+  const previewVisible=()=>evaluate("!!document.getElementById('farm-preview')?.getClientRects().length");
+  const noDashboard=()=>evaluate("document.querySelector('#farm-ledger,#farm-preview')===null");
   for(const [route,mode,width] of [
-    ['/farm','valid',1440], ['/farm/','valid',320], ['/farm','missing',390], ['/farm/','invalid',768],
+    ['/farm','valid',1440], ['/farm/','valid',320], ['/farm','active',320],
+    ['/farm/','expired',390], ['/farm','closed',1440],
+    ['/farm','missing',390], ['/farm/','invalid',768],
   ]){
     scenario=mode;
     stage=route+' '+mode+' at '+width+'px';
@@ -129,7 +166,8 @@ try {
     await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});
     await call('Page.navigate',{url:origin+route});
     const status="document.querySelector('[role=status]')?.innerText || ''";
-    const expected=mode==='valid'?/Awaiting initialization/i:/Status unavailable/i;
+    const expected={valid:/Awaiting initialization/i,active:/Farm initialized/i,
+      expired:/Reward period ended/i,closed:/Farm closed/i}[mode] || /Status unavailable/i;
     await until(async()=>statusReads>before && expected.test(await evaluate(status)),stage,12000);
     await evaluate('document.fonts.ready.then(()=>true)');
 
@@ -139,11 +177,40 @@ try {
     assert.match(result.text,/Deposits unavailable/i);
     assert.doesNotMatch(result.text,/connect (?:a |your )?wallet/i);
     assert.equal(result.forms,0);
+    assert.equal(await previewVisible(),mode==='valid'||mode==='active');
     if(mode==='valid'){
       assert.match(result.text,/No confirmed start date/i);
       assert.ok(result.text.includes(String(fixture.slot)));
+      const reads=statusReads;
+      assert.deepEqual(await evaluate("['farm-amount','farm-days'].map(id=>document.getElementById(id).value)"),['300000','30']);
+      assert.match(await estimate(),/\b11,100\s+THUS\b/);
+      await edit('farm-amount','500000.000001');
+      assert.equal(await evaluate("document.getElementById('farm-amount').getAttribute('aria-invalid')"),'true');
+      assert.doesNotMatch(await estimate(),/\b11,100\s+THUS\b/);
+      await edit('farm-amount','400000');
+      assert.match(await estimate(),/\b14,800\s+THUS\b/);
+      await edit('farm-days','31');
+      assert.match(await estimate(),/\b15,200\s+THUS\b/);
+      assert.equal(statusReads,reads,'Local edits must not fetch status');
+    } else if(['active','expired','closed'].includes(mode)){
+      const ledger=await evaluate("document.getElementById('farm-ledger').innerText");
+      if(mode==='closed'){
+        assert.match(ledger,/Recovered/i);
+        assert.match(ledger,/\b59,890,500\s+THUS\b/);
+      } else {
+        assert.match(ledger,/\b300,000\.000001\s+THUS\b/);
+      }
+      if(mode==='active'){
+        scenario='mismatch';
+        const reads=statusReads;
+        await evaluate("document.querySelector('button').click()");
+        await until(async()=>statusReads>reads && /Status unavailable/i.test(await evaluate(status)),'one raw unit mismatch',12000);
+        assert.equal(await noDashboard(),true,'Invalid refresh must clear the previous ledger and preview');
+        assert.ok(!(await evaluate('document.body.innerText')).includes(String(fixture.slot)));
+      }
     } else {
       assert.ok(!result.text.includes(String(fixture.slot)));
+      assert.equal(await noDashboard(),true);
     }
     if(mode==='missing'){
       scenario='valid';
@@ -153,11 +220,14 @@ try {
       assert.match(await evaluate("document.getElementById('farm-availability').innerText"),/Deposits unavailable/i);
     }
     assert.equal(result.wallet,0);
+    assert.equal(await evaluate('window.walletCalls'),0);
     assert.ok(result.scroll<=width+1 && result.width<=width+1,'Horizontal overflow during '+stage);
+    assert.ok(await evaluate('document.documentElement.scrollWidth')<=width+1,'Horizontal overflow after updates during '+stage);
     assert.deepEqual(blocked,[],'Unexpected network requests: '+JSON.stringify(blocked));
     assert.deepEqual(exceptions,[]);
   }
   console.log('Farm passed in local Chromium on both routes across four viewports with valid, unavailable and invalid status fixtures.');
+  console.log('Farm ledger and local reward preview passed across activation, expiry, recovery and one-unit mismatch.');
   // Check the computed accessible name, keyboard focus and actual hit target.
   // Use Enter on desktop and a tap in the mobile layout.
   async function follow(selector,name,mobile){
@@ -218,6 +288,13 @@ try {
     assert.deepEqual(exceptions,[]);
   }
   console.log('Markets and Farm round trips passed with desktop keyboard and mobile touch navigation.');
+  stage='isolated wallet rehearsal';
+  rehearsal=await walletFixtures();
+  await call('Page.navigate',{url:origin+'/farm-offline'});
+  await rehearse({evaluate,edit,until,byAction:rehearsal.byAction});
+  assert.deepEqual(blocked,[]);
+  assert.deepEqual(exceptions,[]);
+  console.log('Farm wallet rehearsal passed using the real provider and an unsigned mock. Create, decline, deposit, claim, request, early refusal and exit matched without submission.');
 } catch (error) {
   testError = error;
   console.error('Farm browser smoke failed during '+stage+':',error);
