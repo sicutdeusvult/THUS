@@ -14,7 +14,7 @@
 // (params.mjs compareConfig). A coin is called proven only when Lean checked its launch AND every row agrees.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { NATIVE_MINT, unpackMint } from '@solana/spl-token';
 import * as S from '@meteora-ag/dynamic-bonding-curve-sdk';
@@ -22,7 +22,7 @@ import { CpAmm, derivePoolAuthority } from '@meteora-ag/cp-amm-sdk';
 import { makeRpc, rpcUrls, clusterOf, rpcDown } from './rpc.mjs';
 import { configParams, configKey, compareConfig, compareMint, dammConfigOf, DBC_PROGRAM, QUOTE_MINT, LAMPORTS } from './params.mjs';
 import { builtInstructions, readTransaction, notTheBuilt, fullySigned, simulate, withBudget, sendAndConfirm, signedBytes, forWallet, customError } from './tx.mjs';
-import { openMedia, MEDIA_MAX, certificateHash } from './meta.mjs';
+import { openMedia, MEDIA_MAX, certificateHash, linksOf } from './meta.mjs';
 import { proofsViewCached } from '../proofs.mjs';
 import { openMarket } from './market.mjs';
 import { openRelist } from './relist.mjs';
@@ -96,7 +96,9 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   if (cfg.problems.length) throw new Error(`THUS cannot go on chain as it is set up:\n${cfg.problems.map(p => `  - ${p}`).join('\n')}`);
   const rpc = connection ? { connection, hosts: ['handed in'], stats: () => [] } : makeRpc({ urls: rpcUrls(env), timeoutMs: cfg.timeoutMs, fetchImpl });
   const conn = rpc.connection; const client = new S.DynamicBondingCurveClient(conn, 'confirmed'); const cp = new CpAmm(conn);
-  const media = openMedia({ dir: dataDir, publicUrl: cfg.publicUrl, pinataJwt: cfg.pinataJwt, fetchImpl, maxTotalBytes: cfg.mediaMax });
+  const pictureOf = v => String(v || '').match(/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/)?.[1];
+  const media = openMedia({ dir: dataDir, publicUrl: cfg.publicUrl, pinataJwt: cfg.pinataJwt, fetchImpl, maxTotalBytes: cfg.mediaMax, log, kept: () => store.all().map(c => pictureOf(c.image)),
+    keptUris: () => store.all().flatMap(c => [c.chain?.uri, c.chain?.imageUri, c.chain?.certificate?.uri]) });
   const explain = explainer(client); const link = explorer(cfg.mode); const feeWalletPk = new PublicKey(cfg.feeWallet);
   /* which builds of Meteora's programs the chain holds, and whether the tests have run against them (watch.mjs) */
   const watch = openWatch({ conn, dataDir, env, tested: testedBuilds, log });
@@ -177,8 +179,29 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   const specOf = spec => ({ ...spec, creatorSide: cfg.creatorSideBps, openCap: cfg.openCap, gradCap: cfg.gradCap, raiseFee: cfg.raiseFee, chain: true });
   const checkLaunch = spec => check(specOf(spec), { menu, env });
 
-  /** Build a launch for the creator to sign. `spec` is the cleaned launch; `body` the rest of the request (the creator, the picture, the words). */
-  async function prepareLaunch(spec, body) {
+  /* What is kept for a launch before it is on chain (meta.mjs calls it a hold) is bounded for each visitor and in all, since building
+     a launch asks for no signature. A visitor is known here by a number made from their address, new at every start: the address
+     itself is not written down. */
+  const WAITING_EACH = 3, WAITING_ALL = 256; const building = new Set(); const begun = new Set(); const salt = randomBytes(16);
+  const visitor = from => (from ? createHash('sha256').update(salt).update(String(from)).digest('hex').slice(0, 16) : '');
+  /** Make room for one more launch of this visitor. Their oldest launch that was built and never signed gives way to it: nothing of
+   *  that one can be on chain, since the keys of its new accounts never signed. A launch that was sent is not given up like that
+   *  (the chain says what became of it: `settle`), so a visitor with three of those waits. */
+  const drop = p => { pending.delete(p.id); media.release(p.data?.hold).catch(() => undefined); };
+  function makeWay(by) {
+    if (by) {
+      let mine = media.holds().filter(h => h.by === by); let gave = false;
+      const idle = [...pending.values()].filter(p => p.kind === 'launch' && !p.signature && !p.running && mine.some(h => h.id === p.data?.hold && !h.sent)).sort((a, b) => a.expiresAt - b.expiresAt);
+      while (mine.length >= WAITING_EACH && idle.length) { const p = idle.shift(); drop(p); gave = true; mine = mine.filter(h => h.id !== p.data.hold); }
+      if (gave) persist();
+      if (mine.length >= WAITING_EACH) throw fail(`${WAITING_EACH} launches from this connection are under way already: sign one, or try again in a few minutes`, 429);
+    }
+    if (media.holds().length >= WAITING_ALL) throw fail('too many launches are waiting to be signed: try again in a few minutes', 503);
+  }
+
+  /** Build a launch for the creator to sign. `spec` is the cleaned launch; `body` the rest of the request (the creator, the picture, the
+   *  words); `from` is whose request it is, as the rate limits know them (none for the server's own tools). */
+  async function prepareLaunch(spec, body, { from = '' } = {}) {
     await ready();
     if (watch.view().hold) { const p = watch.notice().programs[0]; throw fail(`${p.name} was deployed anew${p.slot ? ` at slot ${p.slot}` : ''}, and THUS's tests have not run against that build yet: launches wait until they have`, 503); }
     const creator = String(body?.creator || '').trim(); if (!isWalletAddress(creator)) throw fail('connect the wallet that launches the coin');
@@ -189,17 +212,22 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     if (cfg.leanCheck && leanCheck) { lean = await leanCheck(result.certificate, { env }); if (!lean.checked) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422); }
     const plan = result.plan; const { params, moved } = configParams(plan);
     const imageId = String(body?.image || '').trim(); if (!media.hasImage(imageId)) throw fail('a coin on chain needs a picture: upload one first');
-    const description = clean(body?.description, 500); const links = { website: body?.links?.website, x: body?.links?.x, telegram: body?.links?.telegram };
+    const description = clean(body?.description, 500); const links = { website: body?.links?.website, x: body?.links?.x, telegram: body?.links?.telegram }; linksOf(links);
+    /* Nobody has signed anything yet, so nothing is kept for good yet: what is written or pinned from here on waits with this hold
+       (meta.mjs), and is taken away again unless the launch lands. The picture gives way to no other upload meanwhile. */
+    const by = visitor(from); makeWay(by);
+    const mintKp = Keypair.generate(); const hold = media.begin({ image: imageId, mint: mintKp.publicKey.toBase58(), by }); building.add(hold); begun.add(hold);
+    try {
     /* a wallet that plainly cannot pay is told so before anything is written or pinned for its launch */
     const creatorPk = new PublicKey(creator); const before = await conn.getBalance(creatorPk, 'confirmed');
     if (before < 20_000_000) throw fail(`the wallet holds ${(before / LAMPORTS).toFixed(4)} SOL, and a launch needs about 0.04 SOL for the accounts it creates and the network fee`, 402);
-    const id = newId(result.launch.ticker); const image = await media.imageFor(imageId);
+    const id = newId(result.launch.ticker); const image = await media.imageFor(imageId, { hold }); if (!image) throw fail('a coin on chain needs a picture: upload one first');
     /* the certificate is kept by the SHA-256 of its text, and that number goes into the metadata file the record on chain will name: from
        then on nobody can hand out another certificate for this coin */
-    const pin = await media.saveCertificate(result.certificate, result.launch.ticker);
+    const pin = await media.saveCertificate(result.certificate, result.launch.ticker, { hold });
     const meta = await media.saveMetadata({ name: result.launch.name, symbol: result.launch.ticker, description, image: image.uri, imageId, links, page: `${cfg.publicUrl}/coin/${id}`, certificate: `${cfg.publicUrl}/api/coins/${id}/certificate.lean`,
-      certificateSha256: pin.sha256, certificateUri: pin.uri, toolchain: proofsViewCached().checked?.toolchain || '' });
-    const mintKp = Keypair.generate(); const existing = await knownConfig(plan); const configKp = existing ? null : Keypair.generate();
+      certificateSha256: pin.sha256, certificateUri: pin.uri, toolchain: proofsViewCached().checked?.toolchain || '', hold });
+    const existing = await knownConfig(plan); const configKp = existing ? null : Keypair.generate();
     const configPk = existing ? new PublicKey(existing) : configKp.publicKey; const pool = S.deriveDbcPoolAddress(NATIVE_MINT, mintKp.publicKey, configPk);
     const poolParam = { baseMint: mintKp.publicKey, name: result.launch.name, symbol: result.launch.ticker, uri: meta.uri, poolCreator: creatorPk };
     const configPart = { payer: creatorPk, config: configPk, feeClaimer: feeWalletPk, leftoverReceiver: feeWalletPk, quoteMint: NATIVE_MINT, ...params };
@@ -211,7 +239,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     };
     const signers = existing ? [mintKp] : [mintKp, configKp];
     const draft = { id, creator, mint: mintKp.publicKey.toBase58(), pool: pool.toBase58(), config: configPk.toBase58(), newConfig: !existing, uri: meta.uri, image: image.local, imageUri: image.uri, description, links: meta.json, check: result, lean, moved: moved.toString(),
-      pin: { sha256: pin.sha256, uri: pin.uri } };
+      pin: { sha256: pin.sha256, uri: pin.uri }, hold };
     const tryHand = via => build(via).then(tx => hand('launch', tx, { payer: creator, signers, what: 'this launch', accounts: [creator], data: { ...draft, via: existing ? 'pool' : via } }));
     let handed;
     try { handed = await tryHand('config2'); }
@@ -219,6 +247,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     const after = handed.sim.accounts?.[0]?.lamports; const rent = Number.isFinite(after) && before > after ? before - after : 0;
     return { launchId: handed.id, transaction: handed.transaction, expiresAt: handed.expiresAt, id, mint: draft.mint, pool: draft.pool, config: draft.config, newConfig: draft.newConfig,
       cost: { rent, networkFee: handed.networkFee, total: rent + handed.networkFee }, balance: before, check: result };
+    } catch (e) { if (![...pending.values()].some(p => p.data?.hold === hold)) media.release(hold).catch(() => undefined); /* nothing was handed to a wallet: no transaction can exist */ throw e; } finally { building.delete(hold); }
   }
 
   /* ------------------------------------------------------------ a config on its own */
@@ -320,6 +349,9 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     let bytes = bytes0;
     if (p.signers?.length) {
       const v = VersionedTransaction.deserialize(bytes0);
+      /* from here on a transaction with every signature exists: what is kept for this launch is not given up again before the chain
+         has said that it did not land, and that is written down before the keys sign */
+      if (p.kind === 'launch' && p.data?.hold) { try { media.sent(p.data.hold); } catch { throw fail('the server could not write down that this launch is being sent, so it was not sent: try again in a moment', 503); } }
       try { v.sign(p.signers); } catch { throw fail('that is not the transaction THUS built: an account that has to sign it is not asked to', 400); }
       bytes = Buffer.from(v.serialize());
     }
@@ -334,8 +366,8 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   }
   const finish = async (p, landed) => {
     if (p.kind === 'launch') {
-      /* the coin is on chain from here on, whatever happens next. If its pool cannot be read back at once, it is listed by `reconcile` as soon as it can. */
-      let coin = null; try { coin = await listLaunch(p, landed); } catch (e) { log(`[thus] ${p.data.check.launch.ticker} landed (${landed.signature}) and is not listed yet: ${String(e?.message || e).slice(0, 120)}`); }
+      /* the coin is on chain from here on, whatever happens next: what it was built with is its own for good. If its pool cannot be read back at once, it is listed by `reconcile` as soon as it can. */
+      media.keep(p.data.hold); let coin = null; try { coin = await listLaunch(p, landed); } catch (e) { log(`[thus] ${p.data.check.launch.ticker} landed (${landed.signature}) and is not listed yet: ${String(e?.message || e).slice(0, 120)}`); }
       if (!coin) return { kind: p.kind, signature: landed.signature, slot: landed.slot, coin: null, mint: p.data.mint, pool: p.data.pool, explorer: link('tx', landed.signature) };
       pending.delete(p.id); persist(); return { kind: p.kind, signature: landed.signature, slot: landed.slot, coin, explorer: link('tx', landed.signature) };
     }
@@ -372,7 +404,7 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
         const st = (await conn.getSignatureStatuses([p.signature], { searchTransactionHistory: true })).value[0];
         if (st && !st.err && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
           const landed = { signature: p.signature, slot: Number(st.slot) };
-          if (p.kind === 'launch') { const coin = await listLaunch(p, landed); done.set(p.id, { at: Date.now(), result: { kind: 'launch', ...landed, coin } }); log(`[thus] ${coin.ticker} landed and is listed (${p.signature})`); }
+          if (p.kind === 'launch') { media.keep(p.data.hold); const coin = await listLaunch(p, landed); done.set(p.id, { at: Date.now(), result: { kind: 'launch', ...landed, coin } }); log(`[thus] ${coin.ticker} landed and is listed (${p.signature})`); }
           else { const made = await registerConfig(p, landed); done.set(p.id, { at: Date.now(), result: { kind: 'config', ...landed, ...made } }); log(`[thus] the config ${made.config} landed and is ${made.verified ? 'in the list' : 'not what its plan says'} (${p.signature})`); }
           pending.delete(p.id); persist(); continue;
         }
@@ -384,6 +416,37 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
     }
     sweep();
   }
+  /* ------------------------------------------------------------ what a launch kept, once it waits for nothing any more */
+  /** How many blocks the chain must be past the first look before a launch that was sent is taken to be over. A blockhash is good for 150. */
+  const QUARANTINE = 600;
+  /** How long a hold this process did not begin itself is left alone (it was on the disk at the start). A launch can be signed for
+   *  seven minutes after it was built, and only the process that built it knows whether it still waits: so nothing of such a launch
+   *  is touched before that time is well over, whoever else may be running on the same folder. */
+  const NOT_OURS = 15 * 60_000;
+  /** What is kept for the launches that are neither being built nor waiting for a wallet nor on their way: given up, or made the
+   *  coin's. A launch its coin's keys never signed for cannot be on chain, and what it kept is given up at once. One that was signed
+   *  and sent is the chain's to say. It is over once the chain is 600 blocks past the first look taken after it was dropped: whatever
+   *  blockhash it carried is long too old by then. A reading taken at or after that very point then settles it: with the mint on
+   *  chain the launch landed and everything stays, without it the launch never happened. Nothing is given up on an older answer. */
+  async function settle() {
+    const waiting = new Set([...pending.values()].map(p => p.data?.hold).filter(Boolean)); let tip = null;
+    for (const h of media.holds()) {
+      if (building.has(h.id) || waiting.has(h.id) || (!begun.has(h.id) && Date.now() - h.at < NOT_OURS)) continue;
+      try {
+        if (!h.sent) { await media.release(h.id); continue; }
+        if (!status.ready) continue;
+        let mint; try { mint = new PublicKey(h.mint); } catch { media.keep(h.id); log('[thus] a launch that was sent names no mint that could be asked after: what it was built with is kept'); continue; }
+        tip ||= await conn.getEpochInfo('confirmed'); if (!Number.isFinite(tip?.blockHeight) || !Number.isFinite(tip?.absoluteSlot)) throw new Error('the RPC node does not say how far the chain is');
+        if (!h.seen) { media.observe(h.id, tip.blockHeight); continue; }
+        if (tip.blockHeight < h.seen + QUARANTINE) continue;
+        const read = await conn.getAccountInfoAndContext(mint, { commitment: 'confirmed', minContextSlot: tip.absoluteSlot });
+        if (!(read?.context?.slot >= tip.absoluteSlot)) continue;
+        if (read.value) { media.keep(h.id); log(`[thus] ${h.mint} is on chain: what its launch was built with is kept`); } else await media.release(h.id);
+      } catch (e) { const text = String(e?.message || e); if (!/minimum context slot/i.test(text)) log(`[thus] what a launch kept could not be settled yet: ${text.slice(0, 120)}`); /* a node that is a moment behind: asked again at the next pass */ }
+    }
+    await media.flush().catch(() => undefined);
+  }
+
   /* ------------------------------------------------------------ the list, read back from the chain (relist.mjs) */
   /* Its searches go over a connection of their own with a long timeout: an answer that takes a minute must not make the site's own
      endpoint rest, which is what a slow answer does on the connection every page uses. */
@@ -399,14 +462,15 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /** Pictures that were uploaded and never launched with are removed after six hours. Nothing a launch was built with is touched. */
   let swept = 0;
   const tidy = () => {
-    if (Date.now() - swept < 3600_000) return; swept = Date.now(); const idOf = v => String(v || '').match(/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/)?.[1];
-    try { const keep = new Set([...store.all().map(c => idOf(c.image)), ...[...pending.values()].map(p => idOf(p.data?.image))].filter(Boolean)); const r = media.sweep({ keep }); if (r.removed) log(`[thus] ${r.removed} picture${r.removed === 1 ? '' : 's'} nobody launched with removed (${Math.round(r.bytes / 1024)} KB)`); }
+    if (Date.now() - swept < 3600_000) return; swept = Date.now();
+    try { const keep = new Set([...store.all().map(c => pictureOf(c.image)), ...[...pending.values()].map(p => pictureOf(p.data?.image))].filter(Boolean)); const r = media.sweep({ keep }); if (r.removed) log(`[thus] ${r.removed} picture${r.removed === 1 ? '' : 's'} nobody launched with removed (${Math.round(r.bytes / 1024)} KB)`); }
     catch (e) { log(`[thus] unused pictures could not be removed: ${String(e?.message || e).slice(0, 120)}`); }
   };
-  /* every 20 seconds: a chain that could not be used is looked at again, and what was sent and not heard of is asked after */
-  const tick = async () => { tidy(); if (!status.ready) await look(); if (status.cluster === cfg.mode) tape.start(); else tape.stop(); if (status.ready) await reconcile(); readBack(); };
+  /* every 20 seconds: a chain that could not be used is looked at again, what was sent and not heard of is asked after, and what a
+     launch that never happened had kept is given up */
+  const tick = async () => { tidy(); sweep(); if (!status.ready) await look(); if (status.cluster === cfg.mode) tape.start(); else tape.stop(); if (status.ready) await reconcile(); await settle(); readBack(); };
   /* the list is read back from the chain when the server starts and every six hours, in the background: the site answers meanwhile */
-  const start = async () => { tidy(); await look(); if (status.cluster === cfg.mode) tape.start(); await reconcile().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
+  const start = async () => { tidy(); await look(); if (status.cluster === cfg.mode) tape.start(); await reconcile().catch(() => undefined); await settle().catch(() => undefined); readBack(); timer = setInterval(() => { tick().catch(() => undefined); }, 20_000); timer.unref?.();
     /* the builds on chain are looked at in the background too: a megabyte or two a program, once, and 45 bytes every few minutes after */
     if (watch.cfg.enabled) { watch.look().catch(() => undefined); watch.start(); } return status; };
   const stop = () => { if (timer) clearInterval(timer); timer = null; watch.stop(); tape.stop(); };
@@ -417,5 +481,5 @@ export async function createChain({ env = process.env, menu, dataDir, store, che
   /** The configs THUS has made on this cluster, for whoever indexes its launches. */
   const configs = () => registry.filter(c => c.cluster === cfg.mode).map(({ key: _k, ...rest }) => rest);
 
-  return { cfg, conn, client, media, watch, tape, platformMint, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, relist, rpcStats: rpc.stats, historyRpcStats: archive?.stats || (() => []), rpcHosts: rpc.hosts, ...market.api, _pending: pending };
+  return { cfg, conn, client, media, watch, tape, platformMint, status, look, ready, start, stop, info, configs, specOf, checkLaunch, prepareLaunch, prepareConfig, adoptConfig, submit, launchStatus, reconcile, settle, relist, rpcStats: rpc.stats, historyRpcStats: archive?.stats || (() => []), rpcHosts: rpc.hosts, ...market.api, _pending: pending };
 }
