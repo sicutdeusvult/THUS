@@ -291,6 +291,10 @@ The fixture is Meteora's: `npm run chain:fixture` fetches the program builds Met
 
 Found a flaw? Report it privately: [SECURITY.md](SECURITY.md) says how, what is in scope and how to test without touching anyone's money. What in this repository is not THUS's own is named in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Licence
+
+Copyright 2026 the THUS authors. THUS is licensed under the Apache License, Version 2.0: the text is in [LICENSE](LICENSE). You may use, change and pass on the code under its terms, and it comes without warranty. The names and the marks are not part of that grant.
+
 ## Notes
 
 - The only third parties a server on chain talks to are your RPC endpoint, the source of the price of SOL (Jupiter's price API, asked about once a minute while somebody is looking, and not at all with `THUS_USD=0`) and, if you set a key, Pinata. The request for the price carries nothing about a visitor. The fonts are bundled, and a visitor's browser talks to this server only.

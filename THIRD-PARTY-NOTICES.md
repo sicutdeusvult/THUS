@@ -1,6 +1,6 @@
 # What in this repository is not THUS's own
 
-Almost everything here was written for THUS. This page names what was not, so that whoever copies the repository knows what else they are copying.
+Almost everything here was written for THUS and is under the Apache License 2.0 ([LICENSE](LICENSE)). This page names what was not, so that whoever copies the repository knows what else they are copying.
 
 ## The two programs in `lean/bin/linux-x64/`
 
