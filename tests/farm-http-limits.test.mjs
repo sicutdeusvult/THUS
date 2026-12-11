@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apiCapacity, clientOf, clientResolver, rateLimiter } from '../server/http.mjs';
+import { PassThrough } from 'node:stream';
+import { apiCapacity, clientOf, clientResolver, rateLimiter, readBytes, readJson, bodyAdmission } from '../server/http.mjs';
 
 const request = (remoteAddress, forwarded) => ({
   socket:{ remoteAddress }, headers:{ 'x-forwarded-for':forwarded },
@@ -67,4 +68,69 @@ test('Farm preparations cannot occupy submission, status or receipt slots', asyn
     }
     assert.equal(await admit('POST',path,()=>true),true);
   }
+});
+
+for (const reader of [readJson,readBytes]) {
+  test(reader.name + ' releases interrupted, oversized and timed-out bodies', async () => {
+    for (const event of ['aborted','close','error']) {
+      const req = new PassThrough();
+      const work = reader(req,32);
+      req.write('{');
+      req.emit(event);
+      await assert.rejects(work,{statusCode:400});
+      req.destroy();
+    }
+    const partial = new PassThrough();
+    const work = reader(partial,32,20);
+    partial.write('{');
+    await assert.rejects(work,{statusCode:408});
+    assert.equal(partial.destroyed,true);
+    const declared = new PassThrough();
+    declared.headers = {'content-length':'33'};
+    await assert.rejects(reader(declared,32),{statusCode:413});
+    declared.destroy();
+    const chunks = new PassThrough();
+    const tooBig = reader(chunks,4);
+    chunks.write('123');
+    chunks.end('45');
+    await assert.rejects(tooBig,{statusCode:413});
+  });
+}
+
+test('Incomplete requests never take launch or submit execution slots', async () => {
+  const receive = bodyAdmission(apiCapacity());
+  for (const [path,count] of [['/api/launch/prepare',4],['/api/tx/submit',16],['/api/farm/submit',16]]) {
+    const requests = Array.from({length:count},() => new PassThrough());
+    const waiting = requests.map((req,i) => {
+      const work = receive('peer'+Math.floor(i/4),req,path,()=>assert.fail('incomplete body admitted'));
+      req.write('{');
+      return assert.rejects(work,{statusCode:400});
+    });
+    try {
+      await assert.rejects(receive('peer0',new PassThrough(),path,()=>null),{statusCode:429});
+      const ready = new PassThrough();
+      const complete = receive('ready',ready,path,body=>body.ok);
+      ready.end('{"ok":true}');
+      assert.equal(await complete,true);
+    } finally {
+      for (const req of requests) req.destroy();
+      await Promise.all(waiting);
+    }
+    const again = new PassThrough();
+    const recovered = receive('peer0',again,path,body=>body.ok);
+    again.end('{"ok":true}');
+    assert.equal(await recovered,true);
+  }
+});
+
+test('Farm JSON keeps the lower byte limit and upload parsing only returns raw bytes', async () => {
+  const receive = bodyAdmission(apiCapacity());
+  const req = new PassThrough();
+  const work = receive('peer',req,'/api/farm/prepare',()=>assert.fail('oversized body admitted'),4096);
+  req.end(JSON.stringify({name:'x'.repeat(4096)}));
+  await assert.rejects(work,{statusCode:413});
+  const upload = new PassThrough();
+  const result = receive('peer',upload,'/api/upload/image',body=>body,3);
+  upload.end(Buffer.from([0,255,1]));
+  assert.deepEqual(await result,Buffer.from([0,255,1]));
 });

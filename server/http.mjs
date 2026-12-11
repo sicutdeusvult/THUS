@@ -11,23 +11,80 @@ export function send(res, status, body, headers = {}) { res.writeHead(status, { 
 export function json(res, status, data, headers = {}) { send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); }
 export const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
-/** The request's JSON body; refuses more than `limit` bytes and anything that is not an object. */
-export function readJson(req, limit = 16 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0; let over = false; const parts = [];
-    req.on('data', d => { size += d.length; if (over) return; if (size > limit) { over = true; parts.length = 0; reject(fail('the request is too large', 413)); if (size > 64 * limit) req.destroy(); } else parts.push(d); }); /* what is over the limit is read and dropped, so the answer can still be sent; a flood is cut off */
-    req.on('error', reject);
-    req.on('end', () => { if (over) return; try { const v = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); resolve(v); } catch { reject(fail('the request is not JSON')); } });
+// One absolute deadline per body, including streams that never finish.
+// Reject before buffering oversized declared lengths and count chunked bytes too.
+export function readBytes(req, limit, deadlineMs = 20000) {
+  return new Promise((resolve,reject) => {
+    const length = req.headers?.['content-length'];
+    if (length !== undefined && (!/^[0-9]+$/.test(length) || Number(length) > limit))
+      return reject(fail('the request is too large',413));
+    const parts = [];
+    let size = 0, settled = false;
+    const timer = setTimeout(() => {
+      finish(fail('request body timed out',408));
+      req.destroy();
+    },deadlineMs);
+    function finish(error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      req.off('data',data);
+      req.off('end',end);
+      req.off('aborted',aborted);
+      req.off('close',aborted);
+      if (error) reject(error);
+      else resolve(Buffer.concat(parts,size));
+      parts.length = 0;
+    }
+    function aborted() { finish(fail('incomplete request body',400)); }
+    function end() { finish(); }
+    function data(chunk) {
+      size += chunk.length;
+      if (size > limit) return finish(fail('the request is too large',413));
+      parts.push(chunk);
+    }
+    // IncomingMessage can emit an error after an abort.
+    req.once('error',aborted);
+    req.once('aborted',aborted);
+    req.once('close',aborted);
+    req.once('end',end);
+    if (req.destroyed || req.aborted) return aborted();
+    req.on('data',data);
   });
 }
 
-/** The request's body as bytes; refuses more than `limit`. */
-export function readBytes(req, limit) {
-  return new Promise((resolve, reject) => {
-    let size = 0; let over = false; const parts = [];
-    req.on('data', d => { size += d.length; if (over) return; if (size > limit) { over = true; parts.length = 0; reject(fail('the file is too large', 413)); if (size > 4 * limit) req.destroy(); } else parts.push(d); });
-    req.on('error', reject); req.on('end', () => { if (!over) resolve(Buffer.concat(parts)); });
-  });
+export async function readJson(req, limit = 16 * 1024, deadlineMs = 5000) {
+  const bytes = await readBytes(req,limit,deadlineMs);
+  try {
+    const value = JSON.parse(bytes.toString('utf8') || '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch { throw fail('the request is not JSON'); }
+}
+
+// Keep incomplete bodies out of execution slots. Count them independently by
+// client and across the process. Uploads have their own smaller memory budget.
+export function bodyAdmission(admit) {
+  const receiving = new Map();
+  let jsonCount = 0, uploads = 0;
+  return async (client,req,path,work,limit) => {
+    const raw = path === '/api/upload/image';
+    const count = receiving.get(client) || 0;
+    if (count >= 4 || (raw ? uploads >= 6 : jsonCount >= 64))
+      throw fail('Too many incomplete requests',429);
+    receiving.set(client,count+1);
+    if (raw) ++uploads; else ++jsonCount;
+    let body;
+    try {
+      body = raw ? await readBytes(req,limit) : await readJson(req,limit);
+    } finally {
+      if (raw) --uploads; else --jsonCount;
+      const left = receiving.get(client)-1;
+      if (left) receiving.set(client,left);
+      else receiving.delete(client);
+    }
+    return admit('POST',path,()=>work(body));
+  };
 }
 
 function address(value) {

@@ -49,7 +49,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { json, send, fail, readJson, readBytes, clientResolver, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
+import { json, send, fail, bodyAdmission, clientResolver, rateLimiter, apiCapacity, serveSite } from './server/http.mjs';
 import { ROOT, readMenu, cleanSpec, check, kernelStatus, leanCheck, platformDir } from './server/kernel.mjs';
 import { proofsViewCached, proofSource } from './server/proofs.mjs';
 import { leanLabel, leanName } from './src/lib/toolchain.mjs';
@@ -109,6 +109,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   let rpcNoted = 0;
   const clientOf = clientResolver(env.THUS_TRUSTED_PROXY_IPS);
   const admit = apiCapacity();
+  const receive = bodyAdmission(admit);
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
   const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), nightly: limit(12, 3_600_000) };
   const within = (name, req, words) => { if (!limits[name](clientOf(req))) throw fail(`too many ${words}, wait a minute`, 429); };
@@ -127,6 +128,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
 
   const routes = async (req, res, url) => {
     const p = url.pathname; const method = req.method || 'GET';
+    const post = (work,limit) => receive(clientOf(req),req,p,work,limit);
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
@@ -141,18 +143,19 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       if (req.headers.origin !== new URL(chain.cfg.publicUrl).origin ||
           req.headers['content-type']?.split(';')[0] !== 'application/json') throw fail('Invalid Farm request', 403);
       within(task === 'submit' ? 'submit' : 'prepare', req, 'Farm requests');
-      const body = await readJson(req, 4096);
-      try {
-        const result = task === 'position' ? await participant.position(body.owner, body.minSlot)
-          : task === 'prepare' ? await participant.prepare(body,clientOf(req))
-          : task === 'submit' ? await participant.submit(body)
-          : await participant.receipt(body.signature, body.lastValidBlockHeight);
-        return json(res, 200, result);
-      } catch {
-        // The service reports uncertain broadcasts as pending. A rejected
-        // preparation must never expose RPC URLs, simulation logs or wire bytes.
-        return json(res, 409, { error: 'Farm request could not be verified. Refresh the position.' });
-      }
+      return post(async body => {
+        try {
+          const result = task === 'position' ? await participant.position(body.owner, body.minSlot)
+            : task === 'prepare' ? await participant.prepare(body,clientOf(req))
+            : task === 'submit' ? await participant.submit(body)
+            : await participant.receipt(body.signature, body.lastValidBlockHeight);
+          return json(res, 200, result);
+        } catch {
+          // The service reports uncertain broadcasts as pending. A rejected
+          // preparation must never expose RPC URLs, simulation logs or wire bytes.
+          return json(res, 409, { error: 'Farm request could not be verified. Refresh the position.' });
+        }
+      },4096);
     }
     if (p === '/api/guard' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, guard ? guard.request() : emptyGuard()); }
     if (p === '/api/engine/status' && method === 'GET') {
@@ -174,7 +177,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       return json(res, 200, { name: 'THUS', mode, menu, creatorSideBps, kernel: kernelStatus({ env }), leanCheck: config.leanCheck,
         proofs: { checked: proofs.checked, problem: proofs.problem, counts: proofs.counts }, links: config.links, samples: config.samples && !chain, chain: chain ? chain.info() : null, usd: chain ? usd.view() : null });
     }
-    if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return json(res, 200, await checked(await readJson(req))); }
+    if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return await post(async body => json(res, 200, await checked(body))); }
     if (p === '/api/coins' && method === 'GET') {
       if (!chain) return json(res, 200, coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60, offset: url.searchParams.get('offset') || 0 }));
       /* On chain: every coin with where its pool stands and what its tape says of the last day, the largest market cap first. The
@@ -199,16 +202,18 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/coins' && method === 'POST') {
       if (chain) throw fail('this server launches on chain: a launch is prepared, signed in the wallet and sent (POST /api/launch/prepare)', 409);
       within('launch', req, 'launches');
-      const body = await readJson(req); const result = await checked(body);
-      if (!result.ok) return json(res, 422, { error: 'the launch is not stated well', check: result });
-      if (config.requireKernel && result.backend !== 'lean') throw fail('the Lean kernel is not running on this server, so nothing can be launched', 503);
-      const given = Array.isArray(body.shares) ? body.shares : []; const wallets = result.launch.shares.map((_, i) => String((typeof given[i] === 'object' && given[i] !== null ? given[i].wallet : '') || '').trim());
-      for (const w of wallets) if (w && !isWallet(w)) throw fail(`${w.slice(0, 12)} is not a Solana address`);
-      const named = wallets.filter(Boolean); if (new Set(named).size !== named.length) throw fail('a wallet is on the list twice');
-      const creator = String(body.creator || '').trim(); if (creator && !isWallet(creator)) throw fail('the creator is not a Solana address');
-      const lean = config.leanCheck ? await leanCheck(result.certificate, { env }) : null;
-      if (lean && !lean.checked && config.requireKernel) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422);
-      return json(res, 201, coins.add(coinOf(result, { description: clean(body.description, 280), creator, wallets, lean })));
+      return post(async body => {
+        const result = await checked(body);
+        if (!result.ok) return json(res, 422, { error: 'the launch is not stated well', check: result });
+        if (config.requireKernel && result.backend !== 'lean') throw fail('the Lean kernel is not running on this server, so nothing can be launched', 503);
+        const given = Array.isArray(body.shares) ? body.shares : []; const wallets = result.launch.shares.map((_, i) => String((typeof given[i] === 'object' && given[i] !== null ? given[i].wallet : '') || '').trim());
+        for (const w of wallets) if (w && !isWallet(w)) throw fail(`${w.slice(0, 12)} is not a Solana address`);
+        const named = wallets.filter(Boolean); if (new Set(named).size !== named.length) throw fail('a wallet is on the list twice');
+        const creator = String(body.creator || '').trim(); if (creator && !isWallet(creator)) throw fail('the creator is not a Solana address');
+        const lean = config.leanCheck ? await leanCheck(result.certificate, { env }) : null;
+        if (lean && !lean.checked && config.requireKernel) throw fail(`Lean did not accept the certificate: ${lean.reason}`, 422);
+        return json(res, 201, coins.add(coinOf(result, { description: clean(body.description, 280), creator, wallets, lean })));
+      });
     }
     /* by its id, or by its mint or its pool: a coin that was read back from the chain may have a new id, and its mint never changes */
     const m = p.match(/^\/api\/coins\/([A-Za-z0-9-]{3,44})(\/certificate\.lean|\/state|\/onchain|\/wallet|\/trades|\/candles|\/holders)?$/);
@@ -232,35 +237,38 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/nightly' && method === 'POST') {
       if (!chain || !nightly.enabled) throw fail('no such route', 404); within('nightly', req, 'records');
       if (!nightly.allowed(req.headers.authorization)) throw fail('the token is not the one this server holds', 401);
-      return json(res, 201, { kept: nightly.add(await readJson(req)).at });
+      return post(body => json(res, 201, { kept: nightly.add(body).at }));
     }
 
     /* ------------------------------------------------------------ on chain */
-    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); const saved = await c.media.saveImage(await readBytes(req, MAX_IMAGE)); return json(res, 201, { id: saved.id, url: saved.local }); }
+    if (p === '/api/upload/image' && method === 'POST') { const c = onChain(); within('upload', req, 'uploads'); return post(async bytes => { const saved = await c.media.saveImage(bytes); return json(res, 201, { id: saved.id, url: saved.local }); },MAX_IMAGE); }
     if (p === '/api/launch/prepare' && method === 'POST') {
-      const c = onChain(); within('launch', req, 'launches'); const body = await readJson(req);
-      try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body)); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
+      const c = onChain(); within('launch', req, 'launches'); return post(async body => {
+        try { return json(res, 200, await c.prepareLaunch(cleanSpec(body, menu), body)); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; }
+      });
     }
     const lm = p.match(/^\/api\/launch\/([0-9a-f]{24})$/); if (lm && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().launchStatus(lm[1])); }
-    if (p === '/api/trade/quote' && method === 'POST') { const c = onChain(); within('quote', req, 'quotes'); return json(res, 200, await c.quote(await readJson(req))); }
-    if (p === '/api/trade/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareTrade(await readJson(req))); }
-    if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareClaim(await readJson(req))); }
-    if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return json(res, 200, await c.prepareGraduate(await readJson(req))); }
-    if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return json(res, 200, await c.prepareConfig(await readJson(req))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
-    if (p === '/api/config/adopt' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return json(res, 200, await c.adoptConfig(await readJson(req))); } catch (e) { if (e.statusCode === 409 && e.rows) return json(res, 409, { error: e.message, rows: e.rows }); if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
+    if (p === '/api/trade/quote' && method === 'POST') { const c = onChain(); within('quote', req, 'quotes'); return await post(async body => json(res, 200, await c.quote(body))); }
+    if (p === '/api/trade/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareTrade(body))); }
+    if (p === '/api/claim/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareClaim(body))); }
+    if (p === '/api/graduate/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); return await post(async body => json(res, 200, await c.prepareGraduate(body))); }
+    if (p === '/api/config/prepare' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return await post(async body => json(res, 200, await c.prepareConfig(body))); } catch (e) { if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
+    if (p === '/api/config/adopt' && method === 'POST') { const c = onChain(); within('prepare', req, 'requests'); try { return await post(async body => json(res, 200, await c.adoptConfig(body))); } catch (e) { if (e.statusCode === 409 && e.rows) return json(res, 409, { error: e.message, rows: e.rows }); if (e.statusCode === 422 && e.check) return json(res, 422, { error: e.message, check: e.check }); throw e; } }
     if (p === '/api/tx/submit' && method === 'POST') {
-      const c = onChain(); within('submit', req, 'requests'); const body = await readJson(req);
-      try { const r = await c.submit(body.id, body.signedTransaction); return json(res, r.kind === 'launch' && r.coin ? 201 : 200, r); }
-      catch (e) { if (e.statusCode === 504 && e.signature) return json(res, 504, { error: e.message, signature: e.signature, landed: null }); throw e; }
+      const c = onChain(); within('submit', req, 'requests'); return post(async body => {
+        try { const r = await c.submit(body.id, body.signedTransaction); return json(res, r.kind === 'launch' && r.coin ? 201 : 200, r); }
+        catch (e) { if (e.statusCode === 504 && e.signature) return json(res, 504, { error: e.message, signature: e.signature, landed: null }); throw e; }
+      });
     }
     /* the list, read back from the chain (server/chain/relist.mjs): what the last reading found, and one coin by its mint for whoever
        looks for a coin that is on chain and not in the list. Nothing is signed, sent or spent. The whole reading is not started from
        here: it runs when the server starts and every six hours. */
     if (p === '/api/relist' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, onChain().relist.report()); }
     if (p === '/api/relist' && method === 'POST') {
-      const c = onChain(); within('prepare', req, 'requests'); const body = await readJson(req);
-      if (!body.mint) throw fail("name the coin to look for: its mint's address");
-      await c.ready(); const r = await c.relist.one(body.mint); return json(res, r.added ? 201 : 200, { added: r.added, coin: r.coin });
+      const c = onChain(); within('prepare', req, 'requests'); return post(async body => {
+        if (!body.mint) throw fail("name the coin to look for: its mint's address");
+        await c.ready(); const r = await c.relist.one(body.mint); return json(res, r.added ? 201 : 200, { added: r.added, coin: r.coin });
+      });
     }
     if (p === '/api/fees' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, await onChain().feesOverview()); }
     if (p === '/api/configs' && method === 'GET') return json(res, 200, { cluster: mode, program: onChain().info().program, feeWallet: chain.cfg.feeWallet, configs: chain.configs() });
@@ -275,7 +283,10 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const server = http.createServer(async (req, res) => {
     let url; try { url = new URL(req.url || '/', 'http://localhost'); } catch { return send(res, 400, 'Bad request\n', { 'Content-Type': 'text/plain; charset=utf-8' }); }
     try {
-      if (url.pathname.startsWith('/api/')) return await admit(req.method, url.pathname, () => routes(req, res, url));
+      if (url.pathname.startsWith('/api/')) {
+        if (req.method === 'POST') return await routes(req,res,url);
+        return await admit(req.method, url.pathname, () => routes(req,res,url));
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed\n', { 'Content-Type': 'text/plain; charset=utf-8' });
       const pic = chain && url.pathname.match(/^\/media\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/);
       if (pic) { const image = chain.media.readImage(pic[1]); if (!image) return send(res, 404, 'Not found\n', { 'Content-Type': 'text/plain; charset=utf-8' }); return send(res, 200, req.method === 'HEAD' ? '' : image.bytes, { 'Content-Type': image.mime, 'Cache-Control': 'public, max-age=31536000, immutable', ...OPEN }); }
@@ -284,9 +295,13 @@ export async function createApp({ env = process.env, store = null, chainOptions 
       /* an RPC endpoint that cannot be used is not a fault of this server: it is said in words (503), and noted in the log once a while, by host only */
       if (rpcDown(e)) { if (Date.now() - rpcNoted > 30_000) { rpcNoted = Date.now(); console.error(`[thus] the chain cannot be reached: ${String(e?.message || e).match(/the RPC node .*|no RPC node answered/)?.[0].slice(0, 160)}`); } if (!res.headersSent) json(res, 503, { error: 'the chain cannot be reached right now: try again in a moment' }); return; }
       const status = Number(e?.statusCode) || 500; if (status >= 500 && status !== 503 && status !== 504) console.error(`[thus] ${req.method} ${url.pathname}: ${e?.stack || e}`);
-      if (!res.headersSent) json(res, status, { error: status >= 500 && !e?.statusCode ? 'something went wrong on the server' : String(e?.message || e) }, status === 413 ? { Connection: 'close' } : {});
+      if (!res.headersSent) json(res, status, { error: status >= 500 && !e?.statusCode ? 'something went wrong on the server' : String(e?.message || e) }, status === 413 || !req.complete ? { Connection: 'close' } : {});
     }
   });
+  server.headersTimeout = 10000;
+  server.requestTimeout = 30000;
+  server.keepAliveTimeout = 5000;
+  server.setTimeout(120000);
   server.on('listening', () => guard?.start());
   server.on('close', () => { guard?.stop(); chain?.stop(); });
   return { server, config, coins, chain, mode, started, nightly, usd, guard };
