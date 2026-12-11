@@ -160,7 +160,7 @@ export function apiCapacity() {
       finally { --active; }
     };
   };
-  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64);
+  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16);
   const farmRead = pool(24), farmPrepare = pool(16), farmSubmit = pool(16), farmReceipt = pool(16);
   return (method, path, work) => {
     if (path === '/api/health') return work();
@@ -168,6 +168,7 @@ export function apiCapacity() {
     if (path === '/api/farm/receipt') return farmReceipt(work);
     if (path === '/api/farm/prepare') return farmPrepare(work);
     if (path.startsWith('/api/farm/')) return farmRead(work);
+    if (path === '/api/coins' && (method === 'GET' || method === 'HEAD')) return coinList(work);
     if (method === 'GET' || method === 'HEAD') return read(work);
     if (['/api/coins','/api/launch/prepare','/api/upload/image','/api/check'].includes(path)) return launch(work);
     if (path.endsWith('/submit')) return submit(work);

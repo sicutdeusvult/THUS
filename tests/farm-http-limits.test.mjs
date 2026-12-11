@@ -134,3 +134,16 @@ test('Farm JSON keeps the lower byte limit and upload parsing only returns raw b
   upload.end(Buffer.from([0,255,1]));
   assert.deepEqual(await result,Buffer.from([0,255,1]));
 });
+
+
+test('Coin-list work uses an independent bounded pool, preserving other reads and Farm status', async () => {
+  const admit = apiCapacity();
+  const hold = Promise.withResolvers();
+  const pending = Array.from({length:16}, () => admit('GET','/api/coins', () => hold.promise));
+  try {
+    await assert.rejects(admit('GET','/api/coins',()=>assert.fail('unexpected admission')), {statusCode:429});
+    assert.equal(await admit('GET','/api/config',()=>true),true);
+    assert.equal(await admit('GET','/api/farm/status',()=>true),true);
+  } finally { hold.resolve(); await Promise.all(pending); }
+  assert.equal(await admit('GET','/api/coins',()=>true),true);
+});

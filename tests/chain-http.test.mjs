@@ -18,11 +18,12 @@ const get = async p => read(await fetch(base + p));
 const post = async (p, body, headers = { 'content-type': 'application/json' }) => read(await fetch(base + p, { method: 'POST', headers, body: Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body) }));
 const launchBody = (over = {}) => ({ name: 'Night Heron', ticker: 'HERON', tax: 100, shield: 0, guard: 0, shares: [{ weight: 1 }], creator: creator.publicKey.toBase58(), description: 'A bird that fishes at night.', links: { website: 'https://heron.example' }, ...over });
 const opts = { skip, timeout: 120_000 };
+const testNightlyToken = 'synthetic-nightly-fixture-token-not-a-secret';
 
 before(async () => {
   if (skip) return;
   B = startBank(); B.fund(creator.publicKey, 20); B.fund(buyer.publicKey, 50); B.fund(fee.publicKey, 1); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-data-'));
-  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_SAMPLES: '1' }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => logs.push(m) } });
+  app = await createApp({ env: { THUS_DATA_DIR: dir, THUS_CHAIN: 'mainnet', THUS_USD: '0', THUS_TAPE_RPS: '1000', THUS_FEE_WALLET: fee.publicKey.toBase58(), THUS_PUBLIC_URL: 'https://thus.example', SOLANA_RPC_URL: 'http://127.0.0.1:9', THUS_SAMPLES: '1', THUS_NIGHTLY_TOKEN:testNightlyToken }, chainOptions: { connection: B.connection, pollMs: 1, clockMs: 0, stateMs: 0, log: m => logs.push(m) } });
   await new Promise(r => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`;
 });
 after(() => { app?.server.close(); });
@@ -178,4 +179,20 @@ test("a coin's certificate is pinned by its SHA-256, and the pinned copy is serv
   assert.equal((await get(`/api/certificates/${'0'.repeat(64)}.lean`)).status, 404); assert.equal((await get('/api/certificates/nothex.lean')).status, 404);
   /* the metadata file the record on chain names carries the same number */
   const meta = (await get(new URL(c.chain.uri).pathname)).body; assert.equal(meta.extensions.thus.certificateSha256, sha); assert.equal(meta.extensions.thus.certificate, `https://thus.example/api/coins/${coin.id}/certificate.lean`);
+});
+
+
+test('Nightly rejects unauthorized records without charging the authenticated writer', opts, async () => {
+  const accepted = { 'content-type':'application/json', authorization:'Bearer '+testNightlyToken };
+  // This app is the local synthetic bank fixture, with an in-memory quota.
+  // Rejected authentication must not consume any trusted-writer allowance.
+  for (let i=0;i<13;i++) {
+    const rejected = await post('/api/nightly',{}, {'content-type':'application/json', authorization:'Bearer synthetic-invalid'});
+    assert.equal(rejected.status,401);
+  }
+  const record = {v:1,at:new Date().toISOString(),thus:expectedRelease,seed:'synthetic-fixture',
+    sets:[{from:'release',problem:'local synthetic record',builds:[]}],lean:'fixture',
+    model:{sha256:'0'.repeat(64)},sdk:'fixture',litesvm:'fixture'};
+  assert.equal((await post('/api/nightly',record,accepted)).status,201);
+  assert.equal((await get('/api/nightly')).body.latest.seed,'synthetic-fixture');
 });

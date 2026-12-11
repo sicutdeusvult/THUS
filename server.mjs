@@ -111,7 +111,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const admit = apiCapacity();
   const receive = bodyAdmission(admit);
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
-  const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), nightly: limit(12, 3_600_000) };
+  const limits = { check: limit(90), launch: limit(8), upload: limit(12), quote: limit(240), prepare: limit(60), submit: limit(60), read: limit(600), coinList: limit(600), nightly: limit(12, 3_600_000) };
   const within = (name, req, words) => { if (!limits[name](clientOf(req))) throw fail(`too many ${words}, wait a minute`, 429); };
   const checked = body => (chain ? chain.checkLaunch(cleanSpec(body, menu)) : check({ ...cleanSpec(body, menu), creatorSide: config.creatorSideBps }, { menu, env }));
   const coinOf = (result, { description = '', creator = '', wallets = [], sample = false, createdAt = new Date().toISOString(), lean = null } = {}) => ({
@@ -179,6 +179,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     }
     if (p === '/api/check' && method === 'POST') { within('check', req, 'checks'); return await post(async body => json(res, 200, await checked(body))); }
     if (p === '/api/coins' && method === 'GET') {
+      within('coinList', req, 'coin-list requests');
       if (!chain) return json(res, 200, coins.list({ q: url.searchParams.get('q') || '', limit: url.searchParams.get('limit') || 60, offset: url.searchParams.get('offset') || 0 }));
       /* On chain: every coin with where its pool stands and what its tape says of the last day, the largest market cap first. The
          list never waits long for the chain: it shows the last reading. */
@@ -235,8 +236,9 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     /* the nightly random tests: read by anyone, written only by the job that holds the token. A server that launches nothing on chain keeps none. */
     if (p === '/api/nightly' && method === 'GET') return json(res, 200, chain ? nightly.view() : { enabled: false, latest: null, nights: [] });
     if (p === '/api/nightly' && method === 'POST') {
-      if (!chain || !nightly.enabled) throw fail('no such route', 404); within('nightly', req, 'records');
+      if (!chain || !nightly.enabled) throw fail('no such route', 404);
       if (!nightly.allowed(req.headers.authorization)) throw fail('the token is not the one this server holds', 401);
+      within('nightly', req, 'records');
       return post(body => json(res, 201, { kept: nightly.add(body).at }));
     }
 
