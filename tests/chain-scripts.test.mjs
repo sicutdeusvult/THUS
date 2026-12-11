@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -11,7 +12,7 @@ import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 import { createApp } from '../server.mjs';
 import { startBank, serveBank } from './helpers/bank.mjs';
 import { skip } from './helpers/chain.mjs';
-import { signBuilt, loadKeypair, CLAIM_PROGRAMS, TRADE_PROGRAMS, args, sol } from '../scripts/lib/wallet-file.mjs';
+import { operatorSigner, thus, loadKeypair, args, sol } from '../scripts/lib/wallet-file.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)); const opts = { skip, timeout: 180_000 };
 let B, rpc, app, base, tick, dir; const fee = Keypair.generate(), creator = Keypair.generate(); const keyFile = k => { const f = path.join(dir, `${k.publicKey.toBase58().slice(0, 8)}.json`); fs.writeFileSync(f, JSON.stringify([...k.secretKey])); return f; };
@@ -26,14 +27,40 @@ before(async () => {
 });
 after(async () => { clearInterval(tick); app?.server.close(); await rpc?.close(); });
 
-test('a keypair file is read here, and signs only what this wallet pays for and the step needs', () => {
+test('a keypair stays local and signing requires a trusted local preparation for the specific step', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thus-keys-')); const me = Keypair.generate(); const file = path.join(tmp, 'me.json'); fs.writeFileSync(file, JSON.stringify([...me.secretKey]));
   assert.equal(loadKeypair(file).publicKey.toBase58(), me.publicKey.toBase58()); assert.throws(() => loadKeypair(path.join(tmp, 'none.json')), /cannot be read/); fs.writeFileSync(path.join(tmp, 'bad.json'), '[1,2,3]'); assert.throws(() => loadKeypair(path.join(tmp, 'bad.json')), /is not a keypair/); assert.throws(() => loadKeypair(undefined), /name the keypair file/);
   const hand = (payer, ...ixs) => { const tx = new Transaction().add(...ixs); tx.feePayer = payer; tx.recentBlockhash = 'GfVcyD4kkTrj4bKc7WA9sZCin9JDbdT4Zkd3EittNR1W'; return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64'); };
   const transfer = SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 1_000_000_000 });
-  assert.throws(() => signBuilt(hand(me.publicKey, transfer), me, CLAIM_PROGRAMS), /refusing to sign: the transaction calls 11111111111111111111111111111111/, 'a claim never moves SOL out of the wallet, so a transfer is never signed as one');
-  assert.throws(() => signBuilt(hand(Keypair.generate().publicKey, transfer), me, TRADE_PROGRAMS), /another wallet would pay/);
-  assert.match(signBuilt(hand(me.publicKey, transfer), me, TRADE_PROGRAMS), /^[A-Za-z0-9+/]+=*$/);
+  // All messages and keys are disposable; this endpoint never accepts a submission.
+  let response = { txId: 'local-fixture', transaction: hand(me.publicKey, transfer) };
+  const fixture = http.createServer((req, res) => {
+    req.resume();
+    assert.ok(['/api/claim/prepare','/api/trade/prepare'].includes(req.url));
+    res.writeHead(200, {'content-type':'application/json'}); res.end(JSON.stringify(response));
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  try {
+    const api = thus('http://127.0.0.1:' + fixture.address().port);
+    assert.throws(() => operatorSigner(thus('https://thus.example'), me, true), /Remote signing is disabled/);
+    assert.throws(() => operatorSigner(api, me, undefined), /refusing automatic signing/);
+    const sign = operatorSigner(api, me, true);
+    assert.throws(() => sign(response, '/api/trade/prepare'), /not an unchanged preparation/);
+    const claim = await api.post('/api/claim/prepare', {});
+    assert.throws(() => sign(claim, '/api/claim/prepare'), /refusing to sign: the transaction calls 11111111111111111111111111111111/, 'a claim never moves SOL out of the wallet, so a transfer is never signed as one');
+    response = { txId:'local-fixture', transaction:hand(Keypair.generate().publicKey, transfer) };
+    const other = await api.post('/api/trade/prepare', {});
+    assert.throws(() => sign(other, '/api/trade/prepare'), /another wallet would pay/);
+    response = { txId:'local-fixture', transaction:hand(me.publicKey, transfer) };
+    const prepared = await api.post('/api/trade/prepare', {});
+    assert.throws(() => sign(prepared, '/api/claim/prepare'), /not an unchanged preparation/);
+    assert.throws(() => sign({...prepared}, '/api/trade/prepare'), /not an unchanged preparation/);
+    const id = prepared.txId; prepared.txId = 'different';
+    assert.throws(() => sign(prepared, '/api/trade/prepare'), /not an unchanged preparation/);
+    prepared.txId = id;
+    assert.match(sign(prepared, '/api/trade/prepare').signedTransaction, /^[A-Za-z0-9+/]+=*$/);
+    assert.throws(() => sign(prepared, '/api/trade/prepare'), /not an unchanged preparation/);
+  } finally { await new Promise(resolve => fixture.close(resolve)); }
   assert.deepEqual(args(['--url', 'https://x', '--dry', '--keypair', 'k.json', 'stray']), { url: 'https://x', dry: true, keypair: 'k.json' });
   assert.deepEqual([sol(0), sol(1), sol(112_500_000_000), sol('880000007'), sol(-5)], ['0', '0.000000001', '112.5', '0.880000007', '-0.000000005']);
 });
@@ -59,7 +86,10 @@ test('the rehearsal: two launches signed from a keypair file, and the pool charg
   try { const p = await run('rehearse.mjs', ['--url', `http://127.0.0.1:${preview.server.address().port}`, '--keypair', keyFile(creator)]); assert.equal(p.code, 1); assert.match(p.out, /This server is a preview/); } finally { preview.server.close(); }
   const guarded = await run('rehearse.mjs', ['--url', base, '--keypair', keyFile(creator)]); assert.equal(guarded.code, 1); assert.match(guarded.out, /This server is on MAINNET: the coins and the SOL are real/, 'the bank answers as mainnet does, and the script will not spend there unasked');
   assert.equal((await run('rehearse.mjs', ['--url', base])).code, 1);
-  const r = await run('rehearse.mjs', ['--url', base, '--keypair', keyFile(creator), '--mainnet', '--buy', '0.0123']); assert.equal(r.code, 0, r.out);
+  const before = B.order.length;
+  const noTrust = await run('rehearse.mjs', ['--url', base, '--keypair', keyFile(creator), '--mainnet']);
+  assert.equal(noTrust.code, 1, noTrust.out); assert.match(noTrust.out, /refusing automatic signing/); assert.equal(B.order.length,before);
+  const r = await run('rehearse.mjs', ['--url', base, '--keypair', keyFile(creator), '--mainnet', '--trust-local-server', '--buy', '0.0123']); assert.equal(r.code, 0, r.out);
   for (const line of [/ok\s+the server's kernel is the Lean program 0\.2\.0/, /ok\s+RH\w+S launched for 0\.0\d+ SOL \(with a new pool config\): its pool was read back and all 43 rows are what Lean's plan says/, /ok\s+RH\w+S: the fee on a 0\.0123 SOL buy was quoted at 88%/, /ok\s+RH\w+S: the pool kept 0\.0086592 SOL for the creator and the platform \(0\.00692736 and 0\.00173184\); Lean says 0\.0086592 /,
     /ok\s+RH\w+B launched/, /ok\s+RH\w+B: the fee on a 0\.0123 SOL buy was quoted at 1%/, /ok\s+RH\w+B: the pool kept 0\.0000984 SOL/, /ok\s+RH\w+B: sold half/, /ok\s+RH\w+S: the creator's side, 0\.00692736 SOL, was claimed from the pool by this wallet/, /Everything went as Lean says/]) assert.match(r.out, line);
   coins = app.coins.list().coins; assert.equal(coins.length, 2); assert.ok(coins.every(c => c.verified && c.creator === creator.publicKey.toBase58()));
@@ -69,9 +99,9 @@ test('the fee wallet claims every coin from a terminal, and no other keypair can
   const dry = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(fee), '--dry']); assert.equal(dry.code, 0, dry.out); const said = dry.out.match(/(0\.0017\d+) SOL waits for .* in 2 coins/); assert.ok(said, dry.out);
   const waits = Math.round(Number(said[1]) * 1e9); assert.ok(waits > 1_751_520 && waits < 1_800_000, `a fifth of what the two buys and the sell left for the creator and the platform: ${dry.out}`);
   const stranger = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(creator)]); assert.equal(stranger.code, 1); assert.match(stranger.out, /Only the fee wallet can claim the platform's side/);
-  const held = B.lamports(fee.publicKey.toBase58()); const r = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(fee)]); assert.equal(r.code, 0, r.out); assert.ok(r.out.includes(`2 claims, ${said[1]} SOL`), r.out);
+  const held = B.lamports(fee.publicKey.toBase58()); const r = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(fee), '--trust-local-server']); assert.equal(r.code, 0, r.out); assert.ok(r.out.includes(`2 claims, ${said[1]} SOL`), r.out);
   const gained = B.lamports(fee.publicKey.toBase58()) - held; assert.ok(gained > waits - 200_000 && gained <= waits, `the fee wallet gained ${gained} of ${waits}`);
-  const again = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(fee)]); assert.equal(again.code, 0); assert.match(again.out, /0 SOL waits/); assert.match(again.out, /0 claims, 0 SOL/);
+  const again = await run('claim-fees.mjs', ['--url', base, '--keypair', keyFile(fee), '--trust-local-server']); assert.equal(again.code, 0); assert.match(again.out, /0 SOL waits/); assert.match(again.out, /0 claims, 0 SOL/);
 });
 
 test('the pool configs are made beforehand from a terminal: looked at first, then made, and only the missing ones', opts, async () => {
@@ -83,11 +113,11 @@ test('the pool configs are made beforehand from a terminal: looked at first, the
   const held = B.lamports(me); const dry = await run('create-configs.mjs', ['--url', base, '--payer', me, '--dry', ...pick]); assert.equal(dry.code, 0, dry.out);
   for (const line of [/ok\s+tax\s+1%\s+Block 0 alone\s+there already/, /ok\s+tax\s+1%\s+10 min Shield\s+there already/, /tax\s+2%\s+Block 0 alone\s+missing: about 0\.008\d+ SOL/, /tax\s+2%\s+10 min Shield\s+missing: about 0\.008\d+ SOL/, /2 there already, 2 missing: making them costs about 0\.016\d+ SOL/]) assert.match(dry.out, line);
   assert.equal(B.lamports(me), held, 'a dry run spends nothing');
-  const r = await run('create-configs.mjs', ['--url', base, '--keypair', keyFile(payer), '--mainnet', ...pick]); assert.equal(r.code, 0, r.out);
+  const r = await run('create-configs.mjs', ['--url', base, '--keypair', keyFile(payer), '--mainnet', '--trust-local-server', ...pick]); assert.equal(r.code, 0, r.out);
   for (const line of [/ok\s+tax\s+2%\s+Block 0 alone\s+made\s+[1-9A-HJ-NP-Za-km-z]{32,44}\s+[1-9A-HJ-NP-Za-km-z]{80,90}/, /ok\s+tax\s+2%\s+10 min Shield\s+made/, /2 made for about 0\.016\d+ SOL, 2 there already\./]) assert.match(r.out, line);
   const spent = held - B.lamports(me); assert.ok(spent > 16_000_000 && spent < 17_500_000, `two configs cost ${spent} lamports`);
   const listed = await (await fetch(`${base}/api/configs`)).json(); assert.deepEqual(listed.configs.map(c => `${c.tax}/${c.shield}`).sort(), ['100/0', '100/10', '200/0', '200/10']); assert.ok(listed.configs.every(c => c.cluster === 'mainnet' && !('key' in c)));
-  const again = await run('create-configs.mjs', ['--url', base, '--keypair', keyFile(payer), '--mainnet', ...pick]); assert.equal(again.code, 0, again.out); assert.match(again.out, /0 made for about 0 SOL, 4 there already\./);
+  const again = await run('create-configs.mjs', ['--url', base, '--keypair', keyFile(payer), '--mainnet', '--trust-local-server', ...pick]); assert.equal(again.code, 0, again.out); assert.match(again.out, /0 made for about 0 SOL, 4 there already\./);
 });
 
 test('the configs made through one server are handed to another from a terminal: taken in when its numbers are the same, refused in words when they are not', opts, async () => {
