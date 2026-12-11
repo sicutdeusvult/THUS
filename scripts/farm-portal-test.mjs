@@ -99,6 +99,7 @@ export async function portalFixtures() {
   }});
 
   let ticket;
+  const receiptGate = Promise.withResolvers();
   async function reply(request) {
     const url = new URL(request.url);
     if (url.origin !== 'http://127.0.0.1:4174' || url.search) return null;
@@ -130,6 +131,7 @@ export async function portalFixtures() {
       case '/api/farm/receipt':
         assert.equal(++calls.receipt,1);
         assert.deepEqual(body,{signature,lastValidBlockHeight:1150});
+        await receiptGate.promise;
         return json(await service.receipt(body.signature,body.lastValidBlockHeight));
       default: return null;
     }
@@ -141,7 +143,7 @@ export async function portalFixtures() {
     state.now += 86400;
     state.slot++;
   }
-  return {reply,calls,signature,closeTokenAccount};
+  return {reply,calls,signature,owner,closeTokenAccount,releaseReceipt:receiptGate.resolve};
 }
 
 export async function testPortal({portal,evaluate,edit,until}) {
@@ -154,6 +156,17 @@ export async function testPortal({portal,evaluate,edit,until}) {
   await click('#farm-connect');
   await click('button.wallet-choice');
   await until(()=>evaluate('!!document.getElementById("deposit-amount")'),'position loaded',10000);
+  const listeners = () => evaluate('document.documentElement.dataset.farmListeners');
+  const disconnectFirst = () => evaluate('document.dispatchEvent(new Event("farm-first-disconnect"))');
+  assert.equal(await listeners(),'1');
+  await disconnectFirst();
+  await until(()=>evaluate('document.getElementById("farm-connect")?.textContent === "Connect wallet"'),'wallet disconnected',5000);
+  assert.equal(await listeners(),'0');
+  await click('#farm-connect');
+  await click('button.wallet-choice');
+  await until(()=>evaluate('!!document.getElementById("deposit-amount")'),'position after reconnect',10000);
+  await disconnectFirst();
+  assert.equal(await listeners(),'1');
   assert.match(await body(),/500,000 THUS/);
   assert.equal(portal.calls.prepare,0);
   await edit('deposit-amount','300000.000001');
@@ -163,8 +176,16 @@ export async function testPortal({portal,evaluate,edit,until}) {
     assert.equal(await evaluate("document.getElementById('deposit').matches(':disabled')"),true);
     await evaluate("document.getElementById('deposit').click()");
     assert.equal(portal.calls.broadcast,1);
+    // Hold the original receipt in the component while modeling newer same-owner storage.
+    const key = JSON.stringify('thus-farm-pending-'+portal.owner);
+    const newer = 'Y'.repeat(80);
+    assert.equal(await evaluate('JSON.parse(sessionStorage.getItem('+key+')).signature'),portal.signature);
+    await evaluate('sessionStorage.setItem('+key+',JSON.stringify({signature:"'+newer+'",lastValidBlockHeight:1200}))');
+    portal.releaseReceipt();
     await until(async()=>portal.calls.positions.includes(slot+1) && (await body()).includes('300,000.000001 THUS'),
       'finalized deposit visible in refreshed position',15000);
+    assert.equal(await evaluate('JSON.parse(sessionStorage.getItem('+key+')).signature'),newer);
+    await evaluate('sessionStorage.removeItem('+key+')');
   } catch (error) {
     console.error('Farm portal mock counts',portal.calls,'rendered state',(await body()).slice(0,600));
     throw error;

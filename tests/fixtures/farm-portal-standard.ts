@@ -4,10 +4,22 @@ declare const __PORTAL_VECTOR__: { owner: string; unsigned: string; signed: stri
 
 const account = { address: __PORTAL_VECTOR__.owner, chains: ['solana:mainnet'] }
 let reviews = 0
+let first: (() => void) | undefined
+let listeners = 0
+document.addEventListener('farm-first-disconnect', () => first?.())
 const fixture = {
   name: 'Farm portal test double', icon: '', chains: account.chains, accounts: [account],
   features: {
     'standard:connect': { connect: async () => ({ accounts: [account] }) },
+    'standard:events': {
+      on(event: string, listener: (change: { accounts: typeof account[] }) => void) {
+        if (event !== 'change') throw new Error('unexpected event')
+        // Keep a queued event from the first session even after it is detached.
+        first ??= () => listener({ accounts: [] })
+        document.documentElement.dataset.farmListeners = String(++listeners)
+        return () => { document.documentElement.dataset.farmListeners = String(--listeners) }
+      },
+    },
     'solana:signTransaction': {
       signTransaction: async (input: { account: typeof account; transaction: Uint8Array; chain: string }) => {
         document.documentElement.dataset.farmReviews = String(++reviews)

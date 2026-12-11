@@ -1,6 +1,7 @@
 // Small things every route needs: a JSON answer, a body with a size limit, a rate limit, and the files of the built site.
 import fs from 'node:fs';
 import path from 'node:path';
+import { BlockList, isIP } from 'node:net';
 
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
@@ -10,33 +11,199 @@ export function send(res, status, body, headers = {}) { res.writeHead(status, { 
 export function json(res, status, data, headers = {}) { send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); }
 export const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
-/** The request's JSON body; refuses more than `limit` bytes and anything that is not an object. */
-export function readJson(req, limit = 16 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0; let over = false; const parts = [];
-    req.on('data', d => { size += d.length; if (over) return; if (size > limit) { over = true; parts.length = 0; reject(fail('the request is too large', 413)); if (size > 64 * limit) req.destroy(); } else parts.push(d); }); /* what is over the limit is read and dropped, so the answer can still be sent; a flood is cut off */
-    req.on('error', reject);
-    req.on('end', () => { if (over) return; try { const v = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); resolve(v); } catch { reject(fail('the request is not JSON')); } });
+// One absolute deadline per body, including streams that never finish.
+// Reject before buffering oversized declared lengths and count chunked bytes too.
+export function readBytes(req, limit, deadlineMs = 20000) {
+  return new Promise((resolve,reject) => {
+    const length = req.headers?.['content-length'];
+    if (length !== undefined && (!/^[0-9]+$/.test(length) || Number(length) > limit))
+      return reject(fail('the request is too large',413));
+    const parts = [];
+    let size = 0, settled = false;
+    const timer = setTimeout(() => {
+      finish(fail('request body timed out',408));
+      req.destroy();
+    },deadlineMs);
+    function finish(error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      req.off('data',data);
+      req.off('end',end);
+      req.off('aborted',aborted);
+      req.off('close',aborted);
+      if (error) reject(error);
+      else resolve(Buffer.concat(parts,size));
+      parts.length = 0;
+    }
+    function aborted() { finish(fail('incomplete request body',400)); }
+    function end() { finish(); }
+    function data(chunk) {
+      size += chunk.length;
+      if (size > limit) return finish(fail('the request is too large',413));
+      parts.push(chunk);
+    }
+    // IncomingMessage can emit an error after an abort.
+    req.once('error',aborted);
+    req.once('aborted',aborted);
+    req.once('close',aborted);
+    req.once('end',end);
+    if (req.destroyed || req.aborted) return aborted();
+    req.on('data',data);
   });
 }
 
-/** The request's body as bytes; refuses more than `limit`. */
-export function readBytes(req, limit) {
-  return new Promise((resolve, reject) => {
-    let size = 0; let over = false; const parts = [];
-    req.on('data', d => { size += d.length; if (over) return; if (size > limit) { over = true; parts.length = 0; reject(fail('the file is too large', 413)); if (size > 4 * limit) req.destroy(); } else parts.push(d); });
-    req.on('error', reject); req.on('end', () => { if (!over) resolve(Buffer.concat(parts)); });
-  });
+export async function readJson(req, limit = 16 * 1024, deadlineMs = 5000) {
+  const bytes = await readBytes(req,limit,deadlineMs);
+  try {
+    const value = JSON.parse(bytes.toString('utf8') || '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch { throw fail('the request is not JSON'); }
 }
 
-/** Who is asking: the first address a proxy names, else the socket's. */
-export const clientOf = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+// Keep incomplete bodies out of execution slots. Count them independently by
+// client and across the process. Uploads have their own smaller memory budget.
+export function bodyAdmission(admit) {
+  const receiving = new Map();
+  let jsonCount = 0, uploads = 0;
+  return async (client,req,path,work,limit) => {
+    const raw = path === '/api/upload/image';
+    const count = receiving.get(client) || 0;
+    if (count >= 4 || (raw ? uploads >= 6 : jsonCount >= 64))
+      throw fail('Too many incomplete requests',429);
+    receiving.set(client,count+1);
+    if (raw) ++uploads; else ++jsonCount;
+    let body;
+    try {
+      body = raw ? await readBytes(req,limit) : await readJson(req,limit);
+    } finally {
+      if (raw) --uploads; else --jsonCount;
+      const left = receiving.get(client)-1;
+      if (left) receiving.set(client,left);
+      else receiving.delete(client);
+    }
+    return admit('POST',path,()=>work(body));
+  };
+}
+
+function address(value) {
+  if (typeof value !== 'string' || value.length > 45 || value.includes('%')) return null;
+  if (isIP(value) === 4) return value;
+  if (isIP(value) !== 6) return null;
+  const ip = new URL('http://[' + value + ']').hostname.slice(1,-1);
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(ip);
+  if (!mapped) return ip;
+  const [a,b] = mapped.slice(1).map(hex => parseInt(hex,16));
+  return [a>>8,a&255,b>>8,b&255].join('.');
+}
+
+// A canonical address as one number, to tell a whole network from one with host bits set.
+function numeric(ip) {
+  if (isIP(ip) === 4) return ip.split('.').reduce((n,part) => (n << 8n) | BigInt(part),0n);
+  const [head,tail] = ip.split('::');
+  const groups = part => part ? part.split(':') : [];
+  const left = groups(head), right = groups(tail);
+  const all = tail === undefined ? left : [...left,...Array(8-left.length-right.length).fill('0'),...right];
+  return all.reduce((n,group) => (n << 16n) | BigInt('0x'+group),0n);
+}
+
+// Only list proxies that append the address of their actual caller: exact peers,
+// or whole networks in CIDR form where a host puts a fleet of them in front.
+// A visitor whose own address lies inside a listed network is read as a proxy.
+// With nothing listed, the socket determines the bucket unconditionally.
+export function clientResolver(config = '') {
+  const trusted = new BlockList();
+  const invalid = () => new Error('THUS_TRUSTED_PROXY_IPS requires literal IP addresses or whole CIDR networks no wider than /8');
+  for (const token of config.split(',').map(s => s.trim()).filter(Boolean)) {
+    const [base,prefix,...rest] = token.split('/');
+    const ip = address(base);
+    if (!ip || rest.length) throw invalid();
+    const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4';
+    if (prefix === undefined) { trusted.addAddress(ip,family); continue; }
+    const width = family === 'ipv6' ? 128 : 32;
+    const bits = /^(?:[89]|[1-9][0-9]{1,2})$/.test(prefix) ? Number(prefix) : NaN;
+    if (!(bits <= width) || numeric(ip) & ((1n << BigInt(width-bits)) - 1n)) throw invalid();
+    trusted.addSubnet(ip,bits,family);
+  }
+  const listed = ip => trusted.check(ip,isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+  const client = req => {
+    const peer = address(req.socket?.remoteAddress) || 'unknown';
+    if (peer === 'unknown' || !listed(peer)) return peer;
+    const forwarded = req.headers?.['x-forwarded-for'];
+    if (typeof forwarded !== 'string' || forwarded.length > 1024) return peer;
+    const hops = forwarded.split(',');
+    if (hops.length > 16) return peer;
+    for (let i = hops.length-1; i >= 0; --i) {
+      const ip = address(hops[i].trim());
+      if (!ip) return peer;
+      if (!listed(ip)) return ip;
+    }
+    return peer;
+  };
+  // For an operator checking the setting. Parsed addresses of this request's own path, never raw header text.
+  client.describe = req => {
+    const peer = address(req.socket?.remoteAddress) || 'unknown', resolved = client(req);
+    const header = req.headers?.['x-forwarded-for'];
+    const hops = typeof header === 'string' ? header.split(',') : [];
+    const unread = typeof header === 'string' && (header.length > 1024 || hops.length > 16);
+    return { address:resolved, source:resolved === peer ? 'socket' : 'forwarded', peer,
+      forwarded:unread ? null : hops.map(hop => address(hop.trim())) };
+  };
+  return client;
+}
+export const clientOf = clientResolver();
 
 /** `allow(key)` answers whether one more request fits in the window: `max` a `windowMs` for each key. */
-export function rateLimiter({ max, windowMs }) {
+export function rateLimiter({ max, windowMs, total = max * 8, maxKeys = 4096, clock = Date.now }) {
   const seen = new Map();
-  const timer = setInterval(() => { const now = Date.now(); for (const [k, v] of seen) if (v.reset < now) seen.delete(k); }, windowMs); timer.unref?.();
-  return key => { const now = Date.now(); const v = seen.get(key); if (!v || v.reset < now) { seen.set(key, { count: 1, reset: now + windowMs }); return true; } v.count++; return v.count <= max; };
+  let remaining = total, reset = 0;
+  return key => {
+    const now = clock();
+    if (now >= reset) {
+      reset = now + windowMs;
+      remaining = total;
+      for (const [k,v] of seen) if (v.reset <= now) seen.delete(k);
+    }
+    if (!remaining) return false;
+    let entry = seen.get(key);
+    if (!entry || now >= entry.reset) {
+      if (!entry && seen.size >= maxKeys) return false;
+      seen.set(key,entry = { count:0, reset:now + windowMs });
+    }
+    if (entry.count >= max) return false;
+    ++entry.count;
+    --remaining;
+    return true;
+  };
+}
+
+// Bound in-flight work independently of client identity. Farm receipts and
+// submissions have dedicated capacity even during a burst of preparations.
+export function apiCapacity() {
+  const pool = max => {
+    let active = 0;
+    return async work => {
+      if (active >= max) throw fail('Busy, please retry later',429);
+      ++active;
+      try { return await work(); }
+      finally { --active; }
+    };
+  };
+  const launch = pool(4), prepare = pool(16), submit = pool(16), read = pool(64), coinList = pool(16);
+  const farmRead = pool(24), farmPrepare = pool(16), farmSubmit = pool(16), farmReceipt = pool(16);
+  return (method, path, work) => {
+    if (path === '/api/health') return work();
+    if (path === '/api/farm/submit') return farmSubmit(work);
+    if (path === '/api/farm/receipt') return farmReceipt(work);
+    if (path === '/api/farm/prepare') return farmPrepare(work);
+    if (path.startsWith('/api/farm/')) return farmRead(work);
+    if (path === '/api/coins' && (method === 'GET' || method === 'HEAD')) return coinList(work);
+    if (method === 'GET' || method === 'HEAD') return read(work);
+    if (['/api/coins','/api/launch/prepare','/api/upload/image','/api/check'].includes(path)) return launch(work);
+    if (path.endsWith('/submit')) return submit(work);
+    return prepare(work);
+  };
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.map': 'application/json' };

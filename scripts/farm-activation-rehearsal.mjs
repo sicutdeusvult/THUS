@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { Keypair, Message, PublicKey, Transaction, TransactionMessage } from '@solana/web3.js';
 import { startBank, SVM_DIR } from '../tests/helpers/bank.mjs';
-import { FARM_BUILD, farmAddresses, checkCampaignSnapshot } from '../server/chain/farm-status.mjs';
+import { FARM_BUILD, farmAddresses, checkCampaignSnapshot, observeFarm } from '../server/chain/farm-status.mjs';
 import { positionKeys, decodePosition } from '../server/chain/farm-position.mjs';
 import { createFarmService } from '../server/chain/farm-service.mjs';
 import { TOKEN_LEGACY } from '../server/chain/guard.mjs';
@@ -109,6 +109,27 @@ new PublicKey(FARM_BUILD.authority).toBuffer().copy(data,13);
 elf.copy(data,45);
 const loader = (buf,executable) => ({owner:LOADER_UPGRADEABLE,lamports:1_000_000_000,
   executable,data:[buf.toString('base64'),'base64'],rentEpoch:0,space:buf.length});
+// Verify the release switch through the real status reader. Use only local
+// bank accounts, synthetic loader metadata and the digest-pinned payload.
+const statusConnection = {
+  getGenesisHash: () => bank.connection.getGenesisHash(),
+  async getMultipleAccountsInfoAndContext(addresses, options) {
+    assert.deepEqual(addresses.map(k=>k.toBase58()),keys.map(k=>k.toBase58()));
+    assert.equal(options.commitment,'finalized');
+    const result = await bank.connection.getMultipleAccountsInfoAndContext(addresses,options);
+    result.value[0] = {...loader(pointer,true),owner:new PublicKey(LOADER_UPGRADEABLE),data:pointer};
+    result.value[1] = {...loader(data,false),owner:new PublicKey(LOADER_UPGRADEABLE),data};
+    return result;
+  },
+};
+async function assertAccess(phase,wallet,deposits) {
+  const {status} = await observeFarm(statusConnection,bank.slot());
+  assert.equal(status.phase,phase);
+  assert.equal(status.walletEnabled,wallet);
+  assert.equal(status.depositsEnabled,deposits);
+  assert.equal(status.slot,bank.slot());
+}
+await assertAccess('uninitialized',false,false);
 let feeReads = 0;
 async function localRead(_url,options) {
   const request = JSON.parse(options.body);
@@ -149,6 +170,7 @@ ledger.writeBigUInt64LE(reserve,32);
 ledger.writeBigUInt64LE(BigInt(START),72);
 assert.deepEqual(account(farm).data,ledger);
 assert.equal(checkCampaignSnapshot(snapshot(),bank.slot()).startUnix,START);
+await assertAccess('initialized',true,true);
 assert.throws(budget,/already initialized/);
 await assert.rejects(checkActivation(funder,localRead),/already started/);
 assert.equal(feeReads,1);
@@ -229,6 +251,11 @@ await assert.rejects(service.prepare(input('exit')),/Farm request rejected/);
 reject('second withdrawal',user,exit);
 assert.equal(previews,5);
 assert.equal(verified,5);
+bank.ahead(365*DAY - (bank.time()-START) - 1);
+await assertAccess('initialized',true,true);
+bank.ahead(1);
+await assertAccess('initialized',true,false);
+console.log('Farm status checks passed before funding, at activation and on both sides of the deposit cutoff.');
 const report = {scope:'Isolated LiteSVM 1.4.0, synthetic accounts, clock, signatures and local receipts only',
   observedSlot:observed.status.slot, elfSha256:FARM_BUILD.sha256, accepted, rollbacks,
   previews, verified, depositRaw:String(deposit), sponsorDebitRaw:String(reserve), final:final.totals};

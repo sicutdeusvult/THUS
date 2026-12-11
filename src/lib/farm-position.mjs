@@ -1,7 +1,8 @@
 // Whole raw units, matching Farm V2 native-policy.rs at f5aaa4d. No wallet or RPC.
-// Draft only. Initialization, query strings and environment variables cannot
-// approve a release. Browser and API import this same reviewed source switch.
-export const FARM_WALLET_RELEASED = false;
+// Browser and API share this build-time release switch. Only the release
+// branch uses true until approved for production. The finalized deployment,
+// campaign, wallet and transaction checks remain mandatory.
+export const FARM_WALLET_RELEASED = true;
 const UNIT = 1_000_000n;
 export const DAY = 86_400;
 export const TERM = 365 * DAY;

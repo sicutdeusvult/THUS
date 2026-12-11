@@ -43,6 +43,10 @@ Copy `.env.example` to `.env` and fill it in. The server reads `.env` when it st
 | `THUS_TAPE_BACKFILL`, `THUS_TAPE_KEEP` | How many transactions of a pool the first reading reaches back (5000 if unset), and how many trades of a coin are kept (20000 if unset) |
 | `THUS_USD`, `THUS_USD_URL` | `0` shows no dollars anywhere. The address is where the price of SOL is asked: Jupiter's price API if unset |
 | `THUS_PLATFORM_MINT` | The mint of the platform's own coin, which gets the "Platform token" badge. Unset, it is the first coin the fee wallet launched with the ticker THUS |
+| `THUS_TRUSTED_PROXY_IPS` | The proxies in front of the server, separated by commas: single addresses, or whole networks such as `10.0.0.0/8` (no wider than a /8). A visitor is counted by the nearest address in `X-Forwarded-For` that is not on this list. Unset, the server counts by the connection itself, so behind a host's proxy every visitor shares one set of rate limits |
+| `THUS_CLIENT_ECHO` | `1` adds `GET /api/client`, which answers with the caller's own address as the rate limits read it. Turn it on to check the setting above, then off again |
+
+Behind a host's proxy (Render, or anything with a load balancer in front) set `THUS_TRUSTED_PROXY_IPS`, then open `/api/client` with `THUS_CLIENT_ECHO=1`: `address` must be your own public address and `source` must say `forwarded`. If `source` says `socket`, add the `peer` it shows. If `address` is one of the host's or the CDN's addresses, add that network too. A visitor whose own address lies inside a listed network is read as a proxy, so list only networks that are proxies and nothing else.
 
 The curve is stated in SOL, not in dollars, and no price plays a part in a launch. (The dollars a page shows beside an amount of SOL are a reading aid: [The markets](/docs/markets).) 50 and 450 SOL are a starting point. Choose them for the price of SOL on the day you launch, and know that changing them later only affects new coins.
 

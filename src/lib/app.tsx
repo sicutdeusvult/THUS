@@ -61,42 +61,56 @@ const remember = (v: { name: string; address: string } | null) => { try { if (v)
 export function WalletProvider({ children }: { children: ReactNode }) {
   const config = useConfig(); const chain = config.mode === 'devnet' ? 'solana:devnet' : 'solana:mainnet'
   const [wallet, setWallet] = useState<Wallet | null>(null); const [sheet, setSheet] = useState(false); const [choices, setChoices] = useState<WalletChoice[]>([])
-  const held = useRef<{ std: StdWallet; account: StdAccount; off?: () => void } | null>(null)
+  const held = useRef<{ std: StdWallet; account: StdAccount; session: symbol; off?: () => void } | null>(null)
+  const attempt = useRef(0)
+  const release = useCallback(() => {
+    ++attempt.current
+    const h = held.current
+    held.current = null
+    h?.off?.()
+    return h
+  }, [])
 
   const take = useCallback((std: StdWallet, accounts: readonly StdAccount[]) => {
     const account = accounts.find(a => solana(a.chains)) ?? accounts[0]; if (!account) throw new Error(`${std.name} did not name an account`)
-    held.current?.off?.()
+    release()
+    // A queued event can arrive even after unsubscribe and a reconnect to the same provider.
+    const session = Symbol()
     /* the wallet says when its owner switches account or disconnects from inside it */
     const off = std.features['standard:events']?.on?.('change', (change: { accounts?: readonly StdAccount[] }) => {
-      if (!change.accounts) return; const next = change.accounts.find(a => solana(a.chains))
-      if (!next) { held.current = null; setWallet(null); remember(null); return }
-      held.current = { std, account: next, off }; setWallet({ address: next.address, via: std.name, signs: true }); remember({ name: std.name, address: next.address })
+      if (held.current?.session !== session || !change.accounts) return
+      const next = change.accounts.find(a => solana(a.chains))
+      if (!next) { release(); setWallet(null); remember(null); return }
+      held.current = { std, account: next, session, off }; setWallet({ address: next.address, via: std.name, signs: true }); remember({ name: std.name, address: next.address })
     })
-    held.current = { std, account, off }; setWallet({ address: account.address, via: std.name, signs: true }); remember({ name: std.name, address: account.address })
-  }, [])
+    held.current = { std, account, session, off }; setWallet({ address: account.address, via: std.name, signs: true }); remember({ name: std.name, address: account.address })
+  }, [release])
 
   useEffect(() => {
+    const startingAttempt = attempt.current
     const list = () => setChoices(found().map(w => ({ name: w.name, icon: w.icon })))
     /* come back as the visitor left: a wallet that still trusts this site connects without asking, an address typed by hand is simply there */
     const back = () => {
-      const last = remembered(); if (!last || held.current) return
+      const last = remembered(); if (!last || held.current || startingAttempt !== attempt.current) return
       if (last.name === 'by hand') { if (config.mode === 'preview' && looksLikeAddress(last.address)) setWallet({ address: last.address, via: 'by hand', signs: false }); return }
       const std = found().find(w => w.name === last.name); if (!std) return
-      std.features['standard:connect'].connect({ silent: true }).then((r: { accounts: readonly StdAccount[] }) => { if (r.accounts.length && !held.current) take(std, r.accounts) }).catch(() => { /* not trusted any more: the visitor connects again when they want to */ })
+      std.features['standard:connect'].connect({ silent: true }).then((r: { accounts: readonly StdAccount[] }) => { if (startingAttempt === attempt.current && r.accounts.length && !held.current) take(std, r.accounts) }).catch(() => { /* not trusted any more: the visitor connects again when they want to */ })
     }
     list(); back()
     const offs = [registry().on('register', () => { list(); back() }), registry().on('unregister', list)]
-    return () => { for (const off of offs) off() }
-  }, [config.mode, take])
+    return () => { release(); for (const off of offs) off() }
+  }, [config.mode, take, release])
 
   const connect = useCallback(async (name: string) => {
     const std = found().find(w => w.name === name); if (!std) throw new Error(`${name} is not in this browser`)
+    const id = ++attempt.current
     let r: { accounts: readonly StdAccount[] }
     try { r = await std.features['standard:connect'].connect() } catch (e) { throw new Error(declined(e) ? `You said no in ${name}.` : `${name} did not connect: ${String((e as Error)?.message || e).slice(0, 120)}`) }
+    if (id !== attempt.current) return
     take(std, r.accounts.length ? r.accounts : std.accounts); setSheet(false)
   }, [take])
-  const setAddress = useCallback((address: string) => { const a = address.trim(); held.current?.off?.(); held.current = null; setWallet({ address: a, via: 'by hand', signs: false }); remember({ name: 'by hand', address: a }); setSheet(false) }, [])
-  const disconnect = useCallback(() => { const h = held.current; h?.off?.(); h?.std.features['standard:disconnect']?.disconnect?.().catch(() => { /* gone already */ }); held.current = null; setWallet(null); remember(null) }, [])
+  const setAddress = useCallback((address: string) => { const a = address.trim(); release(); setWallet({ address: a, via: 'by hand', signs: false }); remember({ name: 'by hand', address: a }); setSheet(false) }, [release])
+  const disconnect = useCallback(() => { const h = release(); h?.std.features['standard:disconnect']?.disconnect?.().catch(() => { /* gone already */ }); setWallet(null); remember(null) }, [release])
   const sign = useCallback(async (transaction: string, expectedOwner?: string) => {
     const h = held.current; if (!h) throw new Error('Connect a wallet first.')
     if (expectedOwner !== undefined && (h.account.address !== expectedOwner || !h.account.chains.includes(chain)))
