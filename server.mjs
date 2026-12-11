@@ -3,6 +3,7 @@
 //
 // One process: the API under /api and the built site (dist/) for everything else.
 //
+//   GET  /api/farm/status                  finalized Farm V2 observation only, no wallet or deposit operations
 //   GET  /api/health                       is it up
 //   GET  /api/config                       the mode, the menus as the Lean files state them, which kernel answers, the links
 //   POST /api/check                        a launch, checked: stated well or not, its plan, what a trade pays, its certificate
@@ -60,6 +61,7 @@ import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
 import { makeReceipt } from './server/evidence-receipt.mjs';
+import { farmReader } from './server/chain/farm-status.mjs';
 import { openGuard, emptyGuard } from './server/chain/guard.mjs';
 import { RELEASE, LEAN_PIN, PACKED_LAKE, assertRelease, lakeIsPinned } from './server/release.mjs';
 import fs from 'node:fs';
@@ -97,6 +99,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const chain = await createChain({ env, menu, dataDir: config.dataDir, store: coins, check, leanCheck, testedBuilds: () => nightly.testedBuilds(), ...chainOptions });
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
+  const farm = chain && mode === 'mainnet' ? farmReader(chain.conn) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -120,6 +123,11 @@ export async function createApp({ env = process.env, store = null, chainOptions 
     if (p === '/api/health') return json(res, 200, { ok: true, release: RELEASE, mode, ...(chain ? { chain: chain.status.ready } : {}) });
     if (p === '/api/prices/sol' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, usd.status()); }
     if (p === '/api/markets/status' && method === 'GET') return json(res, 200, { mode, tape: chain?.tape.status() ?? null, rpc: chain ? chain.rpcStats().map(({ host: _host, ...counts }) => counts) : [], historyRpc: chain ? chain.historyRpcStats().map(({ host: _host, ...counts }) => counts) : [] });
+    if (p === '/api/farm/status' && method === 'GET') {
+      within('read', req, 'requests');
+      const snapshot = farm && chain.status.ready ? await farm() : null;
+      return snapshot ? json(res, 200, snapshot) : json(res, 503, { depositsEnabled: false, error: 'Farm status unavailable' });
+    }
     if (p === '/api/guard' && method === 'GET') { within('read', req, 'requests'); return json(res, 200, guard ? guard.request() : emptyGuard()); }
     if (p === '/api/engine/status' && method === 'GET') {
       within('read', req, 'requests'); const proofs = proofsViewCached();

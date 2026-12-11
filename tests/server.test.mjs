@@ -93,3 +93,11 @@ test('a preview launches nothing on a chain, so it watches no programs and keeps
   const handed = await fetch(`${base}/api/nightly`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer a-token-of-more-than-24-characters' }, body: '{"v":1}' }); assert.equal(handed.status, 404);
   assert.equal((await get('/api/certificates/' + '0'.repeat(64) + '.lean')).status, 404); assert.equal((await get('/api/config')).body.chain, null);
 });
+
+test('Farm status is unavailable in preview and exposes no POST route', async () => {
+  const response = await get('/api/farm/status');
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(response.body, { depositsEnabled: false, error: 'Farm status unavailable' });
+  assert.equal((await post('/api/farm/status', {})).status, 404);
+});

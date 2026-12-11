@@ -26,6 +26,12 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$CHROME_PATH"
           node scripts/evidence-browser-smoke.mjs
+      - name: Read-only Farm page in Chromium with local fixtures
+        timeout-minutes: 3
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_PATH"
+          node scripts/farm-browser-smoke.mjs
       - name: Expose the pinned toolchain for tests
         run: |
           echo "LAKE=$PWD/.cache/lean-toolchain/lean-4.36.0-thus.3-linux/bin/lake" >> "$GITHUB_ENV"
