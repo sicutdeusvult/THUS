@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import bs58 from 'bs58';
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
 import { TOKEN_LEGACY } from './guard.mjs';
+import { WALLET_MAY_ADD } from './tx.mjs';
 import { FARM_BUILD, farmAddresses } from './farm-status.mjs';
 import { observePosition, positionKeys } from './farm-position.mjs';
 import { DELAY, TERM, reward } from '../../src/lib/farm-position.mjs';
@@ -52,6 +53,24 @@ function build({ owner, action, nonce, amount }, recentBlockhash) {
   if (action !== 'create') data.writeBigUInt64LE(BigInt(nonce),1);
   if (action === 'deposit') data.writeBigUInt64LE(amount,9);
   return new Transaction({feePayer:actor,recentBlockhash}).add(new TransactionInstruction({programId,keys,data}));
+}
+
+// A signed reply that differs from the prepared bytes is still this request only if the same payer,
+// under the same blockhash, carries the prepared instruction once and unchanged, and every other
+// instruction is one a wallet may add: its compute budget or its assertion guard (tx.mjs).
+function walletGuarded(tx, prepared) {
+  const built = Transaction.from(prepared), [request] = built.instructions;
+  if (!tx.feePayer?.equals(built.feePayer) || tx.recentBlockhash !== built.recentBlockhash) return false;
+  let found = 0;
+  for (const ix of tx.instructions) {
+    if (ix.programId.equals(request.programId)) {
+      if (!Buffer.from(ix.data).equals(Buffer.from(request.data)) || ix.keys.length !== request.keys.length ||
+          !ix.keys.every((key,i) => key.pubkey.equals(request.keys[i].pubkey) &&
+            key.isSigner === request.keys[i].isSigner && key.isWritable === request.keys[i].isWritable)) return false;
+      ++found;
+    } else if (!WALLET_MAY_ADD.has(ix.programId.toBase58())) return false;
+  }
+  return found === 1;
 }
 
 // Both simulations use the actual prepared message. Never replace the blockhash.
@@ -152,10 +171,14 @@ export function createFarmService({ conn, observe = observePosition, now = Date.
     const bytes = Buffer.from(signed,'base64');
     // Legacy message with exactly one signature. Compare the original wire bytes
     // directly so re-serialization cannot conceal surplus instructions or data.
-    guard(bytes.toString('base64') === signed && bytes[0] === 1 && bytes.length === item.bytes.length &&
-      bytes.subarray(65).equals(item.bytes.subarray(65)));
-    const tx = Transaction.from(bytes);
+    // The only other reply accepted is that request inside a wallet's own guard.
+    guard(bytes.toString('base64') === signed && bytes[0] === 1 && bytes.length > 65 && bytes.length <= 1232 &&
+      (bytes[65] & 0x80) === 0);
+    const exact = bytes.length === item.bytes.length && bytes.subarray(65).equals(item.bytes.subarray(65));
+    let tx;
+    try { tx = Transaction.from(bytes); } catch { guard(false); }
     guard(tx.signatures.length === 1 && tx.verifySignatures() && tx.serialize().equals(bytes));
+    guard(exact || walletGuarded(tx,item.bytes));
     const signature = bs58.encode(bytes.subarray(1,65));
     // This process remembers consumed messages across ticket IDs and lost
     // responses. Never evict a live digest to make room for a new signature.
