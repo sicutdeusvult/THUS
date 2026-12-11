@@ -56,7 +56,7 @@ import { leanLabel, leanName } from './src/lib/toolchain.mjs';
 import { openStore, isWallet, newId, row } from './server/store.mjs';
 import { createChain, chainConfig } from './server/chain/engine.mjs';
 import { MAX_IMAGE } from './server/chain/meta.mjs';
-import { rpcDown } from './server/chain/rpc.mjs';
+import { makeRpc, rpcDown, rpcUrls } from './server/chain/rpc.mjs';
 import { openNightly } from './server/nightly.mjs';
 import { openUsd } from './server/usd.mjs';
 import { evidenceOf, FOUNDATION } from './server/engine-view.mjs';
@@ -102,7 +102,9 @@ export async function createApp({ env = process.env, store = null, chainOptions 
   const started = chain ? chain.start().catch(e => { console.error(`[thus] the chain could not be looked at: ${String(e?.message || e).slice(0, 200)}`); return chain.status; }) : null; if (chain && waitForChain) await started;
   const mode = chain ? chain.cfg.mode : 'preview'; const creatorSideBps = chain ? chain.cfg.creatorSideBps : config.creatorSideBps;
   const farm = chain && mode === 'mainnet' ? farmReader(chain.conn) : null;
-  const participant = FARM_WALLET_RELEASED && farm ? createFarmService({ conn: chain.conn }) : null;
+  const participant = FARM_WALLET_RELEASED && farm ? createFarmService({
+    conn: makeRpc({ urls: rpcUrls(env), timeoutMs: chain.cfg.timeoutMs, sendOnce: true }).connection,
+  }) : null;
   const guard = chain ? openGuard({ conn: chain.conn, cluster: mode, dataDir: config.dataDir, listCoins: coins.all, env }) : null;
   let rpcNoted = 0;
   const limit = (max, windowMs = 60_000) => rateLimiter({ max, windowMs });
@@ -142,7 +144,7 @@ export async function createApp({ env = process.env, store = null, chainOptions 
         const result = task === 'position' ? await participant.position(body.owner, body.minSlot)
           : task === 'prepare' ? await participant.prepare(body)
           : task === 'submit' ? await participant.submit(body)
-          : await participant.receipt(body.signature);
+          : await participant.receipt(body.signature, body.lastValidBlockHeight);
         return json(res, 200, result);
       } catch {
         // The service reports uncertain broadcasts as pending. A rejected

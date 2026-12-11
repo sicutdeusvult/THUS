@@ -85,15 +85,27 @@ export function createFarmService({ conn, observe = observePosition, now = Date.
     const id = randomBytes(24).toString('hex'), expiresAt = now() + 60000;
     guard(pending.size < 512);
     pending.set(id,{request,bytes,expiresAt,slot:context.slot,simulated,lastHeight:value.lastValidBlockHeight});
-    return { id, transaction:bytes.toString('base64'), expiresAt, simulated };
+    return { id, transaction:bytes.toString('base64'), expiresAt, simulated, lastValidBlockHeight:value.lastValidBlockHeight };
   }
-  async function receipt(signature) {
+  async function receipt(signature,lastHeight) {
     guard(typeof signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature) &&
       bs58.decode(signature).length === 64);
     const result = await conn.getSignatureStatuses([signature],{searchTransactionHistory:true});
     const status = result?.value?.[0];
     if (status?.confirmationStatus === 'finalized' && Number.isSafeInteger(status.slot) && status.slot > 0 && status.err !== undefined)
       return { signature, slot:status.slot, status:status.err === null ? 'finalized' : 'failed' };
+    // A missing signature by itself proves nothing. Require the finalized bank
+    // to be past the blockhash horizon, then repeat the history lookup against
+    // a node at least that far along. Never label an absent receipt as failure.
+    if (status === null && Number.isSafeInteger(lastHeight) && lastHeight > 0) {
+      const { blockHeight, absoluteSlot } = await conn.getEpochInfo('finalized');
+      if (Number.isSafeInteger(blockHeight) && blockHeight > lastHeight &&
+          Number.isSafeInteger(absoluteSlot) && absoluteSlot >= FARM_BUILD.slot) {
+        const newer = await conn.getSignatureStatuses([signature],{searchTransactionHistory:true});
+        if (newer?.value?.[0] === null && Number.isSafeInteger(newer.context?.slot) && newer.context.slot >= absoluteSlot)
+          return { signature, slot:absoluteSlot, status:'expired' };
+      }
+    }
     return { signature, status:'pending' };
   }
   async function submit({id,signed}) {

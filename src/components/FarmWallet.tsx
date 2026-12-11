@@ -7,8 +7,8 @@ import { FarmRequests, type FarmPosition, type FarmRequest } from './FarmRequest
 
 type View = { slot: number; now: number; created: boolean; hasAta: boolean; balance: bigint; nextNonce: bigint
   totals: Totals; position: FarmPosition | null }
-type Receipt = { signature: string; status: 'finalized' | 'pending' | 'failed'; slot?: number }
-type Ticket = { transaction: string; id: string; expiresAt: number; simulated: number }
+type Receipt = { signature: string; status: 'finalized' | 'pending' | 'failed' | 'expired'; slot?: number; lastValidBlockHeight?: number }
+type Ticket = { transaction: string; id: string; expiresAt: number; simulated: number; lastValidBlockHeight: number }
 class Rejected extends Error {}
 
 async function post<T>(path: string, body: object): Promise<T> {
@@ -57,8 +57,9 @@ const signaturePattern = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 function pendingKey(owner: string) { return 'thus-farm-pending-' + owner }
 function previous(owner: string): Receipt | null {
   try {
-    const signature = sessionStorage.getItem(pendingKey(owner))
-    if (signature && signaturePattern.test(signature)) return { signature, status:'pending' }
+    const value = JSON.parse(sessionStorage.getItem(pendingKey(owner)) || 'null')
+    if (typeof value?.signature === 'string' && signaturePattern.test(value.signature) && seconds(value.lastValidBlockHeight))
+      return { signature:value.signature, status:'pending', lastValidBlockHeight:value.lastValidBlockHeight }
   } catch { /* Storage may be unavailable. */ }
   return null
 }
@@ -102,7 +103,7 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
   function finish(result: Receipt, expected: string) {
     valid(result.signature === expected)
     if (result.status === 'pending') return
-    valid((result.status === 'finalized' || result.status === 'failed') && seconds(result.slot) && result.slot > 0)
+    valid((result.status === 'finalized' || result.status === 'failed' || result.status === 'expired') && seconds(result.slot) && result.slot > 0)
     try { sessionStorage.removeItem(pendingKey(owner)) } catch { /* optional persistence */ }
     if (!active.current) return
     floor.current = Math.max(floor.current, result.slot)
@@ -114,10 +115,10 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
     if (busy || receipt?.status !== 'pending') return
     let cancelled = false
     let timer: number | undefined
-    const signature = receipt.signature
+    const { signature, lastValidBlockHeight } = receipt
     async function check() {
       try {
-        const res = await post<Receipt>('receipt', { signature })
+        const res = await post<Receipt>('receipt', { signature, lastValidBlockHeight })
         if (!cancelled) finish(res,signature)
       } catch { /* Uncertain. Never rebuild or send here. */ }
       if (!cancelled) timer = window.setTimeout(check, 8000)
@@ -134,14 +135,16 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
     try {
       const ticket = await post<Ticket>('prepare', { ...request, nonce:String(request.nonce), amountRaw:String(request.amountRaw) })
       valid(typeof ticket.id === 'string' && /^[a-f0-9]{48}$/.test(ticket.id) && seconds(ticket.simulated) && ticket.simulated >= view.slot)
+      const { lastValidBlockHeight } = ticket
+      valid(seconds(lastValidBlockHeight) && lastValidBlockHeight > 0)
       await checkIntent(request,ticket.transaction)
       valid(active.current && seconds(ticket.expiresAt) && ticket.expiresAt > Date.now())
       const signed = await sign(ticket.transaction, owner)
       const signature = await checkIntent(request, ticket.transaction, signed)
       valid(active.current && signaturePattern.test(signature) && ticket.expiresAt > Date.now())
-      // Record only the public signature before the one allowed submission attempt.
-      try { sessionStorage.setItem(pendingKey(owner),signature) } catch { /* optional persistence */ }
-      setReceipt({ signature, status:'pending' })
+      // Record only the public signature and blockhash expiry before the one allowed submission attempt.
+      try { sessionStorage.setItem(pendingKey(owner),JSON.stringify({ signature,lastValidBlockHeight })) } catch { /* optional persistence */ }
+      setReceipt({ signature, status:'pending', lastValidBlockHeight })
       try {
         finish(await post<Receipt>('submit', { id:ticket.id, signed }),signature)
       } catch (e) {
@@ -161,6 +164,7 @@ function Account({ owner, minSlot }: { owner: string; minSlot: number }) {
   return <div className="stack">
     {receipt && <div className="panel stack" role="status">
       <strong>{receipt.status === 'pending' ? 'Awaiting finality. Do not resubmit.' :
+        receipt.status === 'expired' ? 'Blockhash expired without a receipt. Check the refreshed position before starting a new request.' :
         receipt.status === 'finalized' ? 'Transaction finalized' : 'Transaction failed on chain'}</strong>
       <p className="mono">{receipt.signature}</p>
     </div>}

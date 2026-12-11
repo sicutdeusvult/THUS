@@ -234,3 +234,46 @@ test('Farm service distinguishes pending, confirmed and failed transactions from
     assert.equal(rpc.broadcasts.length, 1);
   }
 });
+
+// A missing signature may also be a stale replica. Reconciliation is read-only.
+test('Farm expiration needs finalized height beyond the last valid block and a fresh empty history', async () => {
+  const signature = bs58.encode(Buffer.alloc(64,7));
+  const check = async (height, context, newer = null) => {
+    let count=0;
+    const service = createFarmService({ conn:{
+      async getEpochInfo(commitment) {
+        assert.equal(commitment,'finalized');
+        return { absoluteSlot:slot, blockHeight:height };
+      },
+      async getSignatureStatuses(ids,opts) {
+        assert.equal(opts.searchTransactionHistory,true);
+        assert.deepEqual(ids,[signature]);
+        return { context:{slot:context}, value:[++count===1 ? null : newer] };
+      },
+    } });
+    const r = await service.receipt(signature,1150);
+    assert.equal(count,height > 1150 ? 2 : 1);
+    return r;
+  };
+  assert.equal((await check(1150,slot)).status,'pending');
+  assert.equal((await check(1151,slot-1)).status,'pending');
+  assert.equal((await check(1151,slot,{confirmationStatus:'confirmed',slot,err:null})).status,'pending');
+  assert.deepEqual(await check(1151,slot),{status:'expired',signature,slot});
+});
+
+test('Farm transport never retries an ambiguous submission across endpoints', async () => {
+  const {makeRpc} = await import('../server/chain/rpc.mjs');
+  let sends = 0;
+  const rpc = makeRpc({
+    urls:['https://first.invalid','https://second.invalid'], sendOnce:true,
+    fetchImpl: async (_url,options) => {
+      sends++;
+      assert.equal(options.redirect,'error');
+      assert.equal(JSON.parse(options.body).method,'sendTransaction');
+      throw new Error('Response lost');
+    },
+  });
+  await assert.rejects(rpc.connection.sendRawTransaction(Buffer.alloc(12),{maxRetries:0}));
+  assert.equal(sends,1);
+});
+

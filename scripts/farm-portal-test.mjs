@@ -126,8 +126,8 @@ export async function portalFixtures() {
         return json(await service.submit(body));
       case '/api/farm/receipt':
         assert.equal(++calls.receipt,1);
-        assert.deepEqual(body,{signature});
-        return json(await service.receipt(body.signature));
+        assert.deepEqual(body,{signature,lastValidBlockHeight:1150});
+        return json(await service.receipt(body.signature,body.lastValidBlockHeight));
       default: return null;
     }
   }
