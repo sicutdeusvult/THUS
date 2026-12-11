@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram } from '@solana/web3.js';
 import { LOADER_UPGRADEABLE, PROGRAM_DATA_HEAD, programDataHead, programDataOf } from './builds.mjs';
 import { decodeLegacyMint, TOKEN_LEGACY } from './guard.mjs';
+import { FARM_WALLET_RELEASED } from '../../src/lib/farm-position.mjs';
 import { GENESIS } from './rpc.mjs';
 
 export const FARM_BUILD = Object.freeze({
@@ -105,7 +106,9 @@ export async function observeFarm(conn, minSlot = FARM_BUILD.slot) {
   const elf = checkFarmDeployment(accounts[0], accounts[1]);
   const state = checkCampaignSnapshot(accounts, slot);
   requireMatch(await conn.getGenesisHash() === GENESIS.mainnet, 'genesis changed');
-  const status = { schema: 1, scope: 'mainnet-finalized', depositsEnabled: false, programMatch: true,
+  const walletEnabled = FARM_WALLET_RELEASED && state.phase === 'initialized';
+  const depositsEnabled = walletEnabled && state.clockUnix - state.startUnix < Number(TERM);
+  const status = { schema: 1, scope: 'mainnet-finalized', depositsEnabled, walletEnabled, programMatch: true,
     slot, observedAt: new Date().toISOString(), ...state };
   return { status, elf };
 }

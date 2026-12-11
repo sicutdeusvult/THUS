@@ -1,3 +1,4 @@
+export const FARM_WALLET_RELEASED: boolean
 export const DAY: number, TERM: number, DELAY: number
 export type Totals = { principal: bigint; free: bigint; reserved: bigint; paid: bigint; recovered: bigint }
 export function thus(raw: bigint): string

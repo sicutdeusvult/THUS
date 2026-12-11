@@ -53,3 +53,9 @@
 @media (min-width: 840px) {
   .farm-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: clamp(24px, 4vw, 64px); }
 }
+
+.farm-participant { margin-bottom: 28px; }
+.farm-participant > .btn { align-self: flex-start; }
+.farm-controls { border: 0; min-inline-size: 0; margin: 0; }
+.farm-controls .field input { min-height: 48px; min-width: 0; }
+.farm-controls:disabled { opacity: .8; }

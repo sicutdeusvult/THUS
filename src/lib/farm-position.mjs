@@ -1,4 +1,7 @@
 // Whole raw units, matching Farm V2 native-policy.rs at f5aaa4d. No wallet or RPC.
+// Draft only. Initialization, query strings and environment variables cannot
+// approve a release. Browser and API import this same reviewed source switch.
+export const FARM_WALLET_RELEASED = false;
 const UNIT = 1_000_000n;
 export const DAY = 86_400;
 export const TERM = 365 * DAY;

@@ -49,7 +49,7 @@ interface WalletApi {
   wallet: Wallet | null; choices: WalletChoice[]; sheet: boolean; openSheet: () => void; closeSheet: () => void
   connect: (name: string) => Promise<void>; setAddress: (address: string) => void; disconnect: () => void
   /** Hand a transaction to the wallet and get it back signed. Both as base64. */
-  sign: (transaction: string) => Promise<string>
+  sign: (transaction: string, expectedOwner?: string) => Promise<string>
 }
 const WalletContext = createContext<WalletApi | null>(null)
 export function useWallet(): WalletApi { const w = useContext(WalletContext); if (!w) throw new Error('the wallet is not set up'); return w }
@@ -97,10 +97,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [take])
   const setAddress = useCallback((address: string) => { const a = address.trim(); held.current?.off?.(); held.current = null; setWallet({ address: a, via: 'by hand', signs: false }); remember({ name: 'by hand', address: a }); setSheet(false) }, [])
   const disconnect = useCallback(() => { const h = held.current; h?.off?.(); h?.std.features['standard:disconnect']?.disconnect?.().catch(() => { /* gone already */ }); held.current = null; setWallet(null); remember(null) }, [])
-  const sign = useCallback(async (transaction: string) => {
+  const sign = useCallback(async (transaction: string, expectedOwner?: string) => {
     const h = held.current; if (!h) throw new Error('Connect a wallet first.')
+    if (expectedOwner !== undefined && (h.account.address !== expectedOwner || !h.account.chains.includes(chain)))
+      throw new Error('The selected account or network changed.')
     try {
       const [out] = await h.std.features['solana:signTransaction'].signTransaction({ account: h.account, transaction: toBytes(transaction), chain })
+      if (expectedOwner !== undefined && (held.current !== h || h.account.address !== expectedOwner || !h.account.chains.includes(chain)))
+        throw new Error('The wallet changed during approval.')
       if (!out?.signedTransaction) throw new Error('the wallet returned nothing'); return toBase64(out.signedTransaction as Uint8Array)
     } catch (e) { throw new Error(declined(e) ? 'You said no in the wallet. Nothing was sent.' : `${h.std.name} did not sign: ${String((e as Error)?.message || e).slice(0, 140)}`) }
   }, [chain])

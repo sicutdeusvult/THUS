@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SideMenu, BottomBar } from '../components/Navigation'
 import { Dots } from '../components/Dots'
-import { DAY, TERM, depositRaw, previewPosition, readTotals, thus, type Totals } from '../lib/farm-position.mjs'
+import { FARM_WALLET_RELEASED, DAY, TERM, depositRaw, previewPosition, readTotals, thus, type Totals } from '../lib/farm-position.mjs'
 import '../styles/farm.css'
+
+const Wallet = lazy(() => import('../components/FarmWallet').then(m => ({ default: m.FarmWallet })))
 
 type Snapshot = {
   slot: number
@@ -19,12 +21,15 @@ function readSnapshot(value: unknown): Snapshot | null {
   const data = value as Record<string, unknown>
   const { phase, slot, observedAt, startUnix, clockUnix } = data
   if (data.schema !== 1 || data.scope !== 'mainnet-finalized' ||
-      data.depositsEnabled !== false || data.programMatch !== true ||
+      data.programMatch !== true ||
       typeof slot !== 'number' || !Number.isSafeInteger(slot) || slot <= 0 ||
       typeof observedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(observedAt) ||
       !Number.isFinite(Date.parse(observedAt)) ||
       new Date(observedAt).toISOString() !== observedAt.replace(/(\.\d{3})?Z$/, (_, ms) => (ms || '.000') + 'Z')) return null
   if (typeof clockUnix !== 'number' || !Number.isSafeInteger(clockUnix) || clockUnix <= 0 || clockUnix > 253402300799 - TERM) return null
+  const enabled = FARM_WALLET_RELEASED && phase === 'initialized'
+  if ((data.walletEnabled ?? false) !== enabled ||
+      data.depositsEnabled !== (enabled && typeof startUnix === 'number' && clockUnix - startUnix < TERM)) return null
   if (phase === 'uninitialized' && startUnix === null && data.totals === null)
     return { phase, slot, observedAt, startUnix, clockUnix, totals: null }
   if ((phase === 'initialized' || phase === 'closed') && typeof startUnix === 'number' &&
@@ -135,10 +140,11 @@ export function Farm() {
     return () => { window.clearTimeout(timeout); controller.abort() }
   }, [attempt])
 
+  const ready = FARM_WALLET_RELEASED && snapshot && snapshot !== 'loading' && snapshot.phase === 'initialized' ? snapshot : null
   return <div className="app farm-shell">
     <header className="header between">
       <Link className="brand" aria-label="Back to markets" to="/"><Dots size={38} /><span>THUS</span></Link>
-      <span className="farm-label">Read only</span>
+      <span className="farm-label">{ready ? 'Mainnet' : 'Read only'}</span>
     </header>
     <div className="body">
       <SideMenu live />
@@ -146,9 +152,10 @@ export function Farm() {
         <div className="farm-page">
           <section className="farm-notice" aria-labelledby="farm-title">
             <h1 className="h1" id="farm-title">THUS Farm V2</h1>
-            <h2 className="h3" id="farm-availability">Deposits unavailable</h2>
+            <h2 className="h3" id="farm-availability">{ready && ready.startUnix !== null && ready.clockUnix - ready.startUnix < TERM ? 'Manage your position' : 'Deposits unavailable'}</h2>
             <p>Do not send THUS directly. Direct transfers do not count as deposits and may be unrecoverable.</p>
           </section>
+          {ready && <Suspense fallback={<p>Loading wallet controls…</p>}><Wallet minSlot={ready.slot} /></Suspense>}
           <div className="farm-grid">
             <section className="paper stack-lg" aria-labelledby="farm-status">
               <div className="row between">
@@ -161,7 +168,7 @@ export function Farm() {
                   <Observation snapshot={snapshot} /> :
                   <><p className="h2">Status unavailable</p><p>We couldn’t verify the Farm state. Try refreshing in a moment.</p></>}
               </div>
-              <p className="muted small farm-note">Initialization alone does not confirm launch approval. Deposits remain unavailable here.</p>
+              {!ready && <p className="muted small farm-note">Initialization alone does not confirm launch approval. Deposits remain unavailable here.</p>}
             </section>
             <section className="panel stack-lg" aria-labelledby="farm-terms">
               <h2 id="farm-terms" className="h3">Campaign terms</h2>

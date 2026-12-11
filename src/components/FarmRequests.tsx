@@ -1,4 +1,4 @@
-// Mounted only by the isolated wallet rehearsal. All amounts are raw THUS units.
+// Participant controls. All amounts are raw THUS units.
 // The host owns the wallet boundary, validation of instructions and refreshed state.
 import { useRef, useState } from 'react'
 import { DAY, DELAY, depositRaw, previewPosition, reward, thus, type Totals } from '../lib/farm-position.mjs'
@@ -24,6 +24,7 @@ type Props = {
   created: boolean
   nextNonce: bigint
   position: FarmPosition | null
+  locked?: boolean
   onReview: (request: FarmRequest) => Promise<void>
 }
 
@@ -32,7 +33,7 @@ function waitTime(seconds: number) {
     Math.floor(seconds / 60) % 60 + 'm', seconds % 60 + 's'].join(' ')
 }
 
-export function FarmRequests({ owner, now, balance, totals, created, nextNonce, position, onReview }: Props) {
+export function FarmRequests({ owner, now, balance, totals, created, nextNonce, position, onReview, locked = false }: Props) {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,7 +44,7 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
   const wait = position?.requested == null ? null : Math.max(0, position.requested + DELAY - now)
 
   async function review(action: FarmRequest['action']) {
-    if (pending.current || !owner) return
+    if (locked || pending.current || !owner) return
     if (action === 'create' && (created || position)) return
     if (action === 'deposit' && (!created || position || problem)) return
     if (action === 'claim' && claimable <= 0n) return
@@ -64,7 +65,7 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
     }
   }
 
-  return <section className="paper stack" aria-labelledby="position-title">
+  return <fieldset disabled={locked} className="paper stack farm-controls" aria-labelledby="position-title">
     <h2 id="position-title" className="h3">My position</h2>
     <p>Wallet balance <strong>{thus(balance)}</strong></p>
     {position ? <>
@@ -92,7 +93,7 @@ export function FarmRequests({ owner, now, balance, totals, created, nextNonce, 
         <button type="button" className="btn btn-ink" id="deposit" disabled={busy || !!problem}
           onClick={() => review('deposit')}>Deposit THUS</button>
       </>}
-    {busy && <p role="status">Waiting for wallet review…</p>}
+    {busy && <p role="status">Checking this request…</p>}
     {error && <p role="alert" className="bad">{error}</p>}
-  </section>
+  </fieldset>
 }

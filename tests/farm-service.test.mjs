@@ -1,0 +1,236 @@
+// In-process RPC double only. Disposable signers and a fabricated blockhash.
+// No Connection, wallet provider, RPC URL or account credentials are used.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import bs58 from 'bs58';
+import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { createFarmService } from '../server/chain/farm-service.mjs';
+import { checkIntent } from '../src/lib/farm-intent.mjs';
+
+const slot = 480_000_000;
+const blockhash = bs58.encode(Buffer.alloc(32, 123));
+const day = 86_400;
+const decode = encoded => Transaction.from(Buffer.from(encoded, 'base64'));
+const intent = input => ({ ...input, nonce: BigInt(input.nonce), amountRaw: BigInt(input.amountRaw) });
+
+function fixture() {
+  const signer = Keypair.generate();
+  const owner = signer.publicKey.toBase58();
+  const input = { owner, action: 'deposit', nonce: '19', amountRaw: '300000000001' };
+  const state = {
+    owner, slot, now: day, phase: 'initialized', created: true, hasAta: true,
+    balanceRaw: '500000000000', nextNonce: '19', position: null,
+    totals: { principalRaw: '0', freeRaw: '60000000000000', reservedRaw: '0', paidRaw: '0', recoveredRaw: '0' },
+  };
+  const rpc = {
+    time: Date.now(), height: 1000, simulationError: null, simulationSlot: slot,
+    outcome: { slot: slot + 1, confirmationStatus: 'finalized', err: null },
+    reads: [], simulations: [], broadcasts: [], queries: [],
+  };
+  const conn = {
+    async getLatestBlockhashAndContext() {
+      return { context: { slot }, value: { blockhash, lastValidBlockHeight: 1150 } };
+    },
+    async getBlockHeight() { return rpc.height; },
+    async simulateTransaction(tx, options) {
+      rpc.simulations.push({ bytes: Buffer.from(tx.serialize()), options });
+      return { context: { slot: rpc.simulationSlot }, value: { err: rpc.simulationError, unitsConsumed: 50000 } };
+    },
+    async sendRawTransaction(bytes, options) {
+      rpc.broadcasts.push({ bytes: Buffer.from(bytes), options });
+      if (rpc.lostResponse) throw new Error('Transport interrupted after send');
+      return bs58.encode(Transaction.from(bytes).signature);
+    },
+    async getSignatureStatuses(signatures) {
+      rpc.queries.push(signatures);
+      return { context: { slot: slot + 2 }, value: [rpc.outcome] };
+    },
+  };
+  const service = createFarmService({
+    conn, now: () => rpc.time,
+    observe: async (_conn, address, minSlot) => {
+      rpc.reads.push({ address, minSlot });
+      return structuredClone(state);
+    },
+  });
+  const sign = (ticket, mutate = () => {}) => {
+    const tx = decode(ticket.transaction);
+    mutate(tx);
+    tx.sign(signer);
+    return { id: ticket.id, signed: tx.serialize().toString('base64') };
+  };
+  return { service, input, owner, state, rpc, sign };
+}
+
+test('Farm service simulates the exact one-signer transaction and broadcasts the same signed bytes at most once', async () => {
+  const { service, input, owner, rpc, sign } = fixture();
+  const ticket = await service.prepare(input);
+  assert.ok(ticket.id);
+  const tx = decode(ticket.transaction);
+  assert.equal(tx.feePayer.toBase58(), owner);
+  assert.equal(tx.recentBlockhash, blockhash);
+  assert.equal(tx.signatures.length, 1);
+  assert.equal(tx.signatures[0].publicKey.toBase58(), owner);
+  assert.equal(tx.signature, null);
+  assert.equal(tx.instructions.length, 1);
+  const [ix] = tx.instructions;
+  assert.equal(ix.programId.toBase58(), 'F5F3aNGpEj6W4cRWVvjvPdqDokZVtki4thdGe8RdAfwi');
+  assert.deepEqual(ix.keys.filter(k => k.isSigner).map(k => k.pubkey.toBase58()), [owner]);
+  assert.equal(Buffer.from(ix.data).toString('hex'), '01130000000000000001b864d945000000');
+  assert.equal(rpc.broadcasts.length, 0);
+  assert.deepEqual(rpc.simulations[0].bytes, Buffer.from(ticket.transaction, 'base64'));
+  assert.equal(rpc.simulations[0].options.sigVerify, false);
+  await checkIntent(intent(input), ticket.transaction);
+  const body = sign(ticket);
+  await checkIntent(intent(input), ticket.transaction, body.signed);
+  const [first, duplicate] = await Promise.allSettled([service.submit(body), service.submit(body)]);
+  assert.equal(first.status, 'fulfilled');
+  assert.equal(duplicate.status, 'rejected');
+  const result = first.value;
+  assert.equal(result.status, 'finalized');
+  assert.equal(result.signature, bs58.encode(decode(body.signed).signature));
+  assert.ok(rpc.queries.some(q => q.length === 1 && q[0] === result.signature));
+  assert.ok(rpc.reads.length >= 2);
+  assert.ok(rpc.reads.every(r => r.address === owner));
+  assert.equal(rpc.reads.at(-1).minSlot, slot);
+  assert.equal(rpc.simulations.length, 2);
+  assert.equal(rpc.simulations[1].options.sigVerify, true);
+  assert.deepEqual(rpc.simulations[1].bytes, Buffer.from(body.signed, 'base64'));
+  for (const { options } of rpc.simulations) {
+    assert.equal(options.replaceRecentBlockhash, false);
+    assert.equal(options.minContextSlot, slot);
+  }
+  assert.equal(rpc.broadcasts.length, 1);
+  assert.deepEqual(rpc.broadcasts[0].bytes, Buffer.from(body.signed, 'base64'));
+  assert.equal(rpc.broadcasts[0].options.skipPreflight, false);
+  assert.equal(rpc.broadcasts[0].options.minContextSlot, slot);
+  await assert.rejects(service.submit(body));
+  assert.equal(rpc.broadcasts.length, 1);
+});
+
+test('Farm service rejects malformed amounts and nonces, unsupported actions, missing accounts and spent capacity', async () => {
+  const { service, input, state, rpc } = fixture();
+  for (const change of [
+    { amountRaw: '299999999999' }, { amountRaw: '500000000001' }, { amountRaw: '3e11' },
+    { nonce: '20' }, { nonce: '019' }, { nonce: 19 }, { amountRaw: 300000000001 },
+    { action: 'bootstrap' }, { action: 'recover' }, { action: 'exit' }, { instructions: [] },
+  ]) await assert.rejects(service.prepare({ ...input, ...change }));
+  state.hasAta = false;
+  await assert.rejects(service.prepare(input));
+  state.hasAta = true;
+  state.created = false;
+  await assert.rejects(service.prepare(input));
+  state.created = true;
+  state.balanceRaw = '300000000000';
+  await assert.rejects(service.prepare(input));
+  state.balanceRaw = input.amountRaw;
+  state.totals.principalRaw = '163700000000000';
+  await assert.rejects(service.prepare(input));
+  state.totals.principalRaw = '0';
+  state.totals.freeRaw = '109199999999';
+  state.totals.reservedRaw = '59890800000001';
+  await assert.rejects(service.prepare(input));
+  state.totals.freeRaw = '60000000000000';
+  state.totals.reservedRaw = '0';
+  state.now = 365 * day;
+  await assert.rejects(service.prepare(input));
+  assert.equal(rpc.broadcasts.length, 0);
+});
+
+test('Farm service binds account creation, claim and withdrawal to position state and the exact seven-day deadline', async () => {
+  const { service, owner, state, rpc } = fixture();
+  const ask = (action, nonce = '18') => service.prepare({ owner, action, nonce, amountRaw: '0' });
+  const wire = async (action, nonce = '18') => {
+    const { transaction } = await ask(action, nonce);
+    await checkIntent(intent({ owner, action, nonce, amountRaw: '0' }), transaction);
+    return Buffer.from(decode(transaction).instructions[0].data).toString('hex');
+  };
+  state.created = false;
+  assert.equal(await wire('create', '0'), '05');
+  state.created = true;
+  state.position = { nonce: '18', principalRaw: '300000000000', opened: 0, claimedRaw: '0', requested: null };
+  Object.assign(state.totals, { principalRaw: '300000000000', freeRaw: '59890500000000', reservedRaw: '109500000000' });
+  await assert.rejects(ask('claim', '17'));
+  assert.equal(await wire('claim'), '021200000000000000');
+  assert.equal(await wire('request'), '031200000000000000');
+  await assert.rejects(ask('exit'));
+  state.position.requested = day;
+  await assert.rejects(ask('request'));
+  state.now = 8 * day - 1;
+  await assert.rejects(ask('exit'));
+  state.now++;
+  assert.equal(await wire('exit'), '041200000000000000');
+  assert.equal(rpc.broadcasts.length, 0);
+});
+
+test('Farm service refuses rejected simulation and discards stale deposit or expired authorization before broadcast', async () => {
+  const rejected = fixture();
+  rejected.rpc.simulationError = { InstructionError: [0, 'InvalidArgument'] };
+  await assert.rejects(rejected.service.prepare(rejected.input));
+  assert.equal(rejected.rpc.broadcasts.length, 0);
+  for (const mutate of [
+    ({ state }) => state.nextNonce = '20',
+    ({ state }) => state.slot--,
+    ({ rpc }) => rpc.simulationError = { InstructionError: [0, 'InvalidArgument'] },
+    ({ rpc }) => rpc.simulationSlot--,
+    ({ rpc }) => rpc.time += 600_000,
+    ({ rpc }) => rpc.height = 1151,
+  ]) {
+    const f = fixture();
+    const body = f.sign(await f.service.prepare(f.input));
+    mutate(f);
+    await assert.rejects(f.service.submit(body));
+    assert.equal(f.rpc.broadcasts.length, 0);
+  }
+});
+
+test('Farm service refuses missing or corrupted signatures and valid signatures over changed messages', async () => {
+  for (const alter of [
+    (_sign, ticket) => ({ id: ticket.id, signed: ticket.transaction }),
+    (sign, ticket) => {
+      const body = sign(ticket);
+      const bytes = Buffer.from(body.signed, 'base64');
+      bytes[1] ^= 1;
+      return { ...body, signed: bytes.toString('base64') };
+    },
+    (sign, ticket) => sign(ticket, tx => { tx.instructions[0].data[9] ^= 1; }),
+    (sign, ticket) => sign(ticket, tx => { tx.instructions[0].keys[5].pubkey = new PublicKey(Buffer.alloc(32, 77)); }),
+    (sign, ticket) => sign(ticket, tx => { tx.recentBlockhash = bs58.encode(Buffer.alloc(32, 66)); }),
+  ]) {
+    const { service, input, sign, rpc } = fixture();
+    const ticket = await service.prepare(input);
+    const body = alter(sign, ticket);
+    await assert.rejects(checkIntent(intent(input), ticket.transaction, body.signed));
+    await assert.rejects(service.submit(body));
+    assert.equal(rpc.broadcasts.length, 0);
+  }
+});
+
+test('Farm service keeps the local signature after transport loss and permits a read-only receipt lookup without resending', async () => {
+  const { service, input, sign, rpc } = fixture();
+  rpc.lostResponse = true;
+  const body = sign(await service.prepare(input));
+  const signature = bs58.encode(decode(body.signed).signature);
+  const response = await service.submit(body);
+  assert.equal(response.status, 'pending');
+  assert.equal(response.signature, signature);
+  assert.equal((await service.receipt(signature)).status, 'finalized');
+  await assert.rejects(service.submit(body));
+  assert.equal(rpc.broadcasts.length, 1);
+});
+
+test('Farm service distinguishes pending, confirmed and failed transactions from finalized success', async () => {
+  for (const [outcome, status] of [
+    [null, 'pending'],
+    [{ slot, confirmationStatus: 'confirmed', err: null }, 'pending'],
+    [{ slot, confirmationStatus: 'finalized', err: { InstructionError: [0, 'InvalidArgument'] } }, 'failed'],
+  ]) {
+    const { service, input, sign, rpc } = fixture();
+    rpc.outcome = outcome;
+    const body = sign(await service.prepare(input));
+    const result = await service.submit(body);
+    assert.equal(result.status, status);
+    assert.equal(result.signature, bs58.encode(decode(body.signed).signature));
+    assert.equal(rpc.broadcasts.length, 1);
+  }
+});

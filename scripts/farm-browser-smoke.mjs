@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { portalFixtures, testPortal } from './farm-portal-test.mjs';
 import { walletFixtures, rehearse } from './farm-wallet-rehearsal.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -66,7 +67,8 @@ try {
     } else if(msg.method==='Fetch.requestPaused'){
       intercept(msg.params).catch(error=>exceptions.push(error.message));
     } else if(msg.method==='Network.webSocketCreated') blocked.push(msg.params.url);
-    else if(msg.method==='Runtime.exceptionThrown') exceptions.push(msg.params.exceptionDetails.text);
+    else if(msg.method==='Runtime.exceptionThrown') exceptions.push(
+      (msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text).slice(0,500));
   });
   const call=(method,params={})=>new Promise((resolve,reject)=>{
     const seq=++id;
@@ -106,9 +108,25 @@ try {
     ['/api/coins',{coins:[],total:0}],
     ['/api/relist',{listed:[],running:false}],
   ]);
-  let scenario, statusReads=0, allowMarkets=false, rehearsal;
+  let scenario, statusReads=0, allowMarkets=false, rehearsal, portal;
   async function intercept({requestId,request,resourceType}) {
     const url=new URL(request.url);
+    if(portal){
+      let reply;
+      try {
+        if (url.origin===origin) reply=await portal.reply(request);
+      } catch (error) {
+        exceptions.push(error.message);
+        console.error('Farm fixture failure',url.pathname,error.message.slice(0,300));
+      }
+      if(!reply){
+        blocked.push(request.method+' '+url.href);
+        return call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
+      }
+      return call('Fetch.fulfillRequest',{requestId,responseCode:200,
+        responseHeaders:[{name:'Content-Type',value:reply[0]},{name:'Cache-Control',value:'no-store'}],
+        body:Buffer.from(reply[1]).toString('base64')});
+    }
     if(rehearsal){
       const fixture=request.method==='GET' && url.origin===origin && !url.search && rehearsal.resources.get(url.pathname);
       if(!fixture){
@@ -295,9 +313,15 @@ try {
   assert.deepEqual(blocked,[]);
   assert.deepEqual(exceptions,[]);
   console.log('Farm wallet rehearsal passed using the real provider and an unsigned mock. Create, decline, deposit, claim, request, early refusal and exit matched without submission.');
+  stage='isolated signed Farm integration';
+  portal=await portalFixtures();
+  await call('Page.navigate',{url:origin+'/farm-portal-test'});
+  await testPortal({portal,evaluate,edit,until});
+  assert.deepEqual(blocked,[]);
+  assert.deepEqual(exceptions,[]);
 } catch (error) {
   testError = error;
-  console.error('Farm browser smoke failed during '+stage+':',error);
+  console.error('Farm browser smoke failed during '+stage+':',error, exceptions.slice(0,3));
   throw error;
 } finally {
   try {
