@@ -1,0 +1,20 @@
+[package]
+name = "thus-farm-local-candidate"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+path = "native-plan.rs"
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = []
+runtime = ["dep:solana-program"]
+
+[dependencies]
+solana-program = { version = "=2.2.1", default-features = false, optional = true }
+
+[profile.release]
+overflow-checks = true

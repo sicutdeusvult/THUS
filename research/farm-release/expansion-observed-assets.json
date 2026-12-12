@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "scope": "unsigned historical expansion observation; exact ZIP and raw account bytes independently inspected, not production qualification",
+  "sourceHead": "754e88e9755d1610bf5bf5feb6d45705df909b73",
+  "runId": "48545182443",
+  "artifactId": 16404733397,
+  "artifactZipSha256": "59c9b6db678eb4599eaa791f0b9cacda5b7ebca09b5e840fd2a38fc7895d613b",
+  "observedAt": "2026-12-10T12:24:18.929Z",
+  "contextSlot": 479798405,
+  "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "tokenProgramPin": {
+    "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "programData": "3gvYRKWyXRR9xKWe1ZjPhLY5ZJRN7KDB4rFZFGoJfFk2",
+    "deploymentSlot": 419472000,
+    "authority": null,
+    "rawSha256": "8190d3f7ceb6cb7a7a8d8924bff89f9f611e15ce1f806f2b6237f3311a98f697",
+    "rawBytes": 108600
+  },
+  "assets": [
+    {
+      "symbol": "THUS",
+      "mint": "5moAEe9WVezdNXGVAq5cQg4V8sdoSyBvC6MXpeY4EAZk",
+      "decimals": 6,
+      "supplyRaw": "955061853968500",
+      "rawSha256": "776590f14256f54199eacb46ea7ce470c4fab58cdd627f34f6eb6481e94a5b1f",
+      "status": "ordinary-mint-policy-matched",
+      "mintAuthority": null,
+      "freezeAuthority": null
+    },
+    {
+      "symbol": "JUP",
+      "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      "decimals": 6,
+      "supplyRaw": "6861485334357919",
+      "rawSha256": "2c8230184b3c2c2ef5a627dd89c8dce30a9ca58f9570450513a448bfd36f9596",
+      "status": "ordinary-mint-policy-matched",
+      "mintAuthority": null,
+      "freezeAuthority": null
+    },
+    {
+      "symbol": "MET",
+      "mint": "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+      "decimals": 6,
+      "supplyRaw": "997722820816900",
+      "rawSha256": "f5ef127d942d3a62c78be039435b8b9335a0974f5cf94824a5eb9b9a1a1cdaeb",
+      "status": "ordinary-mint-policy-matched",
+      "mintAuthority": null,
+      "freezeAuthority": null
+    },
+    {
+      "symbol": "JTO",
+      "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL",
+      "decimals": 9,
+      "supplyRaw": "985840283567977511",
+      "rawSha256": "164da389ba8555c5866114f1c91fa8361daecf9069e9f8b49388bb7382e40b36",
+      "status": "ordinary-mint-policy-matched",
+      "mintAuthority": null,
+      "freezeAuthority": null
+    },
+    {
+      "symbol": "SOL",
+      "mint": "So11111111111111111111111111111111111111112",
+      "decimals": 9,
+      "supplyRaw": "0",
+      "status": "requires-native-sol-model"
+    },
+    {
+      "symbol": "ZEC",
+      "mint": null,
+      "status": "requires-bridge-review"
+    }
+  ],
+  "firstReleaseAsset": "THUS",
+  "tokenPinIndependentlyReviewed": false,
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false
+}

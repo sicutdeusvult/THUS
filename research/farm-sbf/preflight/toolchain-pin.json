@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "scope": "local SBF toolchain candidate; GitHub release digest, not a signed build attestation",
+  "release": "v1.58",
+  "releaseCommit": "1f644f030d9620b6a26d08ff41ae3d6a3ec5ec4a",
+  "asset": "platform-tools-linux-x86_64.tar.bz2",
+  "url": "https://github.com/anza-xyz/platform-tools/releases/download/v1.58/platform-tools-linux-x86_64.tar.bz2",
+  "bytes": 531406444,
+  "sha256": "7b82eb420b5aebd1e5590db0ae25c523eca06724d4238ae02139690535636c37",
+  "rustVersion": "1.95.0",
+  "llvmMajor": 22,
+  "target": "sbpf-solana-solana",
+  "sbpfVersion": 0,
+  "sources": {
+    "https://github.com/anza-xyz/rust.git": "1e20dd0d58d5fc0fda2a882f3638a337d51df93e",
+    "https://github.com/anza-xyz/cargo.git": "bbbd3a76017677319ff85d096a7c9bee9813c3db",
+    "https://github.com/anza-xyz/newlib.git": "f0f8003daa3f71a1a3e2f067f8d5bb46e2756514"
+  },
+  "rustRelease": "1.95.0-dev",
+  "cargoRelease": "1.95.0",
+  "llvmVersion": "22.1.2",
+  "elfMachine": 263,
+  "elfType": 3
+}

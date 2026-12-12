@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "scope": "unsigned local research baseline, not a production executable",
+  "sourceHead": "5039d2698d324825ecdb2800789b7ecd05f03549",
+  "runId": "48533461007",
+  "elfBytes": 112960,
+  "elfSha256": "62918507d6e770a7ab8e29db70e32d3a8279d0c512505af26405160c47239bf0",
+  "replicaZipSha256": {
+    "a": "b62e52472bd0e05a5d46122192caa0b3da5800e7c77115a18e09657c1f815080",
+    "b": "6e86de7ef76346f783297898cf5ea215cd1e75eaf7cbe6cf06f9621924ac7a3b"
+  },
+  "artifacts": {
+    "replicaA": 16400830396,
+    "replicaB": 16398638236,
+    "canonical": 16400152123,
+    "runtime": 16400507021
+  },
+  "canonicalZipSha256": "5536a575556767c495fc9d82b57a7f134974265fafaef249e2f437a1932f851a",
+  "runtimeZipSha256": "a00787524ac035af1ae4ef0078fefcb3680e298e3209e617a3f26df68c360d62",
+  "localRuntime": {
+    "fixtures": 5,
+    "economicCases": 12,
+    "rejectionCases": 22,
+    "acceptedEconomicTransitions": 33
+  },
+  "productionExecutableVerified": false,
+  "independentReviewComplete": false,
+  "mainnetDeploymentApproved": false
+}

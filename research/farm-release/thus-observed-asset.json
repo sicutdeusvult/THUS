@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "scope": "unsigned historical finalized RPC observation; independent ZIP and raw-byte inspection, not consensus or production approval",
+  "sourceHead": "3e3ca0251660300f372629924e97257d37bee708",
+  "runId": "48543306738",
+  "artifactId": 16404661475,
+  "artifactZipSha256": "c0f642c87361c99eac5bdb644e7b3e5e089b514a167e72317daf8ac90ff43e82",
+  "observedAt": "2026-12-10T12:13:34.692Z",
+  "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "contextSlot": 479795396,
+  "platformRegistry": {
+    "id": "thus-73baxg",
+    "mint": "5moAEe9WVezdNXGVAq5cQg4V8sdoSyBvC6MXpeY4EAZk",
+    "ticker": "THUS",
+    "mode": "mainnet",
+    "sample": false,
+    "platform": true
+  },
+  "mint": {
+    "address": "5moAEe9WVezdNXGVAq5cQg4V8sdoSyBvC6MXpeY4EAZk",
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "supplyRaw": "955061853968500",
+    "mintAuthority": null,
+    "freezeAuthority": null,
+    "rawBytes": 82,
+    "rawSha256": "776590f14256f54199eacb46ea7ce470c4fab58cdd627f34f6eb6481e94a5b1f"
+  },
+  "observedTokenProgramPin": {
+    "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "programData": "3gvYRKWyXRR9xKWe1ZjPhLY5ZJRN7KDB4rFZFGoJfFk2",
+    "deploymentSlot": 419472000,
+    "authority": null,
+    "rawSha256": "8190d3f7ceb6cb7a7a8d8924bff89f9f611e15ce1f806f2b6237f3311a98f697",
+    "rawBytes": 108600
+  },
+  "programAccountSha256": "5b31219b7bc4060b1638b933be5f50df3400109acfef12408a196d57ad119748",
+  "programDataAccountSha256": "573971c9baedda479bf4c38537787ae396358009b4920f8a270bd2b31dde5fe3",
+  "assetPolicyMatched": true,
+  "tokenPinIndependentlyReviewed": false,
+  "productionProgramId": null,
+  "productionTerms": null,
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false,
+  "authorityChangeApproved": false,
+  "immutabilityApproved": false
+}

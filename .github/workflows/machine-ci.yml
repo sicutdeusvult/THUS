@@ -3,6 +3,11 @@ on:
   push:
     paths:
       - 'research/solanalib/**'
+      - 'research/farm-program/**'
+      - 'research/farm-v2/**'
+      - 'research/farm-release/wallet-exit-policy.mjs'
+      - 'research/farm-release/confirmed-campaign.json'
+      - 'research/farm-release/budget-policy.mjs'
       - '.github/workflows/machine-ci.yml'
       - 'src/lib/dex-lab.mjs'
       - 'scripts/dex-differential.mjs'
@@ -10,6 +15,11 @@ on:
   pull_request:
     paths:
       - 'research/solanalib/**'
+      - 'research/farm-program/**'
+      - 'research/farm-v2/**'
+      - 'research/farm-release/wallet-exit-policy.mjs'
+      - 'research/farm-release/confirmed-campaign.json'
+      - 'research/farm-release/budget-policy.mjs'
       - '.github/workflows/machine-ci.yml'
       - 'src/lib/dex-lab.mjs'
       - 'scripts/dex-differential.mjs'
@@ -93,6 +103,35 @@ jobs:
         run: bash research/solanalib/check-farm.sh
       - name: Build, audit and differentially test the multi-position Farm ledger
         run: bash research/solanalib/check-farm-ledger.sh
+      - name: Build and independently audit proposed capped reward envelope
+        run: bash research/solanalib/check-farm-budget.sh
+      - name: Build and independently audit wallet claim and exit-delay lemmas
+        run: bash research/solanalib/check-farm-wallet-policy.sh
+      - name: Build and independently audit V2 aggregate ledger correspondence
+        run: bash research/solanalib/check-farm-v2-ledger.sh
+      - name: Audit unapproved terminal reward recovery accounting proposal
+        run: bash research/solanalib/check-farm-unused-recovery.sh
+      - name: Build dependency-free pinned native Farm transition candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          rustup run 1.85.1 rustc --version | tee research/solanalib/farm-rust-version.txt
+          rustup run 1.85.1 rustc --edition=2021 --test research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-test"
+          "$RUNNER_TEMP/farm-native-test" | tee research/solanalib/farm-native-tests.txt
+          sha256sum research/farm-program/native-plan.rs research/farm-program/native-invocation.rs > research/solanalib/farm-native-sources.sha256
+          rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes -C opt-level=2 research/farm-program/native-plan.rs -o "$RUNNER_TEMP/farm-native-plan"
+          echo "THUS_FARM_RUST=$RUNNER_TEMP/farm-native-plan" >> "$GITHUB_ENV"
+      - name: Compare Farm byte-state and transfer plans with audited native ledger corpus
+        run: node research/farm-program/ledger-differential.mjs
+      - name: Build and compare fixed campaign V2 native byte transitions
+        run: |
+          set -euo pipefail
+          rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes --test research/farm-v2/native-policy.rs -o "$RUNNER_TEMP/farm-v2-test"
+          "$RUNNER_TEMP/farm-v2-test" | tee research/solanalib/farm-v2-native-tests.txt
+          sha256sum research/farm-v2/native-policy.rs research/farm-v2/native-invocation.rs research/farm-v2/native-lifecycle.rs research/farm-v2/native-terminal.rs > research/solanalib/farm-v2-native-sources.sha256
+          rustup run 1.85.1 rustc --edition=2021 -C overflow-checks=yes -C opt-level=2 research/farm-v2/native-policy.rs -o "$RUNNER_TEMP/farm-v2-native"
+          THUS_FARM_V2_RUST="$RUNNER_TEMP/farm-v2-native" THUS_FARM_V2_REPORT=research/solanalib/farm-v2-differential.json node research/farm-v2/differential.mjs
       - name: Package and verify the audited Machine distribution
         run: bash research/solanalib/pack-machine.sh
       - uses: actions/upload-artifact@v4
@@ -143,5 +182,37 @@ jobs:
             research/solanalib/.lake/build/bin/thus-farm-ledger
             research/solanalib/farm-ledger-audit.txt
             research/solanalib/farm-ledger-differential.json
+            research/solanalib/farm-account-differential.json
+            research/solanalib/farm-rust-version.txt
+            research/solanalib/farm-native-tests.txt
+            research/solanalib/farm-native-sources.sha256
             research/solanalib/lake-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-budget-research
+          path: research/solanalib/farm-budget-audit.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-wallet-policy-research
+          path: research/solanalib/farm-wallet-policy-audit.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-v2-native-research
+          path: |
+            research/solanalib/farm-v2-native-tests.txt
+            research/solanalib/farm-v2-differential.json
+            research/solanalib/farm-v2-native-sources.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-v2-ledger-research
+          path: research/solanalib/farm-v2-ledger-audit.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thus-farm-unused-recovery-proposal
+          path: research/solanalib/farm-unused-recovery-audit.txt
           if-no-files-found: error

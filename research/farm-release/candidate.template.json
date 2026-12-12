@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "cluster": "mainnet",
+  "programId": null,
+  "mint": null,
+  "decimals": null,
+  "expectedSupplyRaw": null,
+  "farmId": null,
+  "startSlot": null,
+  "endSlot": null,
+  "rateNum": null,
+  "rateDen": null,
+  "plannedRewardBudgetRaw": null,
+  "minimumLeadSlots": null,
+  "tokenProgramPin": null
+}

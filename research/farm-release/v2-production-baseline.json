@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "scope": "Verified local synthetic V2 automatic-activation and terminal-recovery source baseline; not a production binary or independent audit",
+  "sourceHead": "91a708084ed3c3b0a2f78cd113499a33c9952fc0",
+  "runId": "48616838933",
+  "localElf": {
+    "bytes": 135248,
+    "sha256": "0297152da4b968888b6674e4a46267208d29a974d56efb84eb58d25f24c037cf",
+    "canonicalArtifactId": 16439383393,
+    "runtimeArtifactId": 16437659136
+  },
+  "sourceBlobs": {
+    "research/farm-v2/native-policy.rs": "7aaa2604f153f91c4e25977412b4a5a41bb7227e",
+    "research/farm-v2/native-invocation.rs": "e395651b6f1150720dce517ff3137cd71a91594c",
+    "research/farm-v2/native-lifecycle.rs": "156716d228890d5e620aa0469cdc0d530f9752fb",
+    "research/farm-v2/runtime-entry.rs": "4cd7fd409339384dc33e0a98a722aca21807275d",
+    "research/farm-v2/runtime-lifecycle.rs": "1b8feae607c8c62e89169fd1b77ea0c8f494dd60",
+    "research/farm-v2/sbf-root.rs": "5502e096400ecb40f1713d71315f67c4e7982854",
+    "research/farm-sbf/Cargo.toml": "0e1cd3c6213e0c27c685e31eb9070277c6fe0e33",
+    "research/farm-sbf/Cargo.lock": "8f3f05936f812b7c716c106783754164406a0906",
+    "research/farm-sbf/source-review-approval.json": "63642b664b29e796f4ebd374cc42d4c0356be8ee",
+    "research/farm-sbf/preflight/toolchain-pin.json": "33b88d6bfd00f0a9f757e1f5fa1d3efc43a33bad",
+    "research/farm-v2/native-terminal.rs": "c715c5240986ce46723a15b08a6ca798c9b6f29b",
+    "research/farm-v2/runtime-terminal.rs": "cce531cb51af21c732bded9541f9eb1090f193e6",
+    "research/farm-release/treasury-recovery-config.json": "09004ffb34ab5c62b483e54f62cdbac7a7a11de1"
+  },
+  "productionStartUnixTimestamp": null,
+  "productionEndUnixTimestamp": null,
+  "unspentRewardPolicyReviewed": false,
+  "independentReviewComplete": false,
+  "productionExecutableVerified": false,
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false
+}

@@ -1,0 +1,46 @@
+name: THUS Farm modular SBF candidate
+on:
+  push:
+    paths:
+      - 'research/farm-sbf/**'
+      - 'research/farm-sdk-probe/**'
+      - 'research/farm-program/**'
+      - '.github/workflows/farm-sbf-candidate.yml'
+  pull_request:
+    paths:
+      - 'research/farm-sbf/**'
+      - 'research/farm-sdk-probe/**'
+      - 'research/farm-program/**'
+      - '.github/workflows/farm-sbf-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  static-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test exact feature-aware dependency graph
+        run: PYTHONPATH=research/farm-program:research/farm-sdk-probe python3 -m unittest discover -s research/farm-sbf -p 'test_manifest*.py' -v
+      - name: Confirm exact screened graph and direct syscall edge
+        run: |
+          set -euo pipefail
+          PYTHONPATH=research/farm-program:research/farm-sdk-probe python3 research/farm-sbf/verify_manifest.py research/farm-sdk-probe research/farm-sbf "$RUNNER_TEMP/SBF-CANDIDATE.json"
+      - name: Verify the manifest with locked Cargo resolution (metadata only)
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          rustup run 1.85.1 cargo metadata --manifest-path research/farm-sbf/Cargo.toml --locked --format-version 1 > "$RUNNER_TEMP/SBF-METADATA.json"
+          git diff --exit-code -- research/farm-sbf/Cargo.lock
+      - name: Syntax check the future local SBF runtime fixture
+        run: node --check research/farm-sbf/runtime.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: farm-sbf-static-candidate
+          path: |
+            ${{ runner.temp }}/SBF-CANDIDATE.json
+            ${{ runner.temp }}/SBF-METADATA.json
+          if-no-files-found: warn

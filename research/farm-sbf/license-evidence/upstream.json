@@ -1,0 +1,213 @@
+{
+  "scope": "Exact root license text evidence for retained crates; not legal approval or complete source review",
+  "sourceReportSha256": "8a2000be537ad6901eec8df85c4385f902114cbce0f95da134daddc4b0e182f3",
+  "packages": {
+    "five8 0.2.1": {
+      "archiveSha256": "a75b8549488b4715defcb0d8a8a1c1c76a80661b5fa106b4ca0e7fce59d7d875",
+      "repository": "https://github.com/kevinheavey/five8",
+      "revision": "ced29f570f8de0f3cf618e04cbd63bc6b0f5ebc0",
+      "cratePath": "crates/five8",
+      "license": "MIT",
+      "licenseFile": "LICENSE-five8.txt",
+      "licenseGitBlob": "48c072b283b3a0cd23813663de4908c1316f88e0"
+    },
+    "five8_const 0.1.4": {
+      "archiveSha256": "26dec3da8bc3ef08f2c04f61eab298c3ab334523e55f076354d6d6f613799a7b",
+      "repository": "https://github.com/kevinheavey/five8",
+      "revision": "2fed607efced8c4c14fa43e94a3d1bdff23b4333",
+      "cratePath": "crates/five8_const",
+      "license": "MIT",
+      "licenseFile": "LICENSE-five8.txt",
+      "licenseGitBlob": "48c072b283b3a0cd23813663de4908c1316f88e0"
+    },
+    "five8_core 0.1.2": {
+      "archiveSha256": "2551bf44bc5f776c15044b9b94153a00198be06743e262afaaa61f11ac7523a5",
+      "repository": "https://github.com/kevinheavey/five8",
+      "revision": "2fed607efced8c4c14fa43e94a3d1bdff23b4333",
+      "cratePath": "crates/five8_core",
+      "license": "MIT",
+      "licenseFile": "LICENSE-five8.txt",
+      "licenseGitBlob": "48c072b283b3a0cd23813663de4908c1316f88e0"
+    },
+    "solana-account-info 2.2.1": {
+      "archiveSha256": "e0c17d606a298a205fae325489fbed88ee6dc4463c111672172327e741c8905d",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "account-info",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-atomic-u64 2.2.1": {
+      "archiveSha256": "d52e52720efe60465b052b9e7445a01c17550666beec855cce66f44766697bc2",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "atomic-u64",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-clock 2.2.1": {
+      "archiveSha256": "67c2177a1b9fe8326004f1151a5acd124420b737811080b1035df31349e4d892",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "clock",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-cpi 2.2.1": {
+      "archiveSha256": "8dc71126edddc2ba014622fc32d0f5e2e78ec6c5a1e0eb511b85618c09e9ea11",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "cpi",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-decode-error 2.3.0": {
+      "archiveSha256": "8c781686a18db2f942e70913f7ca15dc120ec38dcab42ff7557db2c70c625a35",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "552a1d0f3dc2e3bc222c1f67fbdd8b44302ce0f9",
+      "cratePath": "decode-error",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-define-syscall 2.3.0": {
+      "archiveSha256": "2ae3e2abcf541c8122eafe9a625d4d194b4023c20adde1e251f94e056bb1aee2",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "8e5e0b87c5c07b5087e8560bdedb0ee6f6a9ce4a",
+      "cratePath": "define-syscall",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-hash 2.3.0": {
+      "archiveSha256": "b5b96e9f0300fa287b545613f007dfe20043d7812bee255f418c1eb649c93b63",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "8723226ec4f07385258a3801d3ebf2769f265a4f",
+      "cratePath": "hash",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-instruction 2.2.1": {
+      "archiveSha256": "9ce496a475e5062ba5de97215ab39d9c358f9c9df4bb7f3a45a1f1a8bd9065ed",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "instruction",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-msg 2.2.1": {
+      "archiveSha256": "f36a1a14399afaabc2781a1db09cb14ee4cc4ee5c7a5a3cfcc601811379a8092",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "msg",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-program-entrypoint 2.2.1": {
+      "archiveSha256": "473ffe73c68d93e9f2aa726ad2985fe52760052709aaab188100a42c618060ec",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "program-entrypoint",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-program-error 2.2.1": {
+      "archiveSha256": "d8ae2c1a8d0d4ae865882d5770a7ebca92bab9c685e43f0461682c6c05a35bfa",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "program-error",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-program-memory 2.3.1": {
+      "archiveSha256": "3a5426090c6f3fd6cfdc10685322fede9ca8e5af43cd6a59e98bfe4e91671712",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "62ac3de4e6bae535768faeed8b906c464b518941",
+      "cratePath": "program-memory",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-pubkey 2.2.1": {
+      "archiveSha256": "40db1ff5a0f8aea2c158d78ab5f2cf897848964251d1df42fef78efd3c85b863",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "pubkey",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-rent 2.2.1": {
+      "archiveSha256": "d1aea8fdea9de98ca6e8c2da5827707fb3842833521b528a713810ca685d2480",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "rent",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-sanitize 2.2.1": {
+      "archiveSha256": "61f1bc1357b8188d9c4a3af3fc55276e56987265eb7ad073ae6f8180ee54cecf",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "sanitize",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-sdk-ids 2.2.1": {
+      "archiveSha256": "5c5d8b9cc68d5c88b062a33e23a6466722467dde0035152d8fb1afbcdf350a5f",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "sdk-ids",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-sdk-macro 2.2.1": {
+      "archiveSha256": "86280da8b99d03560f6ab5aca9de2e38805681df34e0bb8f238e69b29433b9df",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "sdk-macro",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-sha256-hasher 2.3.0": {
+      "archiveSha256": "5aa3feb32c28765f6aa1ce8f3feac30936f16c5c3f7eb73d63a5b8f6f8ecdc44",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "b59af0713262418f88f9112e13457cfcc8741dc5",
+      "cratePath": "sha256-hasher",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-stable-layout 2.2.1": {
+      "archiveSha256": "9f14f7d02af8f2bc1b5efeeae71bc1c2b7f0f65cd75bcc7d8180f2c762a57f54",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "stable-layout",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    },
+    "solana-sysvar-id 2.2.1": {
+      "archiveSha256": "5762b273d3325b047cfda250787f8d796d781746860d5d0a746ee29f3e8812c1",
+      "repository": "https://github.com/anza-xyz/solana-sdk",
+      "revision": "1c1d667f161666f12f5a43ebef8eda9470a8c6ee",
+      "cratePath": "sysvar-id",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE-solana-sdk.txt",
+      "licenseGitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+name: THUS Farm additional asset eligibility research
+on:
+  push:
+    branches:
+      - research/farm-program
+    paths:
+      - 'research/farm-release/screen-expansion*.mjs'
+      - 'research/farm-release/expansion-candidates.json'
+      - 'research/farm-release/thus-observed-asset.json'
+      - '.github/workflows/farm-expansion-assets.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-observation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify offline candidate screening fixtures
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/expansion-home"
+          outer_net=$(readlink /proc/self/ns/net)
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$RUNNER_TEMP/expansion-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            bash -c 'test "$(id -u)" -ne 0 && test "$(readlink /proc/self/ns/net)" != "$1" && node --test research/farm-release/screen-expansion.test.mjs' bash "$outer_net"
+      - name: Observe fixed candidate mint identities and unchanged legacy Token dependency
+        run: |
+          set -euo pipefail
+          env -i HOME="$RUNNER_TEMP/expansion-home" PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C \
+            node research/farm-release/screen-expansion-cli.mjs "$RUNNER_TEMP/expansion-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thus-farm-expansion-observations
+          path: ${{ runner.temp }}/expansion-evidence/
+          if-no-files-found: warn

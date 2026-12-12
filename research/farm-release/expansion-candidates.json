@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "scope": "read-only expansion research, not a production allowlist; THUS remains the only selected first release asset",
+  "assets": [
+    {
+      "symbol": "THUS",
+      "mint": "5moAEe9WVezdNXGVAq5cQg4V8sdoSyBvC6MXpeY4EAZk",
+      "kind": "ordinary",
+      "source": "https://github.com/sicutdeusvult/THUS/actions/runs/48543306738",
+      "selectedForFirstRelease": true
+    },
+    {
+      "symbol": "JUP",
+      "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      "kind": "ordinary",
+      "source": "https://discuss.jup.ag/t/jup-minting-and-accountability/464",
+      "selectedForFirstRelease": false
+    },
+    {
+      "symbol": "MET",
+      "mint": "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+      "kind": "ordinary",
+      "source": "https://app.blockworks.com/projects/meteora/disclosures",
+      "selectedForFirstRelease": false
+    },
+    {
+      "symbol": "JTO",
+      "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL",
+      "kind": "ordinary",
+      "source": "https://www.jito.network/blog/jto-airdrop-eligibility-and-allocation-specifications/",
+      "selectedForFirstRelease": false
+    },
+    {
+      "symbol": "SOL",
+      "mint": "So11111111111111111111111111111111111111112",
+      "kind": "native-sol",
+      "source": "https://solana.com/developers/docs/tokens/basics/sync-native",
+      "selectedForFirstRelease": false
+    },
+    {
+      "symbol": "ZEC",
+      "mint": null,
+      "kind": "bridged-unselected",
+      "source": "https://intents.near.org/use-cases/bridging",
+      "selectedForFirstRelease": false
+    }
+  ],
+  "mainnetDeploymentApproved": false,
+  "fundingApproved": false
+}

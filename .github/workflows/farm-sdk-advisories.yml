@@ -1,0 +1,44 @@
+name: THUS Farm SDK advisory screen
+on:
+  push:
+    paths:
+      - 'research/farm-program/sdk_advisories.py'
+      - 'research/farm-program/test_sdk_advisories.py'
+      - 'research/farm-program/sdk_inventory.py'
+      - 'research/farm-program/Cargo.toml'
+      - '.github/workflows/farm-sdk-advisories.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  screen-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact static inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: farm-sdk-static-inventory
+          run-id: 48466784083
+          github-token: ${{ github.token }}
+          repository: sicutdeusvult/THUS
+          path: ${{ runner.temp }}/farm-sdk-inventory
+      - name: Check fail-closed advisory parser offline
+        run: |
+          cd research/farm-program
+          python3 -m unittest -v test_sdk_advisories.py
+      - name: Screen all exact registry versions without executing dependencies
+        run: |
+          set -euo pipefail
+          python3 research/farm-program/sdk_advisories.py "$RUNNER_TEMP/farm-sdk-inventory" research/farm-program/Cargo.toml "$RUNNER_TEMP/farm-sdk-inventory/SDK-ADVISORIES.json"
+      - name: Preserve advisory findings even on detected advisories
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: farm-sdk-advisory-screen
+          path: ${{ runner.temp }}/farm-sdk-inventory/SDK-ADVISORIES.json
+          if-no-files-found: warn

@@ -35,3 +35,11 @@ lean_lib ThusFarmLedger
 
 lean_exe «thus-farm-ledger» where
   root := `FarmLedgerMain
+
+lean_lib ThusFarmBudget
+
+lean_lib ThusFarmWalletPolicy
+
+lean_lib ThusFarmV2Ledger
+
+lean_lib ThusFarmUnusedRecovery

@@ -1,0 +1,31 @@
+[package]
+name = "thus-farm-sbf-candidate"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+path = "../farm-program/native-plan.rs"
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = ["modular-runtime"]
+runtime = []
+modular-runtime = ["runtime"]
+
+# Local-only SBF candidate. No build job until source/toolchain review.
+# Retain exact screened versions; omit unused solana-sysvar after direct syscall migration.
+[dependencies]
+solana-account-info = { version = "=2.2.1", default-features = false }
+solana-clock = { version = "=2.2.1", default-features = false, features = ["sysvar"] }
+solana-cpi = { version = "=2.2.1", default-features = false }
+solana-define-syscall = { version = "=2.3.0", default-features = false }
+solana-instruction = { version = "=2.2.1", default-features = false, features = ["std"] }
+solana-program-entrypoint = { version = "=2.2.1", default-features = false }
+solana-program-error = { version = "=2.2.1", default-features = false }
+solana-pubkey = { version = "=2.2.1", default-features = false, features = ["std"] }
+solana-rent = { version = "=2.2.1", default-features = false, features = ["sysvar"] }
+
+[profile.release]
+overflow-checks = true
